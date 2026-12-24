@@ -1,0 +1,20 @@
+# 编辑器保存文件时遵守的格式约定，和 .gitattributes 保持一致。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Markdown：行尾的两个空格表示换行，所以不去除行尾空白
+[*.md]
+trim_trailing_whitespace = false
+
+# Windows 脚本用 CRLF
+[*.{bat,cmd,ps1}]
+end_of_line = crlf
+
+# 各代码库的缩进规则，技术栈确定后按语言在这里补充
