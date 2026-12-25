@@ -59,5 +59,8 @@ coverage/
 __pycache__/
 *.pyc
 
+# ---- Git 的 worktree：隔离出来的开发目录，只在本地 ----
+.worktrees/
+
 # ---- 数据库的备份：只放在服务器上，绝不进仓库 ----
 deploy/backups/
