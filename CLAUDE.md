@@ -23,14 +23,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|---|
 | `docs/` | 描述 | `product/` 回答做什么：功能清单、用户故事、功能规格（总览加 13 个模块）、里程碑、澄清记录。`technical/` 回答怎么实现：总体架构、技术选型记录、数据模型、接口契约、安全设计、部署架构 |
 | `standards/` | 必须遵守的规则 | 8 份：协作流程、分支与提交、代码规范、接口设计、数据库规范、测试规范、安全与隐私规范、评审与发布 |
-| `features/` | 每个 feature 的过程文档 | 目录是 `F-序号-英文短名/`，新建时整目录复制 `_template/`。里面是六个目录，入口都是 `README.md`：`requirements/` 需求规格、`design/` 技术设计、`test-cases/` 测试用例、`plan/` 计划、`execution/` 执行记录、`testing/` 测试与验收。前四个目录里另有一份 `评审.md`。这里只放文档，代码在两个代码库里 |
+| `features/` | 每个 feature 的过程文档 | 目录是 `F-序号-英文短名/`，新建时整目录复制 `_template/`。里面是七个目录，入口都是 `README.md`：`requirements/` 需求规格、`design/` 技术设计、`adr/` 技术决策记录、`test-cases/` 测试用例、`plan/` 计划、`execution/` 执行记录、`testing/` 测试与验收。需求规格、技术设计、测试用例、计划四个目录里另有一份 `评审.md`。这里只放文档，代码在两个代码库里 |
 
 改之前先分清改的是哪一类：
 
 - **功能规格是需求的依据。** 编号的约定：功能点 `FS-模块码-序号`，用户故事 `US-模块码-序号`，业务规则 `BR-序号`，通用规则 `GR-序号`。
 - **规格有问题就先澄清。** 有疑问、缺漏或不清楚的地方，向产品负责人一次问一个，结果记入[问题与澄清记录](docs/product/问题与澄清记录.md)，再改文档。需求规格只引用规格，不在 feature 里改需求。
 - **改文档的约定**在[文档](docs/README.md)的“维护约定”里。最常用的三条：内容有变化就升一个小版本并记上日期；改“已确认”的文档之前，先向产品负责人说明并得到确认，改动记入澄清记录；按[产品文档](docs/product/README.md)的对照表同步上下游，不只改一处。
-- **feature 按“提出、需求、设计、开发、测试、验收、发布”推进，每一道门是一次评审**，结论和问题清单记在对应目录的 `评审.md` 里。需求评审由产品负责人通过才进入设计；设计、测试用例、计划三份评审都通过才进入开发。开发时按计划实现，每个任务的执行情况记进 `execution/`。文档跟着代码一起改：接口和数据先写进技术设计（`design/README.md`），全局设计有变化就更新技术文档。
+- **feature 按“提出、需求、设计、开发、测试、验收、发布”推进，每一道门是一次评审**，结论和问题清单记在对应目录的 `评审.md` 里。需求评审由产品负责人通过才进入设计；设计、测试用例、计划三份评审都通过才进入开发。开发时按计划实现，每个任务的执行情况记进 `execution/`。文档跟着代码一起改：接口和数据先写进技术设计（`design/README.md`），做过的取舍记进 `adr/`，全局设计有变化就更新技术文档。
 
 ## 命令
 
@@ -167,6 +167,32 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | 改文档 | [文档](docs/README.md)的“维护约定” |
 | 对产品的规则有疑问 | [问题与澄清记录](docs/product/问题与澄清记录.md) |
 | 了解某个代码库或目录的细节 | 它的 `README.md`：[Web 前端](apps/web/README.md)、[接口服务](services/api/README.md)、[部署](deploy/README.md) |
+
+## 用 Superpowers 开发 feature
+
+Superpowers 的流程和[协作流程](standards/协作流程.md)说的是同一件事。它产出的文档一律落进 feature 自己的目录，写法见 [feature 开发](features/README.md)。
+
+| Superpowers 的产出 | 在这个仓库里 |
+|---|---|
+| brainstorming 的澄清和设计稿 | `requirements/README.md` 写范围、验收标准和不包含的范围；`design/README.md` 写五件事；比较过的做法写进 `adr/`，一条决策一条记录 |
+| writing-plans 的计划 | `plan/README.md` |
+| 执行时每个任务的完成情况、和计划不一致时的裁决、延后的小问题 | `execution/README.md`，边执行边记。Superpowers 把这些记在 `.superpowers/sdd/` 的台账里，那个目录收尾时会删除 |
+| 开工前对任务间接口的核对、每个任务的评审、整条分支的最终评审 | `execution/README.md` 的“开工前的核对”、每个任务的“评审结果”、“整体评审” |
+| 收尾时延后处理的事项 | `testing/README.md` 的遗留问题，并写进 PR 的描述 |
+
+它有几处默认做法在这里不适用：
+
+- **设计稿和计划放 feature 目录**，见上表。它默认的 `docs/superpowers/` 在这里不建。
+- **开发之前四份评审都要通过。** 在 Superpowers 里批准了设计稿只是其中一步；需求、设计、测试用例、计划各自的 `评审.md` 状态都是“已通过”才能开工。评审的结论和发现的问题写进对应的 `评审.md`。
+- **计划要能让它的执行工具切开。** 任务标题写成 `Task N：说明`，`Task` 是英文；每个任务有带复选框的步骤；一份计划一个文件。
+- **分支名用 feature 的目录名**，例如 `feature/f-001-basic-ledger`。它默认拿计划文件名当分支名，在这里会得到 `README`。
+- **收尾选“推送并建 PR”。** 仓库只通过 PR 合进 `main`，不在本地合并。
+- **计划里的提交步骤按仓库的格式写提交信息**：中文，`类型(范围): 一句话说明`。
+- **状态跟着环节走。** 进入开发、测试、验收时，同步 feature 的 `README.md`、`features/README.md` 的索引和 GitHub 上的 issue。
+
+隔离工作区用 `.worktrees/`，已经忽略。`.superpowers/` 自带忽略规则，里面的东西不提交。
+
+不属于 feature 的工作（修复、杂项、文档改动）不建 feature 目录。小改动直接在分支上做，用 PR 说清楚；确实要先写设计和计划的，先问放在哪里。
 
 ## 容易做错的地方
 
