@@ -1,0 +1,17 @@
+# 构建镜像时不需要带进去的内容。
+node_modules/
+.next/
+out/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+e2e/
+.git/
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+README.md
+*.log

@@ -1,0 +1,128 @@
+// 接口服务的构建脚本。约定见 standards/代码规范.md 第 3 章。
+
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
+plugins {
+    java
+    checkstyle
+    jacoco
+    id("org.springframework.boot") version "4.1.4"
+    id("com.diffplug.spotless") version "8.12.0"
+}
+
+group = "io.github.cwowhappy"
+version = "0.0.1"
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+// 参数的名称写进字节码：Spring 6.1 起靠它取得 @RequestParam、@PathVariable 参数的名字
+tasks.withType<JavaCompile>().configureEach {
+    options.compilerArgs.addAll(listOf("-parameters", "-Xlint:deprecation"))
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Spring Boot 的 BOM：它管理的依赖不在这里写版本号，版本随插件走
+    implementation(platform(SpringBootPlugin.BOM_COORDINATES))
+
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-validation")
+    implementation("org.springframework.boot:spring-boot-starter-security")
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    implementation("org.flywaydb:flyway-database-postgresql")
+    runtimeOnly("org.postgresql:postgresql")
+
+    // 接口的 OpenAPI 文档，只在 local 和 test 配置下开启
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.0")
+
+    testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-security-test")
+    testImplementation("org.springframework.boot:spring-boot-testcontainers")
+    // Testcontainers 2.x 把数据库模块改成了这个名字（1.x 里叫 postgresql）
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+// 格式：google-java-format。格式以工具的结果为准。
+spotless {
+    java {
+        googleJavaFormat("2.0.0")
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
+
+// 静态检查：只查格式之外的东西（没有覆盖的注解、空块、命名等）。
+checkstyle {
+    toolVersion = "14.5.0"
+    configFile = file("config/checkstyle/checkstyle.xml")
+    maxWarnings = 0
+}
+
+// 覆盖率工具的版本
+jacoco {
+    toolVersion = "0.8.16"
+}
+
+// 覆盖率的报告。./gradlew test jacocoTestReport 之后看 build/reports/jacoco。
+// 只统计主代码：测试里的样例和故意违规的类不算。
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    classDirectories.setFrom(sourceSets.main.get().output)
+    sourceDirectories.setFrom(sourceSets.main.get().allSource.srcDirs)
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+// 覆盖率的底线：领域层里计算类的分支覆盖率不低于 90%，其余部分暂不设门槛（测试规范第 2 章）。
+// 没有分支的类（例如异常、错误码）不受影响。
+tasks.jacocoTestCoverageVerification {
+    classDirectories.setFrom(sourceSets.main.get().output)
+    violationRules {
+        rule {
+            element = "CLASS"
+            // 匹配的是类的全名（点号分隔），只认 * 和 ? 通配。写错了不会报错，只会一个类都不检查
+            includes = listOf("*.domain.*")
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = "0.90".toBigDecimal()
+            }
+        }
+    }
+}
+
+tasks.check {
+    dependsOn(tasks.jacocoTestCoverageVerification)
+}
+
+springBoot {
+    // 生成 META-INF/build-info.properties，健康检查接口用它输出版本号
+    buildInfo()
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+    testLogging {
+        events("failed")
+        exceptionFormat = TestExceptionFormat.FULL
+    }
+}
+
+tasks.bootJar {
+    archiveFileName = "family-finance-api.jar"
+}

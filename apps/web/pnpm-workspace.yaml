@@ -1,0 +1,8 @@
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+
+# 覆盖间接依赖的版本，修补已知的漏洞（安全设计 12 章）。
+# pretty-format@27 把 ansi-regex 精确固定在有漏洞的 5.0.0 上，GHSA-93q8-gq69-wqmw
+overrides:
+  "ansi-regex@<5.0.1": 5.0.1

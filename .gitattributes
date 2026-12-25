@@ -41,5 +41,8 @@
 *.mp4 binary
 *.mov binary
 
+# Java 的 jar，例如 Gradle 的包装器
+*.jar binary
+
 # Markdown 按 Markdown 的方式显示差异
 *.md diff=markdown

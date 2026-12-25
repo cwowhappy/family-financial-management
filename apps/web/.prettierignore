@@ -1,0 +1,13 @@
+# 格式化时跳过的文件：依赖、构建产物、生成的类型、锁文件。
+node_modules/
+.next/
+out/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+next-env.d.ts
+pnpm-lock.yaml
+
+# 文档不用 Prettier 格式化：仓库里的中文文档是手写的，表格用紧凑的写法
+*.md

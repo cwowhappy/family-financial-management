@@ -1,6 +1,6 @@
 # 接口服务
 
-家庭财务管理系统的服务端接口服务，为 Web 前端提供接口。目录已经建好，还没有代码；技术选型在技术方案阶段确定。
+家庭财务管理系统的服务端接口服务，为 Web 前端提供接口。Java 21、Spring Boot 4.1，按 DDD（领域驱动设计）组织（[技术选型记录](../../docs/technical/技术选型记录.md)的 T-02、T-12）。
 
 ## 职责
 
@@ -8,6 +8,121 @@
 - **校验权限和数据隔离**：任何数据都必须归属于一个账本，个人账本只有本人可见。
 - **存储数据**：数据模型依据功能规格总览第 3 章的领域模型，物理表结构在技术文档的“数据模型”里设计。
 - **提供接口**：接口的定义在技术文档的“接口契约”里维护。
+
+## 开始开发
+
+前置条件：Java 21（Gradle 的工具链会用它编译和运行，不用单独安装 Gradle）；Docker，跑连接数据库的测试时用。
+
+1. 启动数据库，监听本机的 5433：`docker compose -f deploy/compose.dev.yaml up -d`
+2. 启动服务：`cd services/api && ./gradlew bootRun`，监听 8080。
+3. 验证：<http://localhost:8080/api/v1/health> 返回 `{"status":"ok","service":"api","version":"0.0.1"}`。
+
+本机开发默认激活 `local` 配置：接口文档开着，并且不要登录就能看，地址是 <http://localhost:8080/swagger-ui.html>；日志的级别是 DEBUG。
+
+### 配置
+
+随环境变化的值通过环境变量传入，下面是本机开发的默认值。三个环境的差异见[部署架构](../../docs/technical/部署架构.md)第 11 章。
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `DB_URL` | `jdbc:postgresql://localhost:5433/familyfinance` | 数据库的地址 |
+| `DB_USERNAME` | `familyfinance` | 数据库的账号 |
+| `DB_PASSWORD` | `familyfinance` | 数据库的密码。本机开发随意，测试环境放在服务器的 `.env` 里 |
+| `DB_POOL_MAX_SIZE` | `10` | 连接池的大小 |
+| `SPRING_PROFILES_ACTIVE` | `local` | 配置的名字：`local`、`test` |
+
+配置文件在 `src/main/resources/`：`application.yml` 是三个环境共用的，`application-local.yml` 和 `application-test.yml` 是各自差异的部分。接口文档只在 `local` 和 `test` 下开启；`local` 下公开，`test` 下要登录。
+
+### 常用的命令
+
+| 命令 | 作用 |
+|---|---|
+| `./gradlew bootRun` | 本机运行 |
+| `./gradlew test` | 全部的测试 |
+| `./gradlew check` | 提交之前要跑的：格式（Spotless）、静态检查（Checkstyle）、测试、架构规则、覆盖率的底线。持续集成跑的就是它 |
+| `./gradlew spotlessApply` | 自动格式化 |
+| `./gradlew check jacocoTestReport` | 上一条，加上覆盖率的报告，报告在 `build/reports/jacoco/test/html` |
+| `./gradlew bootJar` | 打出可执行的 jar：`build/libs/family-finance-api.jar` |
+
+macOS 上用 colima 时，跑测试前要先告诉 Testcontainers Docker 的地址，见[部署](../../deploy/README.md)的 2.3 节。
+
+## 代码结构
+
+```text
+services/api/
+├── build.gradle.kts          构建脚本
+├── config/checkstyle/        静态检查的规则
+├── Dockerfile                镜像的构建，见[部署](../../deploy/README.md)
+└── src/
+    ├── main/
+    │   ├── java/io/github/cwowhappy/familyfinance/
+    │   │   ├── FamilyFinanceApplication.java   启动类
+    │   │   ├── config/          Spring 的配置：安全、接口文档、请求标识的过滤器
+    │   │   ├── shared/          共享内核，所有模块都可以用（见下）
+    │   │   └── <模块>/          业务模块，从 M1 开始建
+    │   └── resources/
+    │       ├── application*.yml
+    │       ├── logback-spring.xml
+    │       └── db/migration/    Flyway 的迁移
+    └── test/
+        ├── java/…
+        │   ├── architecture/    架构规则和它的测试
+        │   ├── sample/          一个按 DDD 写的样例模块，写业务模块时照着它
+        │   ├── shared/api/      只在测试里用的接口，用来验证参数校验和错误的响应
+        │   └── support/         集成测试的公共部分
+        └── resources/db/migration/test/   只在测试里用的迁移
+```
+
+### 模块和分层
+
+业务模块是限界上下文，每个模块四个包，依赖的方向是 `api` → `application` → `domain` ← `infrastructure`（[总体架构](../../docs/technical/总体架构.md)第 3 章、[代码规范](../../standards/代码规范.md)第 3 章）。模块之间只通过对方 `application` 层公开的服务协作。
+
+`shared` 是共享内核，不是业务模块，目前只有两部分：
+
+| 包 | 放什么 |
+|---|---|
+| `shared/domain` | 领域层的公共部分：金额的值对象 `Money`，领域异常的基类和错误码 |
+| `shared/api` | 接口层的公共部分：健康检查的接口、统一的错误处理、请求标识和请求日志、登录失败和没有权限时的响应 |
+
+所以它没有 `application` 和 `infrastructure`：共享内核里目前没有需要编排的用例，也不直接碰数据库和外部接口。
+
+`config` 放 Spring 的配置类，负责把各处的组件装配起来，不写业务。
+
+### M0 已经有的
+
+- **健康检查**：`GET /api/v1/health` 是公开的；`/actuator/health/**` 只在容器网络里能访问。
+- **统一的错误处理**：异常在 `GlobalExceptionHandler` 里转换成统一的格式，接口不自己拼错误的响应（[接口设计](../../standards/接口设计.md)第 5 章）。
+- **请求标识和请求日志**：每个请求带一个 `X-Request-Id`，写进这条请求的每一条日志。
+- **默认拒绝**：除了公开的路径，都要认证。登录在 M1 实现，在那之前所有需要认证的请求返回 401。
+- **金额的值对象** `Money`：一律用 `BigDecimal`，折算四舍五入保留两位小数。
+- **JSON 的约定**：小数（`BigDecimal`）在响应里一律是十进制的字符串，例如 `"1234.56"`，不用 JSON 的数字（接口设计 2.2 节）。配置在 `config/JsonConfig`，DTO 里不用逐个字段加注解。
+- **数据库的迁移**：表结构只由 Flyway 创建，Hibernate 只做核对。
+
+## 测试
+
+| 在哪里 | 测什么 | 怎么跑 |
+|---|---|---|
+| `shared/domain/model/MoneyTest` | 金额的计算，纯单元测试 | `./gradlew test` |
+| `architecture/ArchitectureTest` | 主代码遵守架构规则：分层的依赖方向、模块之间的规则、仓储和异常的位置 | 同上 |
+| `architecture/ArchitectureRulesTest` | 规则本身：用一组故意违规的类，验证每条规则都拦得住 | 同上 |
+| `sample/PersistenceIntegrationTest` | 迁移、聚合的保存和读取：起真实的服务和临时的 PostgreSQL | 同上 |
+| `shared/api/ApiEndpointsIntegrationTest` | 公开的路径、默认拒绝、错误的格式 | 同上 |
+
+连接数据库的测试用 Testcontainers 起一个临时的 PostgreSQL 18，测试结束就销毁（[测试规范](../../standards/测试规范.md)第 3 章）。整个测试进程共用这一个容器。
+
+覆盖率的底线：领域层里计算类的分支覆盖率不低于 90%，`./gradlew check` 会验证。
+
+### 写业务模块时照着 `sample`
+
+`src/test/…/sample` 是一个完整的样例，只在测试里用：
+
+- `domain/SampleItem`：聚合根。不变量在它自己的方法里检查（已归档的不能再归档）；主键是 UUIDv7，由 Hibernate 在保存时生成。
+- `domain/SampleItemRepository`：仓储的接口，定义在领域层。
+- `infrastructure/persistence/SampleItemRepositoryImpl`：仓储的实现。Spring Data 的接口 `JpaSampleItems` 只在这一层内部使用。
+- 聚合里取当前时间用的 `Clock` 不保存到数据库，从数据库读出之后在 `@PostLoad` 里补回来，否则读出、修改、再保存时会出错。
+- 时钟在聚合里截断到微秒，写业务聚合时照这样做。数据库的时间戳（`timestamptz`）只存到微秒，而 Linux 上的系统时钟精确到纳秒；不截断的话，同一个时间读出来会和保存时差不到 1 微秒，这样的测试在本机的 Mac 上通过、在持续集成上失败。
+
+架构规则在 `architecture/ArchitectureRules`，来自代码规范第 3 章。改了规则，`ArchitectureTest` 和 `ArchitectureRulesTest` 会一起提醒。
 
 ## 功能范围
 
@@ -35,6 +150,7 @@
 
 - 需求：[用户故事与操作流程](../../docs/product/用户故事与操作流程.md)
 - 全局规则：[功能规格总览](../../docs/product/specs/00-总览.md)的第 3、4 章
-- 技术文档：[总体架构、数据模型、接口契约等](../../docs/technical/README.md)（尚无内容）
-- 规范：[接口设计、数据库、测试、安全等](../../standards/README.md)（正文待写）
+- 技术文档：[总体架构、数据模型、接口契约等](../../docs/technical/README.md)
+- 规范：[代码规范、接口设计、数据库规范、测试规范等](../../standards/README.md)
+- 部署和日常操作：[部署](../../deploy/README.md)
 - 上级目录：[服务端](../README.md)
