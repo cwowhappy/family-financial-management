@@ -1,0 +1,54 @@
+# 不纳入版本管理的文件。
+#
+# 这里是整个仓库通用的规则。各代码库的技术栈确定之后，在对应的代码库目录里
+# 按需追加自己的 .gitignore（apps/web/、services/api/）。
+
+# ---- 操作系统生成的文件 ----
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+Desktop.ini
+
+# ---- 编辑器和 IDE 的本地文件 ----
+.idea/
+*.iml
+.vscode/*
+# 可以共享的配置保留
+!.vscode/settings.json
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
+*.sublime-workspace
+*.sublime-project
+
+# ---- 临时文件、备份和日志 ----
+*.log
+logs/
+*.bak
+*.tmp
+*.orig
+*.rej
+temp/
+tmp/
+
+# ---- 含密钥的配置和证书：只保留示例 ----
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+
+# ---- 依赖和构建产物 ----
+# Web 前端（Node）
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+.parcel-cache/
+
+# 服务端：技术栈确定后在这里补充
