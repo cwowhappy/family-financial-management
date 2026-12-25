@@ -1,0 +1,18 @@
+# Web 前端的构建产物和本地文件。仓库通用的规则见根目录的 .gitignore。
+
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+.vercel
+
+# 端到端测试的产物
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+
+# 含密钥的配置：只保留示例
+.env
+.env.*
+!.env.example

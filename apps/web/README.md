@@ -1,12 +1,96 @@
 # Web 前端
 
-家庭财务管理系统的 Web 前端代码库。目录已经建好，还没有代码；技术选型在技术方案阶段确定。
+家庭财务管理系统的 Web 前端代码库。Next.js 16.5（App Router）、React 19、TypeScript 6.0，Node.js 26 上运行，pnpm 11 管理依赖（[技术选型记录](../../docs/technical/技术选型记录.md)的 T-04、T-05）。
 
 ## 定位
 
 Web 端面向家庭的日常使用：记账、资产负债和保险的管理、报表、导入和设置。
 
 产品的规划是移动 App 加 Web 端，手机端负责日常记账和查看，Web 端负责资产管理、批量导入和复杂报表。当前阶段移动端暂不考虑，所以面向用户的功能先由 Web 端提供。其中 App 专属的功能点（App 推送、应用锁等）怎么处理，等产品文档同步时再定，见[问题与澄清记录](../../docs/product/问题与澄清记录.md)的 Q-30。
+
+## 开始开发
+
+前置条件：Node.js 26、pnpm 11（版本固定在 `package.json` 的 `packageManager` 里）；接口服务在本机的 8080 运行，见[接口服务的说明](../../services/api/README.md)。
+
+1. 安装依赖：`cd apps/web && pnpm install --frozen-lockfile`
+2. 启动：`pnpm dev`，监听 3000。同源的 `/api/v1` 由 Next.js 转给接口服务，不用自己配反向代理。
+3. 打开 [http://localhost:3000](http://localhost:3000)，首页显示“接口服务：正常”。
+
+要改接口服务的地址，把 [.env.example](.env.example) 复制成 `.env.local` 再改 `API_INTERNAL_URL`。`.env.local` 不进仓库。
+
+### 命令
+
+| 命令 | 作用 |
+|---|---|
+| `pnpm dev` | 本机开发，改了代码自动刷新 |
+| `pnpm build`、`pnpm start` | 生产构建，运行构建的结果 |
+| `pnpm lint` | 代码质量的检查（ESLint） |
+| `pnpm format`、`pnpm format:check` | 自动格式化（Prettier）；只检查不修改 |
+| `pnpm typecheck` | 类型检查 |
+| `pnpm test`、`pnpm test:watch` | 单元测试（Vitest）；改了代码自动重跑 |
+| `pnpm test:e2e` | 端到端测试（Playwright），见下面的“测试” |
+
+提交之前 `format`、`lint`、`typecheck`、`test` 四样都要跑通（[代码规范](../../standards/代码规范.md)的 4.7 节）。格式以 Prettier 的结果为准，文档（Markdown）不在它的范围内。
+
+`pnpm audit` 查依赖的已知漏洞。本机的 pnpm 如果配的是国内镜像，要加 `--registry=https://registry.npmjs.org`，见[部署](../../deploy/README.md)的 2.3 节。
+
+## 代码结构
+
+```text
+apps/web/
+├── src/
+│   ├── app/                        路由：页面的入口和布局，尽量薄
+│   ├── features/                   业务功能，每个功能一个目录
+│   │   └── system-status/          首页上的接口服务状态
+│   │       ├── api.ts              这个功能的接口调用
+│   │       └── components/         这个功能的组件
+│   ├── components/                 多个功能共用的组件（按需新建）
+│   └── lib/                        基础设施：接口的客户端
+│       ├── api-client.ts           浏览器里的请求都从这里走
+│       └── server-request.ts       服务端渲染时取数用，带上用户的 Cookie
+├── e2e/                            端到端测试
+├── Dockerfile                      镜像的构建，见[部署](../../deploy/README.md)
+├── next.config.ts
+├── eslint.config.mjs
+├── vitest.config.ts
+└── playwright.config.ts
+```
+
+### 约定
+
+详细的见[代码规范](../../standards/代码规范.md)第 4 章。最容易用错的几条：
+
+- 一个功能的代码放在它自己的目录里；`app/` 里的文件只负责路由，页面内容写在功能的组件里。
+- 默认是服务端组件。需要状态、事件或者浏览器的接口时才写 `'use client'`，并尽量放在组件树的叶子节点上。
+- 页面里不直接写 `fetch`，一律走 `src/lib/api-client.ts`：同源的 `/api/v1`、Cookie、超时、错误的转换都在那里。接口返回的错误会转换成 `ApiError`，它的 `message` 可以直接展示给用户。
+- 服务端渲染时要取数，用 `src/lib/server-request.ts`：它走容器网络里的内部地址，并带上用户的 Cookie。
+- 金额在接口里是字符串，原样接收，不用浮点数。
+- 不写 `console`：生产构建不输出控制台的日志，ESLint 会拦下（[安全设计](../../docs/technical/安全设计.md)第 7 章）。
+
+### 渲染方式
+
+这是登录后使用的应用，页面以客户端渲染为主，数据按请求实时取（技术选型记录 T-04）。所以 `next.config.ts` 里关闭了 Next.js 16 默认开启的 Cache Components：它会让页面默认预渲染、取数默认缓存，对财务数据不合适。
+
+## 测试
+
+**单元测试**用 Vitest 和 Testing Library。测试文件和被测的文件在同一个目录，名字加 `.test`。接口的调用一律用替身，不访问真实的接口服务。
+
+| 文件 | 测什么 |
+|---|---|
+| `src/lib/api-client.test.ts` | 请求的地址、Cookie、超时；各种失败的转换 |
+| `src/lib/server-request.test.ts` | 服务端取数：内部地址、带上 Cookie |
+| `src/features/system-status/components/SystemStatus.test.tsx` | 用户能看到的状态 |
+
+**端到端测试**用 Playwright，放在 `e2e/`，跑在整套环境上（[测试规范](../../standards/测试规范.md)的 4.3 节）：
+
+- 本机：先启动接口服务，再 `pnpm test:e2e`，它会自己构建并启动前端。
+- 整套环境：`E2E_BASE_URL=http://127.0.0.1:8088 pnpm exec playwright test`。持续集成里就是这样跑的；PR 里只跑标了 `@smoke` 的用例，合并进 `main` 之后跑全部。
+
+第一次跑之前要装浏览器：`pnpm exec playwright install chromium`。
+
+## 镜像
+
+[Dockerfile](Dockerfile) 从源码构建，分三步：安装依赖、构建、运行。最终镜像里只有 Next.js 的 standalone 产物，用普通的用户运行，监听 3000。构建和运行的方法见[部署](../../deploy/README.md)。
 
 ## 功能范围
 
@@ -34,6 +118,7 @@ Web 端面向家庭的日常使用：记账、资产负债和保险的管理、�
 
 - 需求：[用户故事与操作流程](../../docs/product/用户故事与操作流程.md)
 - 全局规则：[功能规格总览](../../docs/product/specs/00-总览.md)的第 3、4 章
-- 规范：[代码规范、接口设计、测试规范等](../../standards/README.md)（正文待写）
-- 技术文档：[总体架构、接口契约等](../../docs/technical/README.md)（尚无内容）
+- 规范：[代码规范、接口设计、测试规范等](../../standards/README.md)
+- 技术文档：[总体架构、接口契约等](../../docs/technical/README.md)
+- 部署和日常操作：[部署](../../deploy/README.md)
 - 上级目录：[前端应用](../README.md)
