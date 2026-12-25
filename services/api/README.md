@@ -120,6 +120,7 @@ services/api/
 - `domain/SampleItemRepository`：仓储的接口，定义在领域层。
 - `infrastructure/persistence/SampleItemRepositoryImpl`：仓储的实现。Spring Data 的接口 `JpaSampleItems` 只在这一层内部使用。
 - 聚合里取当前时间用的 `Clock` 不保存到数据库，从数据库读出之后在 `@PostLoad` 里补回来，否则读出、修改、再保存时会出错。
+- 时钟在聚合里截断到微秒，写业务聚合时照这样做。数据库的时间戳（`timestamptz`）只存到微秒，而 Linux 上的系统时钟精确到纳秒；不截断的话，同一个时间读出来会和保存时差不到 1 微秒，这样的测试在本机的 Mac 上通过、在持续集成上失败。
 
 架构规则在 `architecture/ArchitectureRules`，来自代码规范第 3 章。改了规则，`ArchitectureTest` 和 `ArchitectureRulesTest` 会一起提醒。
 

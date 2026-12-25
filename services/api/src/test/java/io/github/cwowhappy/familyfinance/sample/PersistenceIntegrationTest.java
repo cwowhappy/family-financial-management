@@ -10,6 +10,9 @@ import io.github.cwowhappy.familyfinance.sample.domain.exception.SampleItemAlrea
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -71,6 +74,27 @@ class PersistenceIntegrationTest extends AbstractIntegrationTest {
           assertThat(loaded.getCreatedAt()).isEqualTo(saved.getCreatedAt());
         });
     assertThat(repository.findById(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("时钟带纳秒时截断到微秒：时间写进数据库再读出来不变")
+  void truncatesTimestampsToMicroseconds() {
+    // Linux 上的系统时钟就带着纳秒。这里用固定的时钟，这个用例在哪个系统上结果都一样。
+    long epochSecond = 1_700_000_000L;
+    Clock nanosecondClock =
+        Clock.fixed(Instant.ofEpochSecond(epochSecond, 123_456_789L), ZoneOffset.UTC);
+    SampleItem saved = repository.save(new SampleItem("样例七", nanosecondClock));
+
+    Instant expected = Instant.ofEpochSecond(epochSecond, 123_456_000L);
+    assertThat(saved.getCreatedAt()).isEqualTo(expected);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT created_at AT TIME ZONE 'UTC' FROM sample_items WHERE id = ?",
+                LocalDateTime.class,
+                saved.getId()))
+        .isEqualTo(LocalDateTime.ofEpochSecond(epochSecond, 123_456_000, ZoneOffset.UTC));
+    assertThat(repository.findById(saved.getId()))
+        .hasValueSatisfying(loaded -> assertThat(loaded.getCreatedAt()).isEqualTo(expected));
   }
 
   @Test

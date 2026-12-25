@@ -11,6 +11,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -24,6 +25,9 @@ import org.hibernate.annotations.UuidGenerator;
 @Entity
 @Table(name = "sample_items")
 public class SampleItem {
+
+  /** 时间戳的精度：微秒，和 PostgreSQL 的 timestamptz 一致。 */
+  private static final Duration TIMESTAMP_PRECISION = Duration.ofNanos(1_000);
 
   /** 主键：UUIDv7，由 Hibernate 在保存时生成（数据模型 3.5 节）。 */
   @Id
@@ -50,7 +54,7 @@ public class SampleItem {
       throw new IllegalArgumentException("名称不能为空");
     }
     this.name = name;
-    this.clock = Objects.requireNonNull(clock, "时钟不能为空");
+    this.clock = truncatedToMicroseconds(Objects.requireNonNull(clock, "时钟不能为空"));
     this.status = SampleItemStatus.ACTIVE;
   }
 
@@ -96,6 +100,15 @@ public class SampleItem {
   /** 从数据库读出时不经过构造方法，时钟要在这里补回来，否则修改之后保存会出错。 */
   @PostLoad
   void onLoad() {
-    clock = Clock.systemUTC();
+    clock = truncatedToMicroseconds(Clock.systemUTC());
+  }
+
+  /**
+   * 把时钟的精度截断到微秒。
+   *
+   * <p>数据库的时间戳只存到微秒，而 Linux 上的系统时钟精确到纳秒。不截断的话，时间写进数据库再读出来，会和保存时不一致。
+   */
+  private static Clock truncatedToMicroseconds(Clock clock) {
+    return Clock.tick(clock, TIMESTAMP_PRECISION);
   }
 }
