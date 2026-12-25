@@ -17,4 +17,25 @@ trim_trailing_whitespace = false
 [*.{bat,cmd,ps1}]
 end_of_line = crlf
 
-# 各代码库的缩进规则，技术栈确定后按语言在这里补充
+# 各代码库的缩进规则，和各自的格式化工具一致。
+# 保存时的缩进只是编辑器层面的约定；格式以工具的结果为准。
+
+# 服务端：google-java-format 的格式，由 Spotless 执行（2 个空格）
+[*.java]
+indent_size = 2
+
+# Gradle 的 Kotlin 脚本
+[*.kts]
+indent_size = 4
+
+# 前端：由 Prettier 格式化（2 个空格）
+[*.{ts,tsx,js,mjs,cjs,jsx,css,json,yml,yaml}]
+indent_size = 2
+
+# Python 的脚本
+[*.py]
+indent_size = 4
+
+# 反向代理的配置用 Tab
+[Caddyfile]
+indent_style = tab

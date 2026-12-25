@@ -42,7 +42,7 @@ tmp/
 *.p12
 
 # ---- 依赖和构建产物 ----
-# Web 前端（Node）
+# 各代码库目录里还有自己的 .gitignore（apps/web/、services/api/）
 node_modules/
 dist/
 build/
@@ -51,4 +51,13 @@ coverage/
 .vite/
 .parcel-cache/
 
-# 服务端：技术栈确定后在这里补充
+# ---- 服务端（Java）----
+# Gradle 的缓存。各代码库的 .gitignore 里也列了构建的产物
+.gradle/
+
+# ---- 脚本 ----
+__pycache__/
+*.pyc
+
+# ---- 数据库的备份：只放在服务器上，绝不进仓库 ----
+deploy/backups/
