@@ -1,0 +1,123 @@
+# 部署到测试环境：合并进 main、持续集成通过之后自动开始（部署架构 5 章）。
+#
+# 受仓库变量 DEPLOY_TEST_ENABLED 控制：凭据配好之前它是关闭的，这时合并进 main 只跑持续集成。
+# 需要的配置见 deploy/README.md：
+#   Secrets：DEPLOY_HOST、DEPLOY_USER、DEPLOY_PORT、DEPLOY_SSH_KEY（可选 DEPLOY_KNOWN_HOSTS）
+#   Variables：DEPLOY_TEST_ENABLED=true（可选 DEPLOY_PLATFORM，默认 linux/amd64；可选 TEST_SITE_URL）
+
+name: 部署到测试环境
+
+on:
+  workflow_run:
+    workflows: ["持续集成"]
+    types: [completed]
+    branches: [main]
+
+# 同一时间只部署一个版本，后来的排队等前一个完成
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # 镜像的地址：ghcr.io/<所有者>/<仓库>/{web,api}，标签用提交的短哈希（部署架构 2 章）
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+
+jobs:
+  deploy:
+    name: 构建镜像并部署
+    # 只有持续集成成功、并且开关打开时才部署
+    if: github.event.workflow_run.conclusion == 'success' && vars.DEPLOY_TEST_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 持续集成验证过的那个提交
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: 镜像的标签和架构
+        id: image
+        env:
+          PLATFORM: ${{ vars.DEPLOY_PLATFORM || 'linux/amd64' }}
+        run: |
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "platform=$PLATFORM" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: 登录镜像仓库
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送接口服务的镜像
+        uses: docker/build-push-action@v7
+        with:
+          context: services/api
+          platforms: ${{ steps.image.outputs.platform }}
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}/api:${{ steps.image.outputs.tag }}
+          # 标上来源的仓库，镜像的页面会关联到这个仓库
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: 构建并推送前端的镜像
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/web
+          platforms: ${{ steps.image.outputs.platform }}
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}/web:${{ steps.image.outputs.tag }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      - name: 准备 SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$DEPLOY_KNOWN_HOSTS" ]; then
+            # 配了服务器的公钥指纹：只连得上这一台服务器
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            # 没配：第一次连接时记下服务器的公钥。建议在 deploy/README.md 的步骤里配上
+            echo "::warning::没有配置 DEPLOY_KNOWN_HOSTS，本次用首次连接时记下的服务器公钥"
+            ssh-keyscan -p "$DEPLOY_PORT" "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          fi
+
+      - name: 同步编排的文件并部署
+        env:
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh_opts=(-i ~/.ssh/deploy_key -p "$DEPLOY_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          # 只同步 deploy/ 目录。备份在它的外面，不会被影响
+          rsync -az --delete -e "ssh ${ssh_opts[*]}" deploy/ "$target:/opt/family-financial-management/deploy/"
+          # 标签在这里展开后传过去，所以服务器上不用再配一遍
+          # shellcheck disable=SC2029
+          ssh "${ssh_opts[@]}" "$target" "IMAGE_TAG=$IMAGE_TAG /opt/family-financial-management/deploy/deploy.sh"
+
+      - name: 从外部验证
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          TEST_SITE_URL: ${{ vars.TEST_SITE_URL }}
+        run: |
+          base="${TEST_SITE_URL:-http://$DEPLOY_HOST}"
+          echo "访问 $base"
+          curl -fsS --max-time 30 "$base/api/v1/health"
+          curl -fsS --max-time 30 -o /dev/null -w "首页 %{http_code}\n" "$base/"
