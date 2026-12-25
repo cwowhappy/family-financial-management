@@ -1,0 +1,61 @@
+# 反向代理的配置（部署架构第 3、6 章，安全设计第 8 章）。
+
+{
+	# 运行日志写到标准输出，由 Docker 收集
+	log {
+		output stdout
+		level INFO
+	}
+}
+
+# 站点的地址由环境变量 SITE_ADDRESS 传入（部署架构 3 章）：
+#   域名备案之前是 :80，通过 http://<公网 IP> 访问；
+#   备案之后填域名（例如 ffm.example.com），Caddy 自动申请和续期证书，并把 HTTP 跳转到 HTTPS。
+{$SITE_ADDRESS::80} {
+	# 是否已经启用 HTTPS。用域名作为站点地址时，把环境变量 HTTPS_ENABLED 设成 on，会加上 HSTS 的响应头
+	vars hsts {$HTTPS_ENABLED:off}
+
+	# 访问日志写到标准输出
+	log {
+		output stdout
+		format json
+	}
+
+	# 请求体的大小上限。附件的大小上限定了之后，在这里调整
+	request_body {
+		max_size 32MB
+	}
+
+	# 安全相关的响应头统一在这里加，应用不各写一套（安全设计 8 章）。
+	# 前缀 > 表示等应用返回之后再设置，并覆盖应用自带的同名响应头，每个响应头只留一个值
+	header {
+		>X-Content-Type-Options nosniff
+		>Referrer-Policy strict-origin-when-cross-origin
+		>X-Frame-Options DENY
+		# 基线：脚本、样式、连接只能来自本站。样式和脚本暂时允许内联，Next.js 的页面要用；之后改成用 nonce 的方式收紧
+		>Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# 不暴露用的是哪家的服务器和框架。删除会推迟到写响应的时候，所以应用自带的也去得掉
+		-Server
+		-X-Powered-By
+	}
+
+	@hsts_enabled vars hsts on
+	header @hsts_enabled {
+		>Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+
+	# 转给接口服务的路径：/api/*，以及接口文档（只在 local 和 test 配置下开启，访问要登录，安全设计 4.2 节）。
+	# 用户的数据一律不落缓存。/actuator 不在这里，所以从外部访问不到
+	@api path /api/* /v3/api-docs /v3/api-docs/* /swagger-ui /swagger-ui/* /swagger-ui.html
+	handle @api {
+		header {
+			>Cache-Control "no-store"
+		}
+		reverse_proxy api:8080
+	}
+
+	# 其余的请求转给前端
+	handle {
+		reverse_proxy web:3000
+	}
+}

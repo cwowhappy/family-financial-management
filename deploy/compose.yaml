@@ -1,0 +1,128 @@
+# 测试环境的编排：Caddy、前端、接口服务、PostgreSQL、备份。设计见 docs/technical/部署架构.md，
+# 日常操作见 deploy/README.md。
+#
+# 配置从同一目录层级的 .env 读取，用法见 deploy/deploy.sh。在服务器上直接执行时：
+#   docker compose --env-file ../.env -f compose.yaml ps
+#
+# 本机验证这套编排时，用 deploy/.env.local（不进仓库），端口和密码都是本机测试用的。
+
+name: family-financial-management
+
+# 日志写到标准输出，单文件 20 MB，保留 5 个（部署架构 6 章）
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      # 域名备案之前用默认的 :80；备案之后填域名，自动启用 HTTPS
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      HTTPS_ENABLED: ${HTTPS_ENABLED:-off}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+      api:
+        condition: service_healthy
+    logging: *default-logging
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/cwowhappy/family-financial-management/web}:${IMAGE_TAG:?请在 .env 里设置 IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      # 服务端取数用的接口服务地址（部署架构 4.1 节）
+      API_INTERNAL_URL: http://api:8080
+    expose:
+      - "3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 512m
+    logging: *default-logging
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/cwowhappy/family-financial-management/api}:${IMAGE_TAG:?请在 .env 里设置 IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-test}
+      # 账号和密码跟 PostgreSQL 的一致，所以不单独配置
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?请在 .env 里设置 POSTGRES_DB}
+      DB_USERNAME: ${POSTGRES_USER:?请在 .env 里设置 POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 里设置 POSTGRES_PASSWORD}
+      # 堆最多用到容器内存的 60%
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # 就绪的检查包含数据库（部署架构 6 章）
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    mem_limit: 1536m
+    logging: *default-logging
+
+  # 端口不映射到宿主机，只在容器网络里能访问
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?请在 .env 里设置 POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?请在 .env 里设置 POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 里设置 POSTGRES_PASSWORD}
+    # PostgreSQL 18 的镜像把数据放在 /var/lib/postgresql 下
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready", "-U", "$${POSTGRES_USER}", "-d", "$${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 1g
+    logging: *default-logging
+
+  # 每天备份一次数据库，保留 7 天（部署架构 7 章）
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?请在 .env 里设置 POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB:?请在 .env 里设置 POSTGRES_DB}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?请在 .env 里设置 POSTGRES_PASSWORD}
+      # 备份文件名里的时间用本地时间
+      TZ: ${TZ:-Asia/Shanghai}
+    # 备份进行中收到停止的信号时，等它做完
+    stop_grace_period: 120s
+    volumes:
+      - ./backup/backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-../backups}:/backups
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *default-logging
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
