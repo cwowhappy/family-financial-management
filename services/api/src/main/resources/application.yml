@@ -1,0 +1,63 @@
+# 接口服务的配置。随环境变化的值通过环境变量传入，这里的只是本机开发的默认值。
+# 三个环境的差异见 docs/technical/部署架构.md 第 11 章。
+
+spring:
+  application:
+    name: family-finance-api
+  profiles:
+    # 不指定配置时按本机开发处理
+    default: local
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/familyfinance}
+    username: ${DB_USERNAME:familyfinance}
+    password: ${DB_PASSWORD:familyfinance}
+    hikari:
+      # 连接池保持小（数据库规范第 7 章第 6 条）
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      data-source-properties:
+        # 语句超时 10 秒，锁等待超时 5 秒（数值见部署架构 4.1 节）
+        options: "-c statement_timeout=10000 -c lock_timeout=5000"
+  jpa:
+    # 事务之外不保持数据库的连接，方便及早发现 N+1
+    open-in-view: false
+    hibernate:
+      # 表结构只由 Flyway 的迁移创建，Hibernate 只做核对
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+
+server:
+  port: 8080
+  # 收到停止的信号后先处理完手上的请求
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只暴露健康检查。/actuator 只在容器网络里能访问，反向代理不转发它
+        include: health
+  endpoint:
+    health:
+      # 启用 /actuator/health/liveness 和 /actuator/health/readiness，供容器使用
+      probes:
+        enabled: true
+      group:
+        # 就绪的判断包含数据库（部署架构 6 章）：连不上数据库时不接流量
+        readiness:
+          include: readinessState,db
+      show-details: never
+
+# 接口的 OpenAPI 文档默认关闭，local 和 test 配置下开启（T-09）
+springdoc:
+  api-docs:
+    enabled: false
+
+app:
+  api-docs:
+    # 文档默认不公开（要登录）；local 配置下公开
+    public: false

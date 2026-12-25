@@ -1,0 +1,11 @@
+# 接口服务的构建产物和本地文件。仓库通用的规则见根目录的 .gitignore。
+
+# Gradle
+.gradle/
+build/
+out/
+
+# 含密钥的配置
+.env
+.env.*
+!.env.example

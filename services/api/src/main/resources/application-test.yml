@@ -1,0 +1,9 @@
+# 测试环境：阿里云服务器上的 Docker Compose。
+
+springdoc:
+  api-docs:
+    enabled: true
+
+app:
+  api-docs:
+    public: false

@@ -1,0 +1,13 @@
+# 本机开发（默认激活的配置）。
+
+springdoc:
+  api-docs:
+    enabled: true
+
+app:
+  api-docs:
+    public: true
+
+logging:
+  level:
+    io.github.cwowhappy.familyfinance: DEBUG
