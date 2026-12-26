@@ -1,6 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
+
+// src/lib/auth.ts 开头引了 "server-only"：这个包在没有 react-server 条件的
+// 环境（vitest 的 jsdom）里 import 就抛错，换成替身放行。Next 的构建会按
+// react-server 条件解析成空实现，生产行为不受这里的替身影响。
+vi.mock("server-only", () => ({}));
 
 // Ant Design 的组件在 jsdom 里要用 window.matchMedia（响应式断点），jsdom 没有，
 // 补一个最小实现：不匹配任何断点，监听都是空操作。
