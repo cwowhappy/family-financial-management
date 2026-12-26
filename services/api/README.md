@@ -48,7 +48,7 @@
 
 macOS 上用 colima 时，跑测试前要先告诉 Testcontainers Docker 的地址，见[部署](../../deploy/README.md)的 2.3 节。
 
-依赖的版本锁定在 `gradle.lockfile`（纳入版本管理）：锁文件和依赖的解析结果不一致时构建直接失败。升级依赖之后用 `./gradlew dependencies --write-locks` 更新它；持续集成里用 OSV-Scanner 扫这个文件，有高危及以上的已知漏洞就失败。
+依赖的版本锁定在 `gradle.lockfile`（纳入版本管理）：锁文件和依赖的解析结果不一致时构建直接失败。升级依赖、或者改了构建脚本里激活锁定的配置之后，用 `./gradlew dependencies --write-locks` 重新生成，并确认 `compileClasspath`、`runtimeClasspath`、`annotationProcessor` 三个配置的条目都在（只跑 `check` 不会解析运行时的配置，漏了它构建不会报错，但漏洞扫描会漏掉运行时的依赖）；持续集成里用 OSV-Scanner 扫这个文件，有高危及以上的已知漏洞就失败。
 
 ## 代码结构
 
