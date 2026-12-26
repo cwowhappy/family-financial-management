@@ -31,14 +31,15 @@ function renderForm(ui: ReactElement) {
   );
 }
 
-/** 造一个登录成功后接口返回的用户。 */
-function aUser(): UserResponse {
+/** 造一个登录成功后接口返回的用户，按用例的需要改字段。 */
+function aUser(overrides: Partial<UserResponse> = {}): UserResponse {
   return {
     id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4d",
     username: "alice",
     nickname: "爱丽丝",
     mustChangePassword: false,
     createdAt: "2026-12-27T08:00:00Z",
+    ...overrides,
   };
 }
 
@@ -93,6 +94,28 @@ describe("登录表单（WEB-U01、WEB-U02、WEB-U03）", () => {
 
     await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
     expect(replace).toHaveBeenCalledWith("/settings/account");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("必须先改密码的用户登录后直接去改密码页，带上要回的页面（E2E-05）", async () => {
+    vi.mocked(login).mockResolvedValue(aUser({ mustChangePassword: true }));
+    renderForm(<LoginForm next="/settings/account" />);
+    await fillAndSubmit("alice", "correct-horse-battery");
+
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    expect(replace).toHaveBeenCalledWith(
+      "/change-password?next=%2Fsettings%2Faccount",
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("必须先改密码的用户登录时没带 next，去改密码页并让改完回到首页（E2E-05）", async () => {
+    vi.mocked(login).mockResolvedValue(aUser({ mustChangePassword: true }));
+    renderForm(<LoginForm next="" />);
+    await fillAndSubmit("alice", "correct-horse-battery");
+
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    expect(replace).toHaveBeenCalledWith("/change-password?next=%2F");
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
