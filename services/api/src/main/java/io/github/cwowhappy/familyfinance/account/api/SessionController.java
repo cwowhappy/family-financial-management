@@ -1,11 +1,13 @@
 package io.github.cwowhappy.familyfinance.account.api;
 
+import io.github.cwowhappy.familyfinance.account.application.AuthService;
 import io.github.cwowhappy.familyfinance.account.application.SessionService;
 import io.github.cwowhappy.familyfinance.account.application.dto.SessionListResponse;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,11 +35,14 @@ public class SessionController {
 
   private final SessionService sessionService;
 
+  private final AuthService authService;
+
   /** 应用里取当前时间的唯一入口（CLAUDE.md）。 */
   private final Clock clock;
 
-  public SessionController(SessionService sessionService, Clock clock) {
+  public SessionController(SessionService sessionService, AuthService authService, Clock clock) {
     this.sessionService = sessionService;
+    this.authService = authService;
     this.clock = clock;
   }
 
@@ -55,10 +60,12 @@ public class SessionController {
 
   /**
    * 结束会话（安全设计 3.1 第 4 条，验收 15）：会话不存在或者属于别的用户时都是 404（设计 2.5 节）， 也不返回任何数据。结束的是当前会话时同时清除
-   * Cookie，等同退出登录（ACC-I46）。
+   * Cookie，等同退出登录（ACC-I46）——退出的审计和 {@code POST /auth/logout} 一致， 撤销和审计在 {@code UserService.logout}
+   * 的同一个事务里（整条分支评审的轻微问题 4）。
    *
    * @param sessionId 要结束的会话，取自路径（设计 2.5 节：标识只从路径里取）
    * @param current 当前的用户
+   * @param servletRequest 客户端的信息从这里读（结束的是当前会话时写退出的审计）
    * @param response 结束的是当前会话时把 Cookie 清掉
    * @return 204，没有正文
    */
@@ -66,14 +73,20 @@ public class SessionController {
   @ApiResponse(responseCode = "204", description = "会话已结束，没有返回的内容")
   @DeleteMapping(PATH_SESSION)
   public ResponseEntity<Void> revoke(
-      @PathVariable UUID sessionId, CurrentUser current, HttpServletResponse response) {
+      @PathVariable UUID sessionId,
+      CurrentUser current,
+      HttpServletRequest servletRequest,
+      HttpServletResponse response) {
+    if (sessionId.equals(current.sessionId())) {
+      // 结束的是当前会话：和退出登录同一条编排（撤销 + 审计 + 清 Cookie），只是响应是 204
+      authService.logout(current.userId(), sessionId, ClientRequests.of(servletRequest));
+      SessionCookies.clear(response);
+      return ResponseEntity.noContent().build();
+    }
     boolean found = sessionService.revoke(sessionId, current.userId(), Instant.now(clock));
     if (!found) {
       // 别人的会话和不存在的是同一个口径（GR-03），不返回任何数据
       throw new DomainException(GlobalErrorCode.NOT_FOUND, "会话不存在");
-    }
-    if (sessionId.equals(current.sessionId())) {
-      SessionCookies.clear(response);
     }
     return ResponseEntity.noContent().build();
   }

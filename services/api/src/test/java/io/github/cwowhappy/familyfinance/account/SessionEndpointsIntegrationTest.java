@@ -12,6 +12,7 @@ import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.ErrorResponseAssert;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
+import io.github.cwowhappy.familyfinance.support.TestClients;
 import io.github.cwowhappy.familyfinance.support.TestNames;
 import io.github.cwowhappy.familyfinance.support.TestRequests;
 import io.github.cwowhappy.familyfinance.support.TestSessions;
@@ -188,6 +189,53 @@ class SessionEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(clearCookie).startsWith(SessionCookies.NAME + "=;");
     assertThat(clearCookie).contains("Max-Age=0");
     assertThat(requests.getWithCookie(PATH_ME, account.token()).statusCode()).isEqualTo(401);
+  }
+
+  @Test
+  @DisplayName("结束当前的会话也写退出的审计：动作 LOGOUT、结果 SUCCESS、地址是请求的地址；结束别的会话不写（分支评审补充，ACC-I46）")
+  void revokingCurrentSessionWritesLogoutAudit() throws Exception {
+    // 分支评审补充（轻微问题 4）：结束当前会话和 POST /auth/logout 语义相同（ACC-I46），审计也该一致
+    String address = TestClients.clientIp();
+    TestAccounts.TestAccount account = testAccounts.create("rva" + TestNames.randomSuffix());
+    TestAccounts.TestAccount sessionB = testAccounts.newSession(account);
+    assertThat(logoutAudits(account.userId())).isZero();
+
+    // 先结束别人的（自己的另一个）会话：不写退出的审计
+    HttpResponse<String> other =
+        requests.deleteNoBody(
+            PATH_SESSION + sessionB.sessionId(),
+            account.token(),
+            Map.of("X-Forwarded-For", address));
+    assertThat(other.statusCode()).isEqualTo(204);
+    assertThat(logoutAudits(account.userId())).isZero();
+
+    HttpResponse<String> current =
+        requests.deleteNoBody(
+            PATH_SESSION + account.sessionId(),
+            account.token(),
+            Map.of("X-Forwarded-For", address));
+
+    assertThat(current.statusCode()).isEqualTo(204);
+    assertThat(logoutAudits(account.userId())).isEqualTo(1);
+    Map<String, Object> audit =
+        jdbcTemplate.queryForMap(
+            """
+            SELECT action, result, ip_address FROM audit_logs
+            WHERE user_id = ?::uuid AND action = 'LOGOUT'
+            """,
+            account.userId().toString());
+    assertThat(audit.get("result")).isEqualTo("SUCCESS");
+    assertThat(audit.get("ip_address")).isEqualTo(address);
+  }
+
+  /** 用户退出登录的审计日志行数。 */
+  private int logoutAudits(UUID userId) {
+    Integer count =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM audit_logs WHERE user_id = ?::uuid AND action = 'LOGOUT'",
+            Integer.class,
+            userId.toString());
+    return count == null ? 0 : count;
   }
 
   @Test
