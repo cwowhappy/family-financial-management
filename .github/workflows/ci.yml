@@ -173,7 +173,9 @@ jobs:
             -H "Origin: http://127.0.0.1:8088" \
             -H "Content-Type: application/json" \
             -d "{\"inviteCode\":\"ci-only-invite-code-000000\",\"username\":\"e2e_reset\",\"password\":\"${INITIAL_PASSWORD}\"}"
-          COMMAND_OUTPUT=$(docker compose --env-file deploy/.env.ci -f deploy/compose.yaml exec -T api \
+          # 容器的内存上限 1.5 GB，接口服务的主进程最多占 60%；这个一次性的进程把堆的上限压到 25%，两个 JVM 不撞上限
+          COMMAND_OUTPUT=$(docker compose --env-file deploy/.env.ci -f deploy/compose.yaml exec -T \
+            -e JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=25.0 api \
             java -jar app.jar --spring.main.web-application-type=none \
             --app.command=reset-password --app.command.username=e2e_reset)
           # 标准输出恰好两行（Task 12 的修复 d267683 已保证），按前缀取值，冒号是全角的。
