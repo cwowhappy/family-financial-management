@@ -28,6 +28,9 @@ describe("站内跳转地址的校验（WEB-U03）", () => {
     expect(safeNextPath("/foo\u0000bar")).toBe("/");
     expect(safeNextPath("/foo\nbar")).toBe("/");
     expect(safeNextPath("/foo\u007f")).toBe("/");
+    // C1 一段（\u0080-\u009f）断言两个端点，把整段钉住
+    expect(safeNextPath("/foo\u0080bar")).toBe("/");
+    expect(safeNextPath("/foo\u009f")).toBe("/");
   });
 
   it("空值和空字符串回退", () => {

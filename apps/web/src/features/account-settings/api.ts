@@ -19,5 +19,8 @@ export function fetchSessions(): Promise<SessionListResponse> {
 
 /** 结束一个会话（接口契约：DELETE /auth/sessions/{sessionId}，没有返回的内容）。 */
 export function revokeSession(sessionId: string): Promise<void> {
-  return apiClient.delete<void>(`/auth/sessions/${sessionId}`);
+  // 标识来自接口的响应，拼进路径前编码一次是零成本的防御
+  return apiClient.delete<void>(
+    `/auth/sessions/${encodeURIComponent(sessionId)}`,
+  );
 }
