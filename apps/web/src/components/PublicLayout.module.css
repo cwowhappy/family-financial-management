@@ -1,10 +1,11 @@
-/* 公开页面的外壳（设计 4.2）：整页居中的卡片，不带导航。 */
+/*
+ * 公开页面的外壳（设计 4.2）：整页居中的卡片，不带导航。
+ * 颜色用 antd 主题暴露的 CSS 变量（设计 4.5，变量在 antd 组件的
+ * 根元素 `.css-var-*` 上定义，PublicLayout 的最外层就是 antd 的 Flex），
+ * 深浅模式调整主题时这里跟着变，不用改代码。
+ */
 .page {
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
   padding: 1rem;
 }
 
@@ -13,13 +14,13 @@
   width: 100%;
   max-width: 24rem;
   padding: 2rem;
-  background-color: #fff;
+  background-color: var(--ant-color-bg-container);
   border-radius: 8px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--ant-box-shadow-tertiary);
 }
 
 .footer {
   margin-top: 1.5rem;
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--ant-color-text-secondary);
 }
