@@ -15,9 +15,14 @@ export function registrationInviteCode(): string {
   return process.env.E2E_REGISTRATION_INVITE_CODE ?? "local-dev-invite-code";
 }
 
-/** 用户名的规则（FS-ACC-01）：字母开头，只含字母、数字和下划线，最多 32 个字符。前缀加时间戳，每次运行都不重复。 */
+/**
+ * 用户名的规则（FS-ACC-01）：字母开头，只含字母、数字和下划线，最多
+ * 32 个字符。前缀加毫秒时间戳再加 4 位随机的十六进制：并行的注册用例
+ * （E2E-02 和 E2E-03，前缀相同）可能在同一毫秒里调用，光时间戳会重名。
+ * 最长的前缀 `e2e_shared` 拼完是 27 个字符，留有余量。
+ */
 export function uniqueUsername(prefix: string): string {
-  return `${prefix}${Date.now()}`;
+  return `${prefix}${Date.now()}${randomUUID().slice(0, 4)}`;
 }
 
 /** 满足口令规则（8 到 64 个字符，不在弱口令清单里）的随机密码，不写进任何仓库里的文件。 */
