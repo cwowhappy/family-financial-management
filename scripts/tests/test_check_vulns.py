@@ -4,10 +4,12 @@
 用 python3 -m unittest discover -s scripts/tests 运行。脚本的名字里带连字符，
 用 importlib 按路径加载。
 """
+import contextlib
 import importlib.util
 import io
 import json
 import os
+import tempfile
 import unittest
 
 SCRIPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "check-vulns.py")
@@ -99,6 +101,32 @@ class CheckVulnsTest(unittest.TestCase):
         self.assertEqual("9.8", str(check_vulns.base_score(vector)))
         self.assertEqual(1, code)
         self.assertIn("GHSA-vector-ssss-tttt-uuuu", out.getvalue())
+
+    def test_missing_report_file_is_an_error(self):
+        """结果文件不存在时是运行错误，不是「没有漏洞」：退出码是 2。"""
+        with tempfile.TemporaryDirectory() as directory:
+            missing = os.path.join(directory, "no-such-results.json")
+            stderr = io.StringIO()
+
+            with contextlib.redirect_stderr(stderr):
+                code = check_vulns.main([missing])
+
+            self.assertEqual(2, code)
+            self.assertIn(missing, stderr.getvalue())
+
+    def test_malformed_report_json_is_an_error(self):
+        """结果文件不是合法的 JSON 时是运行错误，不是「没有漏洞」：退出码是 2。"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "results.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("{不是 JSON")
+            stderr = io.StringIO()
+
+            with contextlib.redirect_stderr(stderr):
+                code = check_vulns.main([path])
+
+            self.assertEqual(2, code)
+            self.assertIn(path, stderr.getvalue())
 
 
 if __name__ == "__main__":
