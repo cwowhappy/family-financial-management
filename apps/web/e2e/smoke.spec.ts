@@ -60,7 +60,7 @@ test.describe("登录页 @smoke", () => {
       account.password,
     );
 
-    // /api/ 的响应由接口服务写安全响应头
+    // /api/ 的响应由反向代理写安全响应头（内容安全策略只给 /api/* 加）
     const apiResponse = await context.get("/api/v1/users/me");
     expect(apiResponse.ok()).toBeTruthy();
     expect(apiResponse.headers()["cache-control"]).toBe("no-store");
