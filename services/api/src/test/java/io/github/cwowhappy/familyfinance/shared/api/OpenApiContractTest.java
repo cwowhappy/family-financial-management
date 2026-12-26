@@ -35,6 +35,9 @@ class OpenApiContractTest extends AbstractIntegrationTest {
   /** 文档里 {@code info.title} 的值（OpenApiConfig 里设置的），改动它来模拟文档漂移。 */
   private static final String TITLE = "家庭财务管理系统的接口";
 
+  /** OpenAPI 的方法键：路径条目里只有这些键才是操作。 */
+  private static final List<String> METHODS = List.of("get", "post", "put", "delete", "patch");
+
   /** F-001 的 10 个接口（设计第 2 章）：路径和 OpenAPI 的方法键。 */
   private static final List<Endpoint> FEATURE_ENDPOINTS =
       List.of(
@@ -106,6 +109,24 @@ class OpenApiContractTest extends AbstractIntegrationTest {
     // 只在测试里用的接口（TestControllers）不能混进文档：契约文件是对外的接口清单，
     // 前端要用它生成类型，带着生产环境里没有的接口就会生成出用不了的类型
     assertThat(paths.keySet()).noneMatch(path -> path.startsWith("/api/v1/test/"));
+    // 当前用户由参数解析器从会话里取，不通过查询串传入：没有任何操作带名为 current 的查询参数，
+    // 防止它再被 springdoc 扫进文档（OpenApiConfig 里按类型忽略）
+    for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> item = (Map<String, Object>) pathEntry.getValue();
+      for (String method : METHODS) {
+        if (!(item.get(method) instanceof Map)) {
+          continue;
+        }
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> parameters =
+            (List<Map<String, Object>>) ((Map<?, ?>) item.get(method)).get("parameters");
+        assertThat(parameters == null ? List.of() : parameters)
+            .as("路径 %s 的 %s 不该带名为 current 的查询参数", pathEntry.getKey(), method)
+            .extracting(parameter -> parameter.get("name"))
+            .doesNotContain("current");
+      }
+    }
   }
 
   /** 带一个不必先改密码的会话取文档，返回响应的 JSON。 */

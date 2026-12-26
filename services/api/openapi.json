@@ -25,22 +25,6 @@
         },
         "type" : "object"
       },
-      "CurrentUser" : {
-        "properties" : {
-          "passwordChangeRequired" : {
-            "type" : "boolean"
-          },
-          "sessionId" : {
-            "format" : "uuid",
-            "type" : "string"
-          },
-          "userId" : {
-            "format" : "uuid",
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
       "EmptyResponse" : { },
       "HealthResponse" : {
         "properties" : {
@@ -260,14 +244,6 @@
     "/api/v1/auth/logout" : {
       "post" : {
         "operationId" : "logout",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
-          }
-        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -314,14 +290,6 @@
     "/api/v1/auth/sessions" : {
       "get" : {
         "operationId" : "list_1",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
-          }
-        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -347,13 +315,6 @@
           "schema" : {
             "format" : "uuid",
             "type" : "string"
-          }
-        }, {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
           }
         } ],
         "responses" : {
@@ -385,14 +346,6 @@
     "/api/v1/ledgers" : {
       "get" : {
         "operationId" : "list",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
-          }
-        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -412,13 +365,6 @@
       "get" : {
         "operationId" : "detail",
         "parameters" : [ {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
-          }
-        }, {
           "in" : "path",
           "name" : "ledgerId",
           "required" : true,
@@ -445,14 +391,6 @@
     "/api/v1/users/me" : {
       "get" : {
         "operationId" : "me",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
-          }
-        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -471,14 +409,6 @@
     "/api/v1/users/me/current-ledger" : {
       "put" : {
         "operationId" : "selectCurrentLedger",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
-          }
-        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -507,14 +437,6 @@
     "/api/v1/users/me/password" : {
       "put" : {
         "operationId" : "changePassword",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "current",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CurrentUser"
-          }
-        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
