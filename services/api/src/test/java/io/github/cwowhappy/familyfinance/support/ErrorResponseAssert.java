@@ -84,4 +84,9 @@ public final class ErrorResponseAssert {
   public static ErrorResponse parse(HttpResponse<String> response, ObjectMapper objectMapper) {
     return objectMapper.readValue(response.body(), ErrorResponse.class);
   }
+
+  /** 只取错误码的便捷方法：断言里只需要错误码时，不必先建对象。 */
+  public static String codeOf(HttpResponse<String> response, ObjectMapper objectMapper) {
+    return new ErrorResponseAssert(response, objectMapper).code();
+  }
 }

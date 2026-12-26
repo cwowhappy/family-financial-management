@@ -14,10 +14,10 @@ import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestNames;
 import io.github.cwowhappy.familyfinance.support.TestRequests;
+import io.github.cwowhappy.familyfinance.support.TestSessions;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -68,9 +68,12 @@ class SessionEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   private TestRequests requests;
 
+  private TestSessions testSessions;
+
   @BeforeEach
   void setUpRequests() {
     requests = new TestRequests(port, objectMapper);
+    testSessions = new TestSessions(jdbcTemplate);
   }
 
   @Test
@@ -79,7 +82,7 @@ class SessionEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = requests.getWithCookie(PATH_SESSIONS, null);
 
     assertThat(response.statusCode()).isEqualTo(401);
-    assertThat(errorCode(response)).isEqualTo("UNAUTHORIZED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper)).isEqualTo("UNAUTHORIZED");
   }
 
   @Test
@@ -143,7 +146,8 @@ class SessionEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = requests.getWithCookie(PATH_SESSIONS, account.token());
 
     assertThat(response.statusCode()).isEqualTo(403);
-    assertThat(errorCode(response)).isEqualTo("ACC_PASSWORD_CHANGE_REQUIRED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper))
+        .isEqualTo("ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -153,7 +157,7 @@ class SessionEndpointsIntegrationTest extends AbstractIntegrationTest {
         requests.deleteNoBody(PATH_SESSION + UUID.randomUUID(), null, Map.of());
 
     assertThat(response.statusCode()).isEqualTo(401);
-    assertThat(errorCode(response)).isEqualTo("UNAUTHORIZED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper)).isEqualTo("UNAUTHORIZED");
   }
 
   @Test
@@ -233,25 +237,10 @@ class SessionEndpointsIntegrationTest extends AbstractIntegrationTest {
         requests.deleteNoBody(PATH_SESSION + sessionB.sessionId(), account.token(), Map.of());
 
     assertThat(response.statusCode()).isEqualTo(403);
-    assertThat(errorCode(response)).isEqualTo("ACC_PASSWORD_CHANGE_REQUIRED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper))
+        .isEqualTo("ACC_PASSWORD_CHANGE_REQUIRED");
     // 会话 B 没有被结束：用它请求当前用户是 200（放行的接口）
     assertThat(requests.getWithCookie(PATH_ME, sessionB.token()).statusCode()).isEqualTo(200);
-    assertThat(revokedAt(sessionB.sessionId())).isNull();
-  }
-
-  /** 解析错误响应里的错误码。 */
-  private String errorCode(HttpResponse<String> response) throws Exception {
-    return new ErrorResponseAssert(response, objectMapper).code();
-  }
-
-  /** 会话的撤销时间，没撤销时为 null。 */
-  private Instant revokedAt(UUID sessionId) {
-    return jdbcTemplate.queryForObject(
-        "SELECT revoked_at FROM sessions WHERE id = ?::uuid",
-        (rs, rowNum) ->
-            rs.getObject("revoked_at", OffsetDateTime.class) == null
-                ? null
-                : rs.getObject("revoked_at", OffsetDateTime.class).toInstant(),
-        sessionId.toString());
+    assertThat(testSessions.revokedAt(sessionB.sessionId())).isNull();
   }
 }

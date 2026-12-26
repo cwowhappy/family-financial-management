@@ -10,10 +10,9 @@ import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestNames;
 import io.github.cwowhappy.familyfinance.support.TestRequests;
+import io.github.cwowhappy.familyfinance.support.TestSessions;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,9 +77,12 @@ class SecurityRulesIntegrationTest extends AbstractIntegrationTest {
 
   private TestRequests requests;
 
+  private TestSessions testSessions;
+
   @BeforeEach
   void setUpRequests() {
     requests = new TestRequests(port, objectMapper);
+    testSessions = new TestSessions(jdbcTemplate);
   }
 
   @Test
@@ -101,12 +103,16 @@ class SecurityRulesIntegrationTest extends AbstractIntegrationTest {
                 account.password(),
                 Map.of("Sec-Fetch-Site", fetchSite));
         assertThat(response.statusCode()).as("%s %s", endpoint, fetchSite).isEqualTo(403);
-        assertThat(errorCode(response)).as("%s %s", endpoint, fetchSite).isEqualTo("FORBIDDEN");
+        assertThat(ErrorResponseAssert.codeOf(response, objectMapper))
+            .as("%s %s", endpoint, fetchSite)
+            .isEqualTo("FORBIDDEN");
       }
       // 同时验数据没变：会话没有被退出或结束、密码没有改
-      assertThat(revokedAt(account.sessionId())).as("%s 会话仍有效", endpoint).isNull();
+      assertThat(testSessions.revokedAt(account.sessionId())).as("%s 会话仍有效", endpoint).isNull();
       if (targetSession != null) {
-        assertThat(revokedAt(targetSession.sessionId())).as("%s 会话 B 仍有效", endpoint).isNull();
+        assertThat(testSessions.revokedAt(targetSession.sessionId()))
+            .as("%s 会话 B 仍有效", endpoint)
+            .isNull();
       }
       if (endpoint == StateChanging.PASSWORD) {
         assertThat(passwordHash(account.userId()))
@@ -164,7 +170,9 @@ class SecurityRulesIntegrationTest extends AbstractIntegrationTest {
               currentPassword,
               Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
       assertThat(evil.statusCode()).as("%s 别的站点", endpoint).isEqualTo(403);
-      assertThat(errorCode(evil)).as("%s 别的站点", endpoint).isEqualTo("FORBIDDEN");
+      assertThat(ErrorResponseAssert.codeOf(evil, objectMapper))
+          .as("%s 别的站点", endpoint)
+          .isEqualTo("FORBIDDEN");
 
       HttpResponse<String> absent =
           sendStateChanging(endpoint, account, targetSession, currentPassword, Map.of());
@@ -192,12 +200,16 @@ class SecurityRulesIntegrationTest extends AbstractIntegrationTest {
                 account.password(),
                 Map.of("Sec-Fetch-Site", "same-origin", HttpHeaders.CONTENT_TYPE, contentType));
         assertThat(response.statusCode()).as("%s %s", endpoint, contentType).isEqualTo(403);
-        assertThat(errorCode(response)).as("%s %s", endpoint, contentType).isEqualTo("FORBIDDEN");
+        assertThat(ErrorResponseAssert.codeOf(response, objectMapper))
+            .as("%s %s", endpoint, contentType)
+            .isEqualTo("FORBIDDEN");
       }
       // 数据没有变
-      assertThat(revokedAt(account.sessionId())).as("%s 会话仍有效", endpoint).isNull();
+      assertThat(testSessions.revokedAt(account.sessionId())).as("%s 会话仍有效", endpoint).isNull();
       if (targetSession != null) {
-        assertThat(revokedAt(targetSession.sessionId())).as("%s 会话 B 仍有效", endpoint).isNull();
+        assertThat(testSessions.revokedAt(targetSession.sessionId()))
+            .as("%s 会话 B 仍有效", endpoint)
+            .isNull();
       }
       if (endpoint == StateChanging.PASSWORD) {
         assertThat(passwordHash(account.userId()))
@@ -240,12 +252,16 @@ class SecurityRulesIntegrationTest extends AbstractIntegrationTest {
           requests.putJson(
               PATH_PASSWORD, token, requests.changePasswordBody("whatever-1", NEW_PASSWORD));
       assertThat(change.statusCode()).as("改密码 令牌「%s」", token).isEqualTo(401);
-      assertThat(errorCode(change)).as("改密码 令牌「%s」", token).isEqualTo("UNAUTHORIZED");
+      assertThat(ErrorResponseAssert.codeOf(change, objectMapper))
+          .as("改密码 令牌「%s」", token)
+          .isEqualTo("UNAUTHORIZED");
 
       HttpResponse<String> revoke =
           requests.deleteNoBody(PATH_SESSION + UUID.randomUUID(), token, Map.of());
       assertThat(revoke.statusCode()).as("结束会话 令牌「%s」", token).isEqualTo(401);
-      assertThat(errorCode(revoke)).as("结束会话 令牌「%s」", token).isEqualTo("UNAUTHORIZED");
+      assertThat(ErrorResponseAssert.codeOf(revoke, objectMapper))
+          .as("结束会话 令牌「%s」", token)
+          .isEqualTo("UNAUTHORIZED");
 
       // 退出登录是公开的接口：畸形的 Cookie 等于没登录，是 200、空对象（ACC-I28），也不是 500
       HttpResponse<String> logout = requests.postNoBody(PATH_LOGOUT, token);
@@ -285,22 +301,6 @@ class SecurityRulesIntegrationTest extends AbstractIntegrationTest {
   /** 接口成功时的状态码：结束会话是 204，退出登录和修改密码是 200（接口设计第 1 章）。 */
   private static int successStatus(StateChanging endpoint) {
     return endpoint == StateChanging.REVOKE_OTHER_SESSION ? 204 : 200;
-  }
-
-  /** 解析错误响应里的错误码。 */
-  private String errorCode(HttpResponse<String> response) throws Exception {
-    return new ErrorResponseAssert(response, objectMapper).code();
-  }
-
-  /** 会话的撤销时间，没撤销时为 null。 */
-  private Instant revokedAt(UUID sessionId) {
-    return jdbcTemplate.queryForObject(
-        "SELECT revoked_at FROM sessions WHERE id = ?::uuid",
-        (rs, rowNum) ->
-            rs.getObject("revoked_at", OffsetDateTime.class) == null
-                ? null
-                : rs.getObject("revoked_at", OffsetDateTime.class).toInstant(),
-        sessionId.toString());
   }
 
   /** 用户口令的散列值：断言“密码没有变”用。 */

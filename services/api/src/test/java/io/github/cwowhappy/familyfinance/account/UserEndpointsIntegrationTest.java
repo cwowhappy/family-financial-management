@@ -17,11 +17,11 @@ import io.github.cwowhappy.familyfinance.support.TestClockConfig;
 import io.github.cwowhappy.familyfinance.support.TestLogs;
 import io.github.cwowhappy.familyfinance.support.TestNames;
 import io.github.cwowhappy.familyfinance.support.TestRequests;
+import io.github.cwowhappy.familyfinance.support.TestSessions;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -74,12 +74,15 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   private TestRequests requests;
 
+  private TestSessions testSessions;
+
   /** 这条用例自己的客户端地址：登录的限流计数不会在用例之间串。 */
   private String address;
 
   @BeforeEach
   void setUpRequests() {
     requests = new TestRequests(port, objectMapper);
+    testSessions = new TestSessions(jdbcTemplate);
     address = TestClients.clientIp();
   }
 
@@ -94,7 +97,7 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = requests.getWithCookie(PATH_ME, null);
 
     assertThat(response.statusCode()).isEqualTo(401);
-    assertThat(errorCode(response)).isEqualTo("UNAUTHORIZED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper)).isEqualTo("UNAUTHORIZED");
     // 正文只有错误格式：键恰好是统一的四个，requestId 和响应头里的一致（接口设计 5.1 节）
     Map<String, Object> body =
         objectMapper.readValue(response.body(), new TypeReference<Map<String, Object>>() {});
@@ -145,7 +148,7 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = requests.getWithCookie(PATH_ME, sessionB.token());
 
     assertThat(response.statusCode()).isEqualTo(401);
-    assertThat(errorCode(response)).isEqualTo("UNAUTHORIZED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper)).isEqualTo("UNAUTHORIZED");
     Map<String, Object> body =
         objectMapper.readValue(response.body(), new TypeReference<Map<String, Object>>() {});
     assertThat(body.keySet()).containsExactlyInAnyOrder("code", "message", "details", "requestId");
@@ -159,7 +162,7 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
             PATH_PASSWORD, null, requests.changePasswordBody("whatever-1", "New-password-9"));
 
     assertThat(response.statusCode()).isEqualTo(401);
-    assertThat(errorCode(response)).isEqualTo("UNAUTHORIZED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper)).isEqualTo("UNAUTHORIZED");
   }
 
   @Test
@@ -225,7 +228,7 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
             requests.changePasswordBody(account.password(), "password"));
 
     assertThat(response.statusCode()).isEqualTo(422);
-    assertThat(errorCode(response)).isEqualTo("ACC_PASSWORD_WEAK");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper)).isEqualTo("ACC_PASSWORD_WEAK");
     // 两个会话都还有效
     assertThat(requests.getWithCookie(PATH_ME, account.token()).statusCode()).isEqualTo(200);
     assertThat(requests.getWithCookie(PATH_ME, sessionB.token()).statusCode()).isEqualTo(200);
@@ -251,8 +254,8 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(requests.getWithCookie(PATH_ME, sessionB.token()).statusCode()).isEqualTo(401);
     assertThat(requests.getWithCookie(PATH_ME, account.token()).statusCode()).isEqualTo(200);
     // sessions 里 B 的 revoked_at 有值，A 没有
-    assertThat(revokedAt(sessionB.sessionId())).isNotNull();
-    assertThat(revokedAt(account.sessionId())).isNull();
+    assertThat(testSessions.revokedAt(sessionB.sessionId())).isNotNull();
+    assertThat(testSessions.revokedAt(account.sessionId())).isNull();
     // 审计日志“修改密码”成功
     assertThat(actionCount(account.userId(), "PASSWORD_CHANGE")).isEqualTo(1);
     assertThat(failedPasswordChangeCount(account.userId())).isZero();
@@ -289,9 +292,9 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
             Map.of("Sec-Fetch-Site", "same-origin", HttpHeaders.CONTENT_TYPE, "text/plain"));
 
     assertThat(crossSite.statusCode()).isEqualTo(403);
-    assertThat(errorCode(crossSite)).isEqualTo("FORBIDDEN");
+    assertThat(ErrorResponseAssert.codeOf(crossSite, objectMapper)).isEqualTo("FORBIDDEN");
     assertThat(nonJson.statusCode()).isEqualTo(403);
-    assertThat(errorCode(nonJson)).isEqualTo("FORBIDDEN");
+    assertThat(ErrorResponseAssert.codeOf(nonJson, objectMapper)).isEqualTo("FORBIDDEN");
     // 密码没有变：用原来的密码登录成功
     HttpResponse<String> login =
         requests.postJson(
@@ -311,7 +314,7 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = requests.getWithCookie(PATH_ME, account.token());
 
     assertThat(response.statusCode()).isEqualTo(401);
-    assertThat(errorCode(response)).isEqualTo("UNAUTHORIZED");
+    assertThat(ErrorResponseAssert.codeOf(response, objectMapper)).isEqualTo("UNAUTHORIZED");
   }
 
   @Test
@@ -349,26 +352,10 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
     }
   }
 
-  /** 解析错误响应里的错误码。 */
-  private String errorCode(HttpResponse<String> response) throws Exception {
-    return new ErrorResponseAssert(response, objectMapper).code();
-  }
-
   /** 默认昵称：“用户”加标识字符串的后四位（Q-36 默认处理第 5 条）。 */
   private static String defaultNickname(UUID userId) {
     String idString = userId.toString();
     return "用户" + idString.substring(idString.length() - 4);
-  }
-
-  /** 会话的撤销时间，没撤销时为 null。 */
-  private Instant revokedAt(UUID sessionId) {
-    return jdbcTemplate.queryForObject(
-        "SELECT revoked_at FROM sessions WHERE id = ?::uuid",
-        (rs, rowNum) ->
-            rs.getObject("revoked_at", OffsetDateTime.class) == null
-                ? null
-                : rs.getObject("revoked_at", OffsetDateTime.class).toInstant(),
-        sessionId.toString());
   }
 
   /** 用户某个动作的审计日志行数。 */
