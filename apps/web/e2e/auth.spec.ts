@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import {
   loginThroughApi,
   loginThroughUi,
+  logoutThroughApi,
   randomPassword,
+  readApiAccount,
   readSharedAccount,
   registrationInviteCode,
   registerThroughUi,
@@ -13,10 +15,17 @@ import {
 /**
  * 注册登录与个人账本的端到端用例（E2E-02 到 E2E-08、E2E-10）。
  *
- * 注册有每分钟 5 次的限流（设计 5.2），一次运行里的注册请求一共 4 次：
- * E2E-02 一次、E2E-03 两次（错的对的各一次，失败的也计数）、共用账号由
- * globalSetup 再注册一次。同一账号连续 5 次登录失败会锁定 15 分钟，
- * 所以这里没有反复登录失败的用例。
+ * 注册有每分钟 5 次的限流（设计 5.2），失败的也计数。一次运行里的注册
+ * 请求：E2E-02 一次、E2E-03 两次、共用账号由 globalSetup 再注册一次，
+ * 本机共 4 次；经反向代理的整套环境上 globalSetup 还会注册接口用的账号
+ * （E2E-09、E2E-10 用），共 5 次。同一账号连续 5 次登录失败会锁定
+ * 15 分钟，所以这里没有反复登录失败的用例。
+ *
+ * 给 Task 21 的提示：持续集成里还有 e2e_reset 的 1 次注册（合计 6 次，
+ * 超过限流），并且 `retries: 1` 会把失败用例的注册加倍（最坏 7 次），
+ * 所以要在持续集成的环境里上调注册限流
+ * （APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE），并且每轮 CI 前重新
+ * 执行 reset-password 拿新的临时密码（E2E-05 的临时密码是一次性的）。
  */
 
 test.describe("注册", () => {
@@ -220,7 +229,9 @@ test.describe("改密码和安全相关的检查", () => {
       !baseURL,
       "需要经反向代理访问的整套环境（E2E_BASE_URL 没设置时跳过）",
     );
-    const account = readSharedAccount();
+    // 用接口用的账号（globalSetup 在整套环境上注册）：不在共用账号的串行
+    // 组里，用完就注销，不给别的用例留活会话
+    const account = readApiAccount();
     const context = await loginThroughApi(
       baseURL!,
       account.username,
@@ -239,6 +250,7 @@ test.describe("改密码和安全相关的检查", () => {
     expect(current!.ipAddress).toMatch(
       /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/,
     );
+    await logoutThroughApi(context);
     await context.dispose();
   });
 });

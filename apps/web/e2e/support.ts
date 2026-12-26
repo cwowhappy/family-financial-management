@@ -66,6 +66,12 @@ export interface SharedAccount {
   nickname: string;
 }
 
+/** globalSetup 注册的“接口用”账号（E2E-09 和 E2E-10 用，只在经反向代理的整套环境上注册）。 */
+export interface ApiAccount {
+  username: string;
+  password: string;
+}
+
 /** 共用账号的信息放在被 git 忽略的 test-results 目录里，globalSetup 写、用例读。 */
 const SHARED_ACCOUNT_FILE = path.resolve(
   __dirname,
@@ -83,14 +89,42 @@ export function readSharedAccount(): SharedAccount {
   return JSON.parse(readFileSync(SHARED_ACCOUNT_FILE, "utf8")) as SharedAccount;
 }
 
+/** 接口用账号的信息放同一个目录，也是 globalSetup 写、用例读。 */
+const API_ACCOUNT_FILE = path.resolve(
+  __dirname,
+  "..",
+  "test-results",
+  "api-account.json",
+);
+
+export function writeApiAccount(account: ApiAccount): void {
+  mkdirSync(path.dirname(API_ACCOUNT_FILE), { recursive: true });
+  writeFileSync(API_ACCOUNT_FILE, JSON.stringify(account), "utf8");
+}
+
+export function readApiAccount(): ApiAccount {
+  return JSON.parse(readFileSync(API_ACCOUNT_FILE, "utf8")) as ApiAccount;
+}
+
+/** 带着上下文里的 Cookie 注销这个账号的会话（用例结束后不留活会话干扰别的用例）。 */
+export async function logoutThroughApi(
+  context: APIRequestContext,
+): Promise<void> {
+  const response = await context.post("/api/v1/auth/logout");
+  if (!response.ok()) {
+    const body = await response.text();
+    throw new Error(`注销会话没有成功：${response.status()} ${body}`);
+  }
+}
+
 /**
- * 用接口注册（不走页面，globalSetup 给共用账号用）。注册成功即自动登录
+ * 用接口注册（不走页面，globalSetup 给两个测试账号用）。注册成功即自动登录
  * （响应带会话的 Cookie），这个会话没有浏览器持有，注销掉：E2E-06 要求
- * “这个账号只有它自己的两个会话”，悬空的会话会让列表多出一项。
+ * 共用账号“只有它自己的两个会话”，悬空的会话会让列表多出一项。
  */
 export async function registerThroughApi(
   baseURL: string,
-  account: SharedAccount,
+  account: { username: string; password: string; nickname?: string },
 ): Promise<void> {
   const context = await request.newContext({ baseURL });
   try {
@@ -99,21 +133,17 @@ export async function registerThroughApi(
         inviteCode: registrationInviteCode(),
         username: account.username,
         password: account.password,
-        nickname: account.nickname,
+        ...(account.nickname !== undefined
+          ? { nickname: account.nickname }
+          : {}),
       },
     });
     if (!response.ok()) {
       const body = await response.text();
-      throw new Error(`注册共用账号没有成功：${response.status()} ${body}`);
+      throw new Error(`用接口注册账号没有成功：${response.status()} ${body}`);
     }
     // 注册时自动登录的会话还在这个上下文的 Cookie 里，注销它
-    const logoutResponse = await context.post("/api/v1/auth/logout");
-    if (!logoutResponse.ok()) {
-      const body = await logoutResponse.text();
-      throw new Error(
-        `注销共用账号的注册会话没有成功：${logoutResponse.status()} ${body}`,
-      );
-    }
+    await logoutThroughApi(context);
   } finally {
     await context.dispose();
   }

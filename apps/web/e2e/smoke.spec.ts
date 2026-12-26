@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { loginThroughApi, readSharedAccount } from "./support";
+import { loginThroughApi, logoutThroughApi, readApiAccount } from "./support";
 
 /**
  * 冒烟测试：环境能起来，页面能打开，健康检查通过（测试规范第 5 章）。
@@ -51,7 +51,9 @@ test.describe("登录页 @smoke", () => {
       !baseURL,
       "需要经反向代理访问的整套环境（E2E_BASE_URL 没设置时跳过）",
     );
-    const account = readSharedAccount();
+    // 用接口用的账号（globalSetup 在整套环境上注册）：不在共用账号的串行
+    // 组里，用完就注销，不给别的用例留活会话
+    const account = readApiAccount();
     const context = await loginThroughApi(
       baseURL!,
       account.username,
@@ -79,6 +81,7 @@ test.describe("登录页 @smoke", () => {
     // HTTP 的环境里没有 HSTS
     expect(pageResponse.headers()["strict-transport-security"]).toBeUndefined();
 
+    await logoutThroughApi(context);
     await context.dispose();
   });
 });
