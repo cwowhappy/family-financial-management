@@ -125,8 +125,6 @@ export function SessionList() {
                   ) : (
                     <Popconfirm
                       title="确定要结束这个会话吗？"
-                      okText="确定"
-                      cancelText="取消"
                       onConfirm={() => void revoke(session)}
                     >
                       <Button danger loading={revoking} disabled={revoking}>

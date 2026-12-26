@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App as AntdApp, ConfigProvider } from "antd";
+import zhCN from "antd/locale/zh_CN";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import type { SessionResponse } from "@/lib/api/types.gen";
@@ -19,8 +20,9 @@ vi.mock("../api", () => ({ fetchSessions: vi.fn(), revokeSession: vi.fn() }));
 
 /**
  * 测试用的渲染：列表用 TanStack Query 取数、成功和失败的提示从 antd 的 App
- * 上下文取，包上真正的提供者；QueryClient 关掉重试，出错时不拖慢用例。
- * 关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。
+ * 上下文取，包上真正的提供者（locale 和真实应用的 Providers 一样配中文）；
+ * QueryClient 关掉重试，出错时不拖慢用例。关掉波纹动效（jsdom 没有伪元素
+ * 的计算样式）和两字按钮自动加的空格。
  */
 function renderSessionList(ui: ReactElement) {
   const queryClient = new QueryClient({
@@ -31,6 +33,7 @@ function renderSessionList(ui: ReactElement) {
       <ConfigProvider
         wave={{ disabled: true }}
         button={{ autoInsertSpace: false }}
+        locale={zhCN}
       >
         <AntdApp>{ui}</AntdApp>
       </ConfigProvider>

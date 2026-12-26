@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App as AntdApp, ConfigProvider } from "antd";
+import zhCN from "antd/locale/zh_CN";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionListResponse, UserResponse } from "@/lib/api/types.gen";
 import { fetchSessions } from "@/features/account-settings/api";
@@ -65,6 +66,7 @@ async function renderPage() {
       <ConfigProvider
         wave={{ disabled: true }}
         button={{ autoInsertSpace: false }}
+        locale={zhCN}
       >
         <AntdApp>{ui}</AntdApp>
       </ConfigProvider>
