@@ -33,10 +33,19 @@ public class WebConfig implements WebMvcConfigurer {
   }
 
   /**
-   * 安全过滤链里的三个过滤器（{@code SecurityConfig}）不作为 Servlet 的过滤器注册，免得同一个请求过滤两次： 同源检查（决策
+   * 安全过滤链里的四个过滤器（{@code SecurityConfig}）不作为 Servlet 的过滤器注册，免得同一个请求过滤两次： 限流（设计 2.4 节第 1 个）、同源检查（决策
    * 04）、会话认证和必须先改密码的拦截（决策 01）。和 {@code SecurityConfig} 一样，config 不引用基础设施层， 过滤器按类型是 Spring 的 {@code
    * OncePerRequestFilter}，按名字取（设计 2.4 节）。
    */
+  @Bean
+  FilterRegistrationBean<OncePerRequestFilter> rateLimitFilterRegistration(
+      @Qualifier("rateLimitFilter") OncePerRequestFilter rateLimitFilter) {
+    FilterRegistrationBean<OncePerRequestFilter> registration =
+        new FilterRegistrationBean<>(rateLimitFilter);
+    registration.setEnabled(false);
+    return registration;
+  }
+
   @Bean
   FilterRegistrationBean<SameOriginRequestFilter> sameOriginRequestFilterRegistration(
       SameOriginRequestFilter sameOriginRequestFilter) {

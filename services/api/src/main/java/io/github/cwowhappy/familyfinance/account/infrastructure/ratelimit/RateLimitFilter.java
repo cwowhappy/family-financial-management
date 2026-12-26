@@ -1,0 +1,82 @@
+package io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit;
+
+import io.github.cwowhappy.familyfinance.shared.api.RestApiErrorWriter;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+/**
+ * 限流的过滤器（安全设计第 11 章，设计 2.4 节第 1 个）：按客户端地址给注册和登录限流，超限时写出 429、{@code Retry-After} 和统一的错误正文。注册和登录各用
+ * {@link InProcessRateLimiter} 的一个实例，“地址加接口”的键落在各自的实例里；地址取 {@code
+ * request.getRemoteAddr()}，反向代理后面的值由 Tomcat 从 {@code X-Forwarded-For} 还原。
+ *
+ * <p>只管 {@code POST /api/v1/auth/login} 和 {@code POST /api/v1/auth/register}，方法和路径都精确匹配，其余的请求不在这里管。
+ * 它排在 {@code ExceptionTranslationFilter} 的上游，抛出的异常没有人接，所以拒绝时由过滤器自己写出响应、不往下传。
+ */
+public class RateLimitFilter extends OncePerRequestFilter {
+
+  static final String RETRY_AFTER_HEADER = "Retry-After";
+
+  private static final String PATH_LOGIN = "/api/v1/auth/login";
+
+  private static final String PATH_REGISTER = "/api/v1/auth/register";
+
+  private final InProcessRateLimiter loginLimiter;
+
+  private final InProcessRateLimiter registerLimiter;
+
+  private final RestApiErrorWriter errorWriter;
+
+  public RateLimitFilter(
+      InProcessRateLimiter loginLimiter,
+      InProcessRateLimiter registerLimiter,
+      RestApiErrorWriter errorWriter) {
+    this.loginLimiter = loginLimiter;
+    this.registerLimiter = registerLimiter;
+    this.errorWriter = errorWriter;
+  }
+
+  @Override
+  protected void doFilterInternal(
+      HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+      throws ServletException, IOException {
+    InProcessRateLimiter limiter = limiterFor(request);
+    if (limiter == null) {
+      filterChain.doFilter(request, response);
+      return;
+    }
+    String clientAddress = request.getRemoteAddr();
+    if (limiter.tryAcquire(clientAddress)) {
+      filterChain.doFilter(request, response);
+      return;
+    }
+    // 先设 Retry-After（窗口剩余的秒数，向上取整，至少 1 秒），再写 429 和统一的错误正文
+    response.setHeader(
+        RETRY_AFTER_HEADER, String.valueOf(limiter.retryAfter(clientAddress).toSeconds()));
+    errorWriter.write(
+        response,
+        HttpStatus.TOO_MANY_REQUESTS,
+        GlobalErrorCode.RATE_LIMITED.code(),
+        "请求太频繁，请稍后再试",
+        List.of());
+  }
+
+  /** 这个请求归哪个限流器管：注册和登录的 POST，方法和路径都精确匹配；其余的请求返回 null，不限流。 */
+  private InProcessRateLimiter limiterFor(HttpServletRequest request) {
+    String method = request.getMethod();
+    String path = request.getRequestURI();
+    if ("POST".equals(method) && PATH_LOGIN.equals(path)) {
+      return loginLimiter;
+    }
+    if ("POST".equals(method) && PATH_REGISTER.equals(path)) {
+      return registerLimiter;
+    }
+    return null;
+  }
+}
