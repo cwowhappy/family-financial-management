@@ -7,7 +7,8 @@ const DATE_TIME_FORMAT = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "short",
 });
 
-/** 把 ISO 的时间字符串显示成本地的时间文本，例如“2026年1月5日 08:30”。 */
+/** 把 ISO 的时间字符串显示成本地的时间文本，例如“2026年1月5日 08:30”；解析不出（坏数据）时显示占位符，不让列表崩掉。 */
 export function formatDateTime(isoDateTime: string): string {
-  return DATE_TIME_FORMAT.format(new Date(isoDateTime));
+  const date = new Date(isoDateTime);
+  return Number.isNaN(date.getTime()) ? "—" : DATE_TIME_FORMAT.format(date);
 }
