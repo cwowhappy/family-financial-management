@@ -96,7 +96,41 @@ describe("修改密码表单（WEB-U12、WEB-U13）", () => {
     expect(screen.getByRole("button", { name: "修改密码" })).toBeEnabled();
   });
 
-  it("传入 onSuccess 时不跳转，改由调用方处理成功的结果（Task 19 的设置页用）", async () => {
+  it("新密码不足 8 个码点时提示，不发请求", async () => {
+    renderForm(<ChangePasswordForm next="/" />);
+    const user = userEvent.setup();
+    // 四个表情符号是 4 个码点，但按 UTF-16 的长度数是 8：
+    // 长度按码点数才算对，按字符串长度就会漏掉这个用例
+    await user.type(screen.getByLabelText("当前密码"), "old-password");
+    await user.type(screen.getByLabelText("新密码"), "😀😀😀😀");
+    await user.type(screen.getByLabelText("确认密码"), "😀😀😀😀");
+    await user.click(screen.getByRole("button", { name: "修改密码" }));
+
+    const error = await screen.findByText("密码要 8 到 64 个字符");
+    expect(error.closest(".ant-form-item")).toContainElement(
+      screen.getByLabelText("新密码"),
+    );
+    expect(changePassword).not.toHaveBeenCalled();
+  });
+
+  it("两次输入的密码不一致就提示，不发请求", async () => {
+    renderForm(<ChangePasswordForm next="/" />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("当前密码"), "old-password");
+    await user.type(screen.getByLabelText("新密码"), "correct-horse-battery");
+    await user.type(screen.getByLabelText("确认密码"), "different-horse");
+    await user.click(screen.getByRole("button", { name: "修改密码" }));
+
+    const mismatchError = await screen.findByText("两次输入的密码不一致");
+    // 提示落在确认密码的输入框所在的表单项里，不是表单上方的说明
+    expect(mismatchError.closest(".ant-form-item")).toContainElement(
+      screen.getByText("确认密码"),
+    );
+    expect(mismatchError.closest(".ant-alert")).not.toBeInTheDocument();
+    expect(changePassword).not.toHaveBeenCalled();
+  });
+
+  it("传入成功回调时不跳转，改由调用方处理成功的结果（Task 19 的设置页用）", async () => {
     const onSuccess = vi.fn();
     vi.mocked(changePassword).mockResolvedValue(aUser());
     renderForm(<ChangePasswordForm next="/" onSuccess={onSuccess} />);
