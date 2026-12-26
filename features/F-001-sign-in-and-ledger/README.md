@@ -9,7 +9,7 @@
 | 涉及的产品模块 | 账号、家庭与账本；安全与隐私 |
 | 涉及的代码库 | `apps/web`、`services/api` |
 | 关联的 issue | [#13](https://github.com/cwowhappy/family-financial-management/issues/13) |
-| 关联的 PR | |
+| 关联的 PR | [#19](https://github.com/cwowhappy/family-financial-management/pull/19) |
 
 各份文档的入口：
 
