@@ -55,6 +55,13 @@ public final class InProcessRateLimiter {
   private final int maxKeys;
 
   public InProcessRateLimiter(int maxPerWindow, Duration window, Clock clock, int maxKeys) {
+    // 上限配成 0 或负数时绑定不会报错，但限流会静默地什么都不限，构造器自己负责
+    if (maxPerWindow < 1) {
+      throw new IllegalArgumentException("窗口内允许的请求数 maxPerWindow 不能小于 1：" + maxPerWindow);
+    }
+    if (maxKeys < 1) {
+      throw new IllegalArgumentException("记录的地址数上限 maxKeys 不能小于 1：" + maxKeys);
+    }
     this.maxPerWindow = maxPerWindow;
     this.window = Objects.requireNonNull(window, "窗口时长不能为空");
     this.clock = Objects.requireNonNull(clock, "时钟不能为空");

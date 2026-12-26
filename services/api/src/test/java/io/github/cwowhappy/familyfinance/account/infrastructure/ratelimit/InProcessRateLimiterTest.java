@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import java.time.Duration;
@@ -57,8 +58,8 @@ class InProcessRateLimiterTest {
       assertThat(limiter.tryAcquire("203.0.113.10")).isTrue();
     }
     assertThat(limiter.tryAcquire("203.0.113.10")).isFalse();
-    // 第一次请求的 61 秒后：窗口过期，重新放行
-    TestClock.advance(Duration.ofSeconds(2));
+    // 第一次请求在 T0，拨到它的 61 秒后：窗口过期，重新放行
+    TestClock.set(T0.plus(Duration.ofSeconds(61)));
     assertThat(limiter.tryAcquire("203.0.113.10")).isTrue();
     // 新的窗口从这一刻起算，重新计数：还剩 4 个名额，第 6 次拒绝
     for (int i = 0; i < LIMIT - 1; i++) {
@@ -75,6 +76,28 @@ class InProcessRateLimiterTest {
       assertThat(limiter.tryAcquire("203.0.113.10")).isEqualTo(i < LIMIT);
     }
     assertThat(limiter.tryAcquire("203.0.113.11")).isTrue();
+  }
+
+  @Test
+  @DisplayName("窗口的上限或表的容量小于 1：构造时抛异常，写明是哪个参数")
+  void rejectsLimitsBelowOne() {
+    // 阈值配成 0 时绑定不报错、限流静默失效，公共构造器对自己负责
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new InProcessRateLimiter(
+                0, WINDOW, new TestClock(), InProcessRateLimiter.MAX_TRACKED_ADDRESSES))
+        .withMessageContaining("maxPerWindow 不能小于 1：0");
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new InProcessRateLimiter(
+                -3, WINDOW, new TestClock(), InProcessRateLimiter.MAX_TRACKED_ADDRESSES))
+        .withMessageContaining("maxPerWindow 不能小于 1：-3");
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new InProcessRateLimiter(LIMIT, WINDOW, new TestClock(), 0))
+        .withMessageContaining("maxKeys 不能小于 1：0");
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new InProcessRateLimiter(LIMIT, WINDOW, new TestClock(), -7))
+        .withMessageContaining("maxKeys 不能小于 1：-7");
   }
 
   @Test

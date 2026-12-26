@@ -112,7 +112,7 @@ class RateLimitFilterTest {
     mockMvc
         .perform(postFrom(ADDRESS, REGISTER_PATH))
         .andExpect(status().isTooManyRequests())
-        .andExpect(header().string("Retry-After", "29"))
+        .andExpect(header().string(RateLimitFilter.RETRY_AFTER_HEADER, "29"))
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
         .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
         .andExpect(jsonPath("$.message").value("请求太频繁，请稍后再试"))
