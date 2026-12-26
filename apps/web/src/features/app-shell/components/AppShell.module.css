@@ -1,0 +1,30 @@
+/*
+ * 应用外壳的布局样式（设计 4.5）：布局性的自定义样式放在 CSS Modules 里，
+ * 颜色用 antd 主题暴露的 CSS 变量。变量定义在 antd 组件根元素的 `.css-var-*`
+ * 上（不是 :root），外壳的最外层是 antd 的 Flex，这里每个类名都挂在它或它的
+ * 后代上，取得到值；深浅模式调整主题时页头跟着变，不用改代码。
+ */
+.shell {
+  min-height: 100vh;
+}
+
+.header {
+  min-height: 64px;
+  padding: 0 24px;
+  background-color: var(--ant-color-bg-container);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.product {
+  font-size: 16px;
+  font-weight: 600;
+  color: inherit;
+}
+
+.navLink {
+  color: inherit;
+}
+
+.content {
+  padding: 24px;
+}

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { LedgerResponse, UserResponse } from "@/lib/api/types.gen";
 import { CurrentLedgerProvider } from "./current-ledger";
 import { UserMenu } from "./UserMenu";
+import styles from "./AppShell.module.css";
 
 /** 产品名，和根布局 metadata 的 title 一致。 */
 const PRODUCT_NAME = "家庭财务管理系统";
@@ -21,7 +22,8 @@ const NAV_ITEMS = [
  * 当前账本经上下文交给页面里的客户端组件。
  *
  * 最外层用 antd 的组件：主题的 CSS 变量定义在 antd 组件的根元素上
- * （`.css-var-*`，不是 :root），页头的颜色才取得到 `--ant-*` 的值。
+ * （`.css-var-*`，不是 :root），挂在它和它后代上的
+ * AppShell.module.css 才取得到 `--ant-*` 的值（设计 4.5）。
  */
 export function AppShell({
   user,
@@ -33,32 +35,20 @@ export function AppShell({
   children: ReactNode;
 }) {
   return (
-    <Flex vertical style={{ minHeight: "100vh" }}>
+    <Flex vertical className={styles.shell}>
       <Flex
         component="header"
         justify="space-between"
         align="center"
-        style={{
-          padding: "0 24px",
-          minHeight: 64,
-          backgroundColor: "var(--ant-color-bg-container)",
-          borderBottom: "1px solid var(--ant-color-border-secondary)",
-        }}
+        className={styles.header}
       >
         <Flex align="center" gap={32}>
-          <Link
-            href="/"
-            style={{ fontSize: 16, fontWeight: 600, color: "inherit" }}
-          >
+          <Link href="/" className={styles.product}>
             {PRODUCT_NAME}
           </Link>
           <Flex component="nav" align="center" gap={16}>
             {NAV_ITEMS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                style={{ color: "inherit" }}
-              >
+              <Link key={item.href} href={item.href} className={styles.navLink}>
                 {item.label}
               </Link>
             ))}
@@ -70,7 +60,7 @@ export function AppShell({
           <UserMenu user={user} />
         </Flex>
       </Flex>
-      <Flex component="main" vertical style={{ padding: 24 }}>
+      <Flex component="main" vertical className={styles.content}>
         <CurrentLedgerProvider ledger={ledger}>
           {children}
         </CurrentLedgerProvider>

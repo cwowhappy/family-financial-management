@@ -4,6 +4,7 @@ import { Alert, Button, Flex } from "antd";
 import { useRouter } from "next/navigation";
 import { logout } from "@/features/auth/api";
 import type { UserResponse } from "@/lib/api/types.gen";
+import styles from "./NoLedger.module.css";
 
 /**
  * 没有可用账本时占的整页（设计 4.3，不应该发生）：注册时会建好个人账本，
@@ -28,9 +29,9 @@ export function NoLedger({ user }: { user: UserResponse }) {
       vertical
       justify="center"
       align="center"
-      style={{ minHeight: "100vh", padding: 16 }}
+      className={styles.page}
     >
-      <Flex vertical style={{ width: "100%", maxWidth: 480 }} gap={16}>
+      <Flex vertical gap={16} className={styles.body}>
         <Alert
           type="warning"
           showIcon
