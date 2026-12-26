@@ -1,7 +1,6 @@
 package io.github.cwowhappy.familyfinance.account.api;
 
 import io.github.cwowhappy.familyfinance.account.application.AuthService;
-import io.github.cwowhappy.familyfinance.account.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.account.application.dto.EmptyResponse;
 import io.github.cwowhappy.familyfinance.account.application.dto.LoginRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.LoginResult;
@@ -56,7 +55,7 @@ public class AuthController {
       @Valid @RequestBody RegisterRequest request,
       HttpServletRequest servletRequest,
       HttpServletResponse response) {
-    LoginResult result = authService.register(request, clientInfo(servletRequest));
+    LoginResult result = authService.register(request, ClientRequests.of(servletRequest));
     SessionCookies.set(response, result.tokenValue(), servletRequest.isSecure());
     return ResponseEntity.status(HttpStatus.CREATED).body(result.user());
   }
@@ -72,7 +71,7 @@ public class AuthController {
       @Valid @RequestBody LoginRequest request,
       HttpServletRequest servletRequest,
       HttpServletResponse response) {
-    LoginResult result = authService.login(request, clientInfo(servletRequest));
+    LoginResult result = authService.login(request, ClientRequests.of(servletRequest));
     SessionCookies.set(response, result.tokenValue(), servletRequest.isSecure());
     return result.user();
   }
@@ -87,14 +86,9 @@ public class AuthController {
   public EmptyResponse logout(
       CurrentUser current, HttpServletRequest servletRequest, HttpServletResponse response) {
     if (current != null) {
-      authService.logout(current.userId(), current.sessionId(), clientInfo(servletRequest));
+      authService.logout(current.userId(), current.sessionId(), ClientRequests.of(servletRequest));
     }
     SessionCookies.clear(response);
     return new EmptyResponse();
-  }
-
-  /** 客户端的信息：地址是反向代理还原后的 {@code getRemoteAddr()}，客户端是 {@code User-Agent} 请求头。 */
-  private static ClientInfo clientInfo(HttpServletRequest request) {
-    return new ClientInfo(request.getRemoteAddr(), request.getHeader("User-Agent"));
   }
 }

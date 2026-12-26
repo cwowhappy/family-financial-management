@@ -1,6 +1,5 @@
 package io.github.cwowhappy.familyfinance.account.api;
 
-import io.github.cwowhappy.familyfinance.account.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.account.application.PasswordService;
 import io.github.cwowhappy.familyfinance.account.application.UserService;
 import io.github.cwowhappy.familyfinance.account.application.dto.ChangePasswordRequest;
@@ -80,7 +79,7 @@ public class UserController {
       @Valid @RequestBody ChangePasswordRequest request,
       HttpServletRequest servletRequest) {
     return passwordService.change(
-        current.userId(), current.sessionId(), request, clientInfo(servletRequest));
+        current.userId(), current.sessionId(), request, ClientRequests.of(servletRequest));
   }
 
   /**
@@ -99,9 +98,4 @@ public class UserController {
 
   /** 请求体：要选中的账本的标识。 */
   record SelectCurrentLedgerRequest(@NotNull(message = "账本的标识不能为空") UUID ledgerId) {}
-
-  /** 客户端的信息：地址是反向代理还原后的 {@code getRemoteAddr()}，客户端是 {@code User-Agent} 请求头。 */
-  private static ClientInfo clientInfo(HttpServletRequest request) {
-    return new ClientInfo(request.getRemoteAddr(), request.getHeader("User-Agent"));
-  }
 }

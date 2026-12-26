@@ -60,7 +60,7 @@ public class PasswordPolicyDomainService {
     }
   }
 
-  /** 读入清单：跳过第一行的来源说明（井号开头），统一转成小写。 */
+  /** 读入清单：跳过井号开头的说明行，统一转成小写。 */
   private static Set<String> loadWeakPasswords(String path) {
     var source =
         new InputStreamReader(

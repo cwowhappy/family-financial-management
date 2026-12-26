@@ -26,8 +26,8 @@ import tools.jackson.databind.ObjectMapper;
  * 限流过滤器的测试（ACC-I10、ACC-I22、SEC-I07，设计 2.4 节第 1 个）：只管注册和登录这两个接口，超限时写出 429、{@code Retry-After}
  * 和统一的错误正文，其余的请求照常放行。
  *
- * <p>用独立环境的 MockMvc，不启动整个服务：注册和登录的控制器要到 Task 10 才有，这里用映射到同一路径的测试控制器代替。 正文里的 {@code requestId} 由
- * {@link RequestIdFilter} 放进日志的上下文，所以独立环境里先加它。
+ * <p>用独立环境的 MockMvc，不启动整个服务，用映射到同一路径的测试控制器代替真实的控制器。 正文里的 {@code requestId} 由 {@link
+ * RequestIdFilter} 放进日志的上下文，所以独立环境里先加它。
  */
 class RateLimitFilterTest {
 
@@ -56,10 +56,17 @@ class RateLimitFilterTest {
   @BeforeEach
   void setUp() {
     InProcessRateLimiter loginLimiter =
-        new InProcessRateLimiter(LOGIN_PER_MINUTE, Duration.ofSeconds(60), new TestClock(), 10_000);
+        new InProcessRateLimiter(
+            LOGIN_PER_MINUTE,
+            Duration.ofSeconds(60),
+            new TestClock(),
+            InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
     InProcessRateLimiter registerLimiter =
         new InProcessRateLimiter(
-            REGISTER_PER_MINUTE, Duration.ofSeconds(60), new TestClock(), 10_000);
+            REGISTER_PER_MINUTE,
+            Duration.ofSeconds(60),
+            new TestClock(),
+            InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
     mockMvc =
         MockMvcBuilders.standaloneSetup(new AuthController(), new OtherController())
             .addFilters(

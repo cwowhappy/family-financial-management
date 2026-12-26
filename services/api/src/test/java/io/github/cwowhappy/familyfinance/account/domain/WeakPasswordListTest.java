@@ -33,7 +33,7 @@ class WeakPasswordListTest {
     assertThat(distinct).hasSize(lines.size());
   }
 
-  /** 读入清单里的口令，跳过第一行的来源说明（井号开头）。 */
+  /** 读入清单里的口令，跳过井号开头的说明行。 */
   private static List<String> readWeakPasswords() {
     var source =
         new InputStreamReader(
