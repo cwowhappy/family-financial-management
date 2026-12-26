@@ -1,5 +1,6 @@
 package io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit;
 
+import io.github.cwowhappy.familyfinance.shared.api.RequestPaths;
 import io.github.cwowhappy.familyfinance.shared.api.RestApiErrorWriter;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import jakarta.servlet.FilterChain;
@@ -16,8 +17,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * {@link InProcessRateLimiter} 的一个实例，“地址加接口”的键落在各自的实例里；地址取 {@code
  * request.getRemoteAddr()}，反向代理后面的值由 Tomcat 从 {@code X-Forwarded-For} 还原。
  *
- * <p>只管 {@code POST /api/v1/auth/login} 和 {@code POST /api/v1/auth/register}，方法和路径都精确匹配，其余的请求不在这里管。
- * 它排在 {@code ExceptionTranslationFilter} 的上游，抛出的异常没有人接，所以拒绝时由过滤器自己写出响应、不往下传。
+ * <p>只管 {@code POST /api/v1/auth/login} 和 {@code POST /api/v1/auth/register}，方法和路径都匹配——路径按 Spring
+ * MVC 路由用的口径取（每一段解码之后、去掉路径参数，见 {@link RequestPaths}），不然百分号编码的路径会绕过限流 （整条分支评审的问题 2）。其余的请求不在这里管。
+ *
+ * <p>它排在 {@code ExceptionTranslationFilter} 的上游，抛出的异常没有人接，所以拒绝时由过滤器自己写出响应、不往下传。
  */
 public class RateLimitFilter extends OncePerRequestFilter {
 
@@ -67,14 +70,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
         List.of());
   }
 
-  /** 这个请求归哪个限流器管：注册和登录的 POST，方法和路径都精确匹配；其余的请求返回 null，不限流。 */
+  /** 这个请求归哪个限流器管：注册和登录的 POST，路径按路由用的口径匹配（解码之后、去掉路径参数）；其余的请求返回 null，不限流。 */
   private InProcessRateLimiter limiterFor(HttpServletRequest request) {
-    String method = request.getMethod();
-    String path = request.getRequestURI();
-    if ("POST".equals(method) && PATH_LOGIN.equals(path)) {
+    if (!"POST".equals(request.getMethod())) {
+      return null;
+    }
+    // 不用 getRequestURI()：它不解码（Servlet 规范），编码的登录/注册路径会绕过限流
+    String path = RequestPaths.routingPath(request);
+    if (PATH_LOGIN.equals(path)) {
       return loginLimiter;
     }
-    if ("POST".equals(method) && PATH_REGISTER.equals(path)) {
+    if (PATH_REGISTER.equals(path)) {
       return registerLimiter;
     }
     return null;

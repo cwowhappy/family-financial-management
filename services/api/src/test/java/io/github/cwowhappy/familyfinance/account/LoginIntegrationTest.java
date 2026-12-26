@@ -291,6 +291,33 @@ class LoginIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "百分号编码的登录路径也计入限流：POST /api/v1/auth/%6Cogin 连发 21 次，第 21 次 429（分支评审补充，ACC-I22 只发正常路径）")
+  void encodedLoginPathIsRateLimitedToo() throws Exception {
+    // 分支评审补充（问题 2）：%6C 是小写的 l。客户端按原样发送（JDK 的 HttpClient 用 URI 的 raw path 组请求行），
+    // Tomcat 的 getRequestURI 不解码（Servlet 规范），而 Spring MVC 按解码后的路径路由——第一次响应的
+    // “用户名或密码错误”就是请求到了登录的控制器的证据；限流过滤器拿未解码的 URI 比较的话，编码的路径就绕过了它
+    address = TestClients.clientIp();
+    String username = "ghost" + TestNames.randomSuffix();
+    String encodedPath = "/api/v1/auth/%6Cogin";
+
+    HttpResponse<String> first = postLoginTo(encodedPath, username);
+    assertThat(first.statusCode()).isEqualTo(422);
+    assertThat(new ErrorResponseAssert(first, objectMapper).code())
+        .isEqualTo("ACC_INVALID_CREDENTIALS");
+    for (int i = 1; i < 20; i++) {
+      // 计数到 5 之后是锁定的 422：只要都不是 429，就说明这些请求全绕过了限流
+      HttpResponse<String> response = postLoginTo(encodedPath, username);
+      assertThat(response.statusCode()).as("第 %d 次", i + 1).isEqualTo(422);
+    }
+
+    HttpResponse<String> limited = postLoginTo(encodedPath, username);
+
+    assertThat(limited.statusCode()).isEqualTo(429);
+    assertThat(new ErrorResponseAssert(limited, objectMapper).code()).isEqualTo("RATE_LIMITED");
+  }
+
+  @Test
   @DisplayName("限流按客户端地址各算各的：一个地址超限了，另一个地址照常登录（ACC-I23）")
   void limitsArePerClientAddress() throws Exception {
     String exhaustedAddress = TestClients.clientIp();
@@ -515,6 +542,11 @@ class LoginIntegrationTest extends AbstractIntegrationTest {
   /** 从这条用例的地址发一个登录请求。 */
   private HttpResponse<String> login(String username, String password) throws Exception {
     return requests.postJson(address, "/api/v1/auth/login", requests.loginBody(username, password));
+  }
+
+  /** 从这条用例的地址往给定的路径发一个登录请求：路径按原样进 URI（编码和路径参数不在客户端还原）。 */
+  private HttpResponse<String> postLoginTo(String path, String username) throws Exception {
+    return requests.postJson(address, path, requests.loginBody(username, "wrong"));
   }
 
   /** 带着已有的会话 Cookie 发登录请求（认证之后的拦截用例用）。 */

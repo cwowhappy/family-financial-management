@@ -130,6 +130,29 @@ class RateLimitFilterTest {
     }
   }
 
+  @Test
+  @DisplayName("带路径参数的登录路径也计入限流：/api/v1/auth/login;x=1 连发 21 次，第 21 次 429（分支评审补充，ACC-I22 只发正常路径）")
+  void loginPathWithParamsIsRateLimitedToo() throws Exception {
+    // 分支评审补充（问题 2）：路由用的路径要按“解码之后、去掉路径参数”的口径取，;x=1 和正常路径是同一个接口
+    for (int i = 0; i < LOGIN_PER_MINUTE; i++) {
+      mockMvc.perform(postFrom(ADDRESS, "/api/v1/auth/login;x=1")).andExpect(status().isOk());
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, "/api/v1/auth/login;x=1"))
+        .andExpect(status().isTooManyRequests());
+  }
+
+  @Test
+  @DisplayName("带路径参数的注册路径也计入限流：/api/v1/auth/register;x=1 连发 6 次，第 6 次 429（分支评审补充，ACC-I10 只发正常路径）")
+  void registerPathWithParamsIsRateLimitedToo() throws Exception {
+    for (int i = 0; i < REGISTER_PER_MINUTE; i++) {
+      mockMvc.perform(postFrom(ADDRESS, "/api/v1/auth/register;x=1")).andExpect(status().isOk());
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, "/api/v1/auth/register;x=1"))
+        .andExpect(status().isTooManyRequests());
+  }
+
   /** 从给定的客户端地址发出的 POST（独立环境里没有代理，地址直接设在请求上）。 */
   private static MockHttpServletRequestBuilder postFrom(String address, String path) {
     return post(path)

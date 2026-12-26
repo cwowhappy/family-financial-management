@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.account.infrastructure.security;
 
 import io.github.cwowhappy.familyfinance.account.domain.exception.AccountErrorCode;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import io.github.cwowhappy.familyfinance.shared.api.RequestPaths;
 import io.github.cwowhappy.familyfinance.shared.api.RestApiErrorWriter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -70,10 +71,11 @@ public class PasswordChangeRequiredFilter extends OncePerRequestFilter {
     return !isAllowed(request);
   }
 
-  /** 放行的三个接口：看自己的资料、改密码、退出登录。 */
+  /** 放行的三个接口：看自己的资料、改密码、退出登录。路径按路由用的口径匹配（解码之后、去掉路径参数，见 {@link RequestPaths}）。 */
   private static boolean isAllowed(HttpServletRequest request) {
     String method = request.getMethod();
-    String path = request.getRequestURI();
+    // 和限流的过滤器取同一个路径：getRequestURI() 不解码（Servlet 规范），合法客户端万一编码了标准字符会被误拦
+    String path = RequestPaths.routingPath(request);
     return ("GET".equals(method) && PATH_USERS_ME.equals(path))
         || ("PUT".equals(method) && PATH_PASSWORD.equals(path))
         || ("POST".equals(method) && PATH_LOGOUT.equals(path));

@@ -360,6 +360,31 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "百分号编码的注册路径也计入限流：POST /api/v1/auth/%72egister 连发 6 次，第 6 次 429（分支评审补充，ACC-I10 只发正常路径）")
+  void encodedRegisterPathIsRateLimitedToo() throws Exception {
+    // 分支评审补充（问题 2）：%72 是小写的 r。客户端按原样发送（JDK 的 HttpClient 用 URI 的 raw path 组请求行），
+    // Tomcat 的 getRequestURI 不解码（Servlet 规范），而 Spring MVC 按解码后的路径路由——邀请码错误的 422
+    // 就是请求到了注册的控制器的证据（和 ACC-I10 同款：不往数据库里写东西）；限流过滤器拿未解码的 URI
+    // 比较的话，编码的路径就绕过了它
+    address = TestClients.clientIp();
+    String encodedPath = "/api/v1/auth/%72egister";
+
+    for (int i = 0; i < 5; i++) {
+      HttpResponse<String> response = postRegisterWrongCode(encodedPath);
+      assertThat(response.statusCode()).as("第 %d 次", i + 1).isEqualTo(422);
+      assertThat(new ErrorResponseAssert(response, objectMapper).code())
+          .as("第 %d 次", i + 1)
+          .isEqualTo("ACC_INVITE_CODE_INVALID");
+    }
+
+    HttpResponse<String> limited = postRegisterWrongCode(encodedPath);
+
+    assertThat(limited.statusCode()).isEqualTo(429);
+    assertThat(new ErrorResponseAssert(limited, objectMapper).code()).isEqualTo("RATE_LIMITED");
+  }
+
+  @Test
   @DisplayName("同源但内容类型不是 JSON 的注册是 403、FORBIDDEN，没有创建用户（ACC-I11）")
   void nonJsonRegisterIs403() throws Exception {
     address = TestClients.clientIp();
@@ -530,6 +555,14 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
             Integer.class,
             ((UUID) ledger.get("id")).toString());
     assertThat(categories).isEqualTo(53);
+  }
+
+  /** 从这条用例的地址往给定的路径发一个邀请码错误的注册请求：路径按原样进 URI（编码不在客户端还原）。 */
+  private HttpResponse<String> postRegisterWrongCode(String path) throws Exception {
+    return requests.postJson(
+        address,
+        path,
+        requests.registerBody("wrong-code", "lim" + TestNames.randomSuffix(), PASSWORD, null));
   }
 
   /** 从给定的地址发一个登录请求，可带 User-Agent。 */
