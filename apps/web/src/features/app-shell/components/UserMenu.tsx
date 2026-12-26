@@ -1,22 +1,29 @@
 "use client";
 
-import { Button, Dropdown } from "antd";
+import { App, Button, Dropdown } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { logout } from "@/features/auth/api";
+import { ApiError } from "@/lib/api-client";
 import type { UserResponse } from "@/lib/api/types.gen";
 
 /** 用户菜单（设计 4.2）：里面是“设置”和“退出登录”，触发器显示用户的名字。 */
 export function UserMenu({ user }: { user: UserResponse }) {
   const router = useRouter();
+  const { message } = App.useApp();
 
-  // 退出失败时会话还有效，留在当前页可以再点一次；菜单上没有放接口说明的地方
+  // 退出失败时会话还有效，留在当前页可以再点一次；
+  // 失败的原因提示出来（接口返回的说明优先，不是接口错误给一句通用的）
   const logoutAndGoToLogin = async () => {
     try {
       await logout();
       router.replace("/login");
-    } catch {
-      // 留在当前页
+    } catch (error) {
+      message.error(
+        error instanceof ApiError
+          ? error.message
+          : "退出登录没有成功，请稍后再试",
+      );
     }
   };
 
