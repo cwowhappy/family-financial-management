@@ -260,7 +260,11 @@ test.describe("改密码和安全相关的检查", () => {
     expect(current!.ipAddress).toMatch(
       /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/,
     );
-    await logoutThroughApi(context);
-    await context.dispose();
+    // 注销失败时也要释放请求上下文
+    try {
+      await logoutThroughApi(context);
+    } finally {
+      await context.dispose();
+    }
   });
 });

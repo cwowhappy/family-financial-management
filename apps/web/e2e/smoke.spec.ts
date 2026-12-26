@@ -81,7 +81,11 @@ test.describe("登录页 @smoke", () => {
     // HTTP 的环境里没有 HSTS
     expect(pageResponse.headers()["strict-transport-security"]).toBeUndefined();
 
-    await logoutThroughApi(context);
-    await context.dispose();
+    // 注销失败时也要释放请求上下文
+    try {
+      await logoutThroughApi(context);
+    } finally {
+      await context.dispose();
+    }
   });
 });
