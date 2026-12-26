@@ -9,7 +9,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.shared.api.RestApiErrorWriter;
 import io.github.cwowhappy.familyfinance.support.TestClock;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -158,6 +162,55 @@ class RateLimitFilterTest {
     mockMvc
         .perform(postFrom(ADDRESS, "/api/v1/auth/register;x=1"))
         .andExpect(status().isTooManyRequests());
+  }
+
+  @Test
+  @DisplayName("限流器出了预料之外的异常：500、INTERNAL_ERROR 的统一错误结构（分支评审补充，轻微问题 3）")
+  void limiterFailureReturnsUnifiedInternalError() throws Exception {
+    // 分支评审补充（轻微问题 3）：过滤器排在 ExceptionTranslationFilter 的上游，自己抛出的异常没有人接，
+    // 会漏出容器的错误页；在这里按统一的错误结构写出 500（口径和 GlobalExceptionHandler 的未知异常一致）
+    Clock brokenClock =
+        new Clock() {
+          @Override
+          public Instant instant() {
+            throw new IllegalStateException("模拟限流器故障");
+          }
+
+          @Override
+          public ZoneId getZone() {
+            return ZoneOffset.UTC;
+          }
+
+          @Override
+          public Clock withZone(ZoneId zone) {
+            return this;
+          }
+        };
+    MockMvc broken =
+        MockMvcBuilders.standaloneSetup(new AuthController())
+            .addFilters(
+                new RequestIdFilter(),
+                new RateLimitFilter(
+                    new InProcessRateLimiter(
+                        LOGIN_PER_MINUTE,
+                        Duration.ofSeconds(60),
+                        brokenClock,
+                        InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
+                    new InProcessRateLimiter(
+                        REGISTER_PER_MINUTE,
+                        Duration.ofSeconds(60),
+                        new TestClock(),
+                        InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
+                    new RestApiErrorWriter(new ObjectMapper())))
+            .build();
+
+    broken
+        .perform(postFrom(ADDRESS, LOGIN_PATH))
+        .andExpect(status().isInternalServerError())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+        .andExpect(jsonPath("$.message").value("服务端出了问题，请稍后再试"))
+        .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
   }
 
   /** 从给定的客户端地址发出的 POST（独立环境里没有代理，地址直接设在请求上）。 */

@@ -9,6 +9,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -23,6 +25,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <p>它排在 {@code ExceptionTranslationFilter} 的上游，抛出的异常没有人接，所以拒绝时由过滤器自己写出响应、不往下传。
  */
 public class RateLimitFilter extends OncePerRequestFilter {
+
+  private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
 
   static final String RETRY_AFTER_HEADER = "Retry-After";
 
@@ -49,25 +53,34 @@ public class RateLimitFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-    InProcessRateLimiter limiter = limiterFor(request);
-    if (limiter == null) {
-      filterChain.doFilter(request, response);
+    // 限流的判定包在 try 里：过滤器排在 ExceptionTranslationFilter 的上游，自身抛出的预料之外的异常没有人接，
+    // 会漏出容器的错误页；在这里按统一的错误结构写出 500（口径和 GlobalExceptionHandler 的未知异常一致）。
+    // filterChain 里的异常不属于这里，放在 try 外面照常上抛，由 GlobalExceptionHandler 处理。
+    InProcessRateLimiter limiter = null;
+    boolean limited = false;
+    try {
+      limiter = limiterFor(request);
+      String clientAddress = request.getRemoteAddr();
+      limited = limiter != null && !limiter.tryAcquire(clientAddress);
+      if (limited) {
+        // 先设 Retry-After（窗口剩余的秒数，向上取整，至少 1 秒），再写 429 和统一的错误正文
+        response.setHeader(
+            RETRY_AFTER_HEADER, String.valueOf(limiter.retryAfter(clientAddress).toSeconds()));
+        errorWriter.write(
+            response,
+            HttpStatus.TOO_MANY_REQUESTS,
+            GlobalErrorCode.RATE_LIMITED.code(),
+            "请求太频繁，请稍后再试",
+            List.of());
+      }
+    } catch (RuntimeException ex) {
+      log.error("限流的过滤器出了预料之外的错", ex);
+      errorWriter.writeInternalError(response);
       return;
     }
-    String clientAddress = request.getRemoteAddr();
-    if (limiter.tryAcquire(clientAddress)) {
+    if (!limited) {
       filterChain.doFilter(request, response);
-      return;
     }
-    // 先设 Retry-After（窗口剩余的秒数，向上取整，至少 1 秒），再写 429 和统一的错误正文
-    response.setHeader(
-        RETRY_AFTER_HEADER, String.valueOf(limiter.retryAfter(clientAddress).toSeconds()));
-    errorWriter.write(
-        response,
-        HttpStatus.TOO_MANY_REQUESTS,
-        GlobalErrorCode.RATE_LIMITED.code(),
-        "请求太频繁，请稍后再试",
-        List.of());
   }
 
   /** 这个请求归哪个限流器管：注册和登录的 POST，路径按路由用的口径匹配（解码之后、去掉路径参数）；其余的请求返回 null，不限流。 */

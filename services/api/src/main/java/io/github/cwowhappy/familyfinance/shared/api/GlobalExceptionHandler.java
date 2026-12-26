@@ -34,8 +34,6 @@ public class GlobalExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-  private static final String INTERNAL_ERROR_MESSAGE = "服务端出了问题，请稍后再试";
-
   /** 领域的规则不满足。状态码由错误码决定，业务规则的错误码是 422。 */
   @ExceptionHandler(DomainException.class)
   public ResponseEntity<ErrorResponse> handleDomainException(DomainException ex) {
@@ -140,14 +138,14 @@ public class GlobalExceptionHandler {
     return response(HttpStatus.NOT_FOUND, GlobalErrorCode.NOT_FOUND.code(), "请求的地址不存在", List.of());
   }
 
-  /** 预料之外的异常。对外的响应不带内部的细节。 */
+  /** 预料之外的异常。对外的响应不带内部的细节（提示的文案和 {@link RestApiErrorWriter} 的过滤器共用）。 */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
     log.error("服务端出了错", ex);
     return response(
         HttpStatus.INTERNAL_SERVER_ERROR,
         GlobalErrorCode.INTERNAL_ERROR.code(),
-        INTERNAL_ERROR_MESSAGE,
+        RestApiErrorWriter.INTERNAL_ERROR_MESSAGE,
         List.of());
   }
 
