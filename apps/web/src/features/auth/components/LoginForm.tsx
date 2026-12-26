@@ -23,7 +23,16 @@ export function LoginForm({ next }: { next: string }) {
     setPending(true);
     setFormError(null);
     try {
-      await login(values);
+      const user = await login(values);
+      if (user.mustChangePassword) {
+        // 必须先改密码的用户直接去改密码页（E2E-05 发现）：先去首页再靠布局
+        // 重定向的话，软导航的 307 链路在浏览器里会失败，页面停在不完整的状态
+        router.replace(
+          `/change-password?next=${encodeURIComponent(safeNextPath(next))}`,
+        );
+        router.refresh();
+        return;
+      }
       // 只接受站内的相对路径，别的东西都回退到首页（设计 4.3）
       router.replace(safeNextPath(next));
       router.refresh();
