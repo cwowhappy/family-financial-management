@@ -125,6 +125,18 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+// OpenAPI 的契约文件（决策 09）：只跑 OpenApiContractTest，带系统属性后它写文件而不是比对。
+// 测试的工作目录是本项目目录，写出来的就是 services/api/openapi.json
+tasks.register<Test>("exportOpenApi") {
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    systemProperty("app.openapi.export", "true")
+    filter {
+        includeTestsMatching("*.OpenApiContractTest")
+    }
+}
+
 tasks.bootJar {
     archiveFileName = "family-finance-api.jar"
 }

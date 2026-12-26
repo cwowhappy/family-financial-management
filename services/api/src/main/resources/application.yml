@@ -60,10 +60,12 @@ management:
           include: readinessState,db
       show-details: never
 
-# 接口的 OpenAPI 文档默认关闭，local 和 test 配置下开启（T-09）
+# 接口的 OpenAPI 文档默认关闭，local 和 test 配置下开启（T-09）。
+# 文档的输出要稳定（决策 09）：springdoc 写文档时按键排序，契约测试再按排好序的 JSON 比对
 springdoc:
   api-docs:
     enabled: false
+  writer-with-order-by-keys: true
 
 app:
   api-docs:

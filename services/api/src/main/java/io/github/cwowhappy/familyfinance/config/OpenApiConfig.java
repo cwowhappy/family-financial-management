@@ -2,6 +2,11 @@ package io.github.cwowhappy.familyfinance.config;
 
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.servers.Server;
+import java.math.BigDecimal;
+import java.util.List;
+import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.annotation.Bean;
@@ -11,10 +16,20 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class OpenApiConfig {
 
+  static {
+    // 小数在 JSON 里是十进制的字符串（接口设计 2.2 第 6 条）：springdoc 默认把 BigDecimal 生成 number，
+    // 按官方的办法换成 string，文档里的类型才是 string（设计 5.4 节）
+    SpringDocUtils.getConfig().replaceWithSchema(BigDecimal.class, new StringSchema());
+  }
+
   @Bean
   OpenAPI familyFinanceOpenApi(ObjectProvider<BuildProperties> buildProperties) {
     BuildProperties properties = buildProperties.getIfAvailable();
     String version = properties == null ? "unknown" : properties.getVersion();
-    return new OpenAPI().info(new Info().title("家庭财务管理系统的接口").version(version));
+    Server sameOrigin = new Server().url("/").description("接口和页面同源，基地址 /api/v1");
+    return new OpenAPI()
+        .info(new Info().title("家庭财务管理系统的接口").version(version))
+        // 显式给出 servers：不设的话 springdoc 会写入“本次请求的主机和端口”，契约文件的输出就不稳定（决策 09）
+        .servers(List.of(sameOrigin));
   }
 }
