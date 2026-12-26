@@ -13,8 +13,9 @@ import java.util.Objects;
  * 登录失败计数表的进程内实现：只记输入的用户名不存在的那些失败（决策 02）。领域层不加 Spring 的注解，端口由 {@code config/AccountConfig}
  * 装配（全局约束的分层一节）。
  *
- * <p>规则和 {@link User#recordLoginFailure} 相同（设计 1.2 节）：连续失败到第 5 次锁定 15 分钟，锁定期里的失败不延长。表最多 {@value
- * #MAX_TRACKED_USERNAMES} 个用户名，满了淘汰最早写入的，表的大小不随攻击增长。进程重启就清空：计数本来只服务于 “输入了不存在的用户名”时的响应，和真实账号的锁定互不影响。
+ * <p>规则和 {@link User#recordLoginFailure} 相同（设计 1.2 节）：连续失败到第 5 次锁定 15 分钟，锁定期里的失败不延长，
+ * 锁过期之后的第一次失败重新锁定。表最多 {@value #MAX_TRACKED_USERNAMES} 个用户名，满了淘汰最早写入的，表的大小不随攻击增长。进程重启就清空：计数本来只服务于
+ * “输入了不存在的用户名”时的响应，和真实账号的锁定互不影响。
  */
 public class InProcessLoginFailureAdapter implements LoginFailureGateway {
 
@@ -39,7 +40,10 @@ public class InProcessLoginFailureAdapter implements LoginFailureGateway {
     synchronized (failures) {
       Attempts attempts = failures.computeIfAbsent(username, key -> new Attempts());
       attempts.count++;
-      if (attempts.count == User.MAX_FAILED_ATTEMPTS) {
+      boolean inLockPeriod = attempts.lockedUntil != null && now.isBefore(attempts.lockedUntil);
+      // 达到 5 次锁定；超过 5 次（锁过期后的第一次失败）重新锁定；锁定期里的失败照旧不延长
+      if (attempts.count == User.MAX_FAILED_ATTEMPTS
+          || (attempts.count > User.MAX_FAILED_ATTEMPTS && !inLockPeriod)) {
         attempts.lockedUntil = now.plus(User.LOCK_DURATION);
       }
       if (failures.size() > MAX_TRACKED_USERNAMES) {

@@ -202,6 +202,30 @@ class LoginIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("锁过期后继续失败（不成功登录）：第一次失败是口令错误但重新锁定，再下一次连口令对也是锁定（ACC-I19 沿用，分支评审补充）")
+  void relocksAfterExpiryWhenFailuresContinue() throws Exception {
+    // ACC-I19（FS-ACC-01 异常第 5 条，整条分支评审补充）：那条解锁后走的是成功登录（计数清零），
+    // 这里走的是继续失败——锁过期后的第一次失败要把锁定重新武装，不然熬过第一个锁定期之后就不再有锁定
+    address = TestClients.clientIp();
+    TestAccounts.TestAccount account = testAccounts.create("relck" + TestNames.randomSuffix());
+    for (int i = 0; i < 5; i++) {
+      login(account.username(), "wrong-" + i);
+    }
+
+    TestClock.advance(Duration.ofMinutes(15));
+    HttpResponse<String> afterExpiry = login(account.username(), "wrong-again");
+    assertThat(afterExpiry.statusCode()).isEqualTo(422);
+    assertThat(new ErrorResponseAssert(afterExpiry, objectMapper).code())
+        .isEqualTo("ACC_INVALID_CREDENTIALS");
+
+    HttpResponse<String> relocked = login(account.username(), account.password());
+    assertThat(relocked.statusCode()).isEqualTo(422);
+    ErrorResponseAssert error = new ErrorResponseAssert(relocked, objectMapper);
+    assertThat(error.code()).isEqualTo("ACC_ACCOUNT_LOCKED");
+    assertThat(error.message()).contains("15");
+  }
+
+  @Test
   @DisplayName("不存在的用户名锁定方式相同：第 6 次也是 422、ACC_ACCOUNT_LOCKED、说明里有 15（ACC-I20）")
   void unknownUsernameLocksTheSameWay() throws Exception {
     address = TestClients.clientIp();

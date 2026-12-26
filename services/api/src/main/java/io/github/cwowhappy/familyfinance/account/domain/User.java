@@ -109,11 +109,13 @@ public class User {
   /**
    * 记一次登录失败：连续失败的次数加 1，到第 5 次时锁定 15 分钟（FS-ACC-01 异常第 5 条）。
    *
-   * <p>锁定期里再失败不延长锁定。
+   * <p>锁定期里再失败不延长锁定；锁过期之后的第一次失败重新锁定——计数在第一次锁定期结束时已经停在第 5 次， 只按“等于
+   * 5”判断的话，熬过第一个锁定期之后锁定就再也不生效了（整条分支评审的问题 1）。
    */
   public void recordLoginFailure(Instant now) {
     failedLoginCount++;
-    if (failedLoginCount == MAX_FAILED_ATTEMPTS) {
+    if (failedLoginCount == MAX_FAILED_ATTEMPTS
+        || (failedLoginCount > MAX_FAILED_ATTEMPTS && !isLockedAt(now))) {
       lockedUntil = now.plus(LOCK_DURATION);
     }
   }

@@ -80,6 +80,30 @@ class UserTest {
   }
 
   @Test
+  @DisplayName("锁过期后再失败重新锁定：新的锁定期里的失败照旧不延长（ACC-U06 沿用，分支评审补充）")
+  void rearmsLockWhenFailureHappensAfterLockExpired() {
+    // ACC-U06（FS-ACC-01 异常第 5 条，整条分支评审补充）：上面的断言只覆盖锁内和成功后的行为，
+    // 漏了锁过期后的第一次失败——按旧实现计数已不等于 5，之后再也不会锁定，第一个锁定期一过锁定就失效了
+    User user = newRegisteredUser();
+    for (int i = 0; i < User.MAX_FAILED_ATTEMPTS; i++) {
+      user.recordLoginFailure(T0);
+    }
+    Instant lockEnd = T0.plus(LOCK_DURATION);
+    assertThat(user.isLockedAt(lockEnd)).isFalse();
+
+    user.recordLoginFailure(lockEnd); // 锁过期后的第一次失败：重新锁定
+
+    assertThat(user.failedLoginCount()).isEqualTo(User.MAX_FAILED_ATTEMPTS + 1);
+    assertThat(user.remainingLockAt(lockEnd)).isEqualTo(LOCK_DURATION);
+    assertThat(user.isLockedAt(lockEnd.plus(LOCK_DURATION))).isFalse();
+
+    // 新的锁定期里的失败照旧不延长
+    user.recordLoginFailure(lockEnd.plus(FOURTEEN_MINUTES));
+    assertThat(user.remainingLockAt(lockEnd.plus(FOURTEEN_MINUTES)))
+        .isEqualTo(Duration.ofMinutes(1));
+  }
+
+  @Test
   @DisplayName("锁定的剩余时长：锁定期里是到解锁的时长，没锁定或已解锁是零")
   void remainingLockIsZeroUnlessLocked() {
     // FS-ACC-01 异常第 5 条：锁定提示里的分钟数按剩余时长向上取整（设计 1.2 节）

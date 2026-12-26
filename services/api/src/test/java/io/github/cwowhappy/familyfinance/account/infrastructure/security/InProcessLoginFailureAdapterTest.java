@@ -75,4 +75,26 @@ class InProcessLoginFailureAdapterTest {
     assertThat(adapter.isLocked("ghost-1", T0)).isFalse(); // 第 1 个被淘汰了
     assertThat(adapter.isLocked("ghost-10001", T0)).isTrue(); // 第 10001 个还在
   }
+
+  @Test
+  @DisplayName("锁过期后再失败重新锁定：新的锁定期里的失败照旧不延长（ACC-I20 沿用，分支评审补充）")
+  void rearmsLockWhenFailureHappensAfterLockExpired() {
+    // ACC-I20（FS-ACC-01 异常第 5 条，整条分支评审补充）：不存在的用户名的计数表和 {@code User} 的聚合是同一条规则，
+    // 锁过期后的第一次失败要重新锁定，不然熬过第一个锁定期之后锁定就失效了
+    for (int i = 0; i < User.MAX_FAILED_ATTEMPTS; i++) {
+      adapter.recordFailure("ghost", T0);
+    }
+    Instant lockEnd = T0.plus(User.LOCK_DURATION);
+    assertThat(adapter.isLocked("ghost", lockEnd)).isFalse();
+
+    adapter.recordFailure("ghost", lockEnd); // 锁过期后的第一次失败：重新锁定
+
+    assertThat(adapter.remainingLock("ghost", lockEnd)).isEqualTo(User.LOCK_DURATION);
+    assertThat(adapter.isLocked("ghost", lockEnd.plus(User.LOCK_DURATION))).isFalse();
+
+    // 新的锁定期里的失败照旧不延长
+    adapter.recordFailure("ghost", lockEnd.plusSeconds(30));
+    assertThat(adapter.remainingLock("ghost", lockEnd.plusSeconds(30)))
+        .isEqualTo(User.LOCK_DURATION.minusSeconds(30));
+  }
 }
