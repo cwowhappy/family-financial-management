@@ -127,6 +127,30 @@ class OpenApiContractTest extends AbstractIntegrationTest {
             .doesNotContain("current");
       }
     }
+    // 响应的每个属性都必须在 required 里：字段实际一定出现，不标的话前端生成的类型全是可选的
+    // （SessionResponse 的 ipAddress 和 userAgent 键必填、值可空，见 SessionResponse 的注解）
+    @SuppressWarnings("unchecked")
+    Map<String, Object> schemas =
+        (Map<String, Object>)
+            ((Map<String, Object>) docs.getOrDefault("components", Map.of()))
+                .getOrDefault("schemas", Map.of());
+    for (Map.Entry<String, Object> schemaEntry : schemas.entrySet()) {
+      if (!schemaEntry.getKey().endsWith("Response") || !(schemaEntry.getValue() instanceof Map)) {
+        continue;
+      }
+      @SuppressWarnings("unchecked")
+      Map<String, Object> schema = (Map<String, Object>) schemaEntry.getValue();
+      if (!(schema.get("properties") instanceof Map)) {
+        continue;
+      }
+      @SuppressWarnings("unchecked")
+      Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
+      @SuppressWarnings("unchecked")
+      List<String> required = (List<String>) schema.getOrDefault("required", List.of());
+      assertThat(required)
+          .as("schema %s 的每个属性都该在 required 里", schemaEntry.getKey())
+          .containsExactlyInAnyOrderElementsOf(properties.keySet());
+    }
   }
 
   /** 带一个不必先改密码的会话取文档，返回响应的 JSON。 */

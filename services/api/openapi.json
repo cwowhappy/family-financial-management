@@ -23,6 +23,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "currentLedgerId" ],
         "type" : "object"
       },
       "EmptyResponse" : { },
@@ -38,6 +39,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "service", "status", "version" ],
         "type" : "object"
       },
       "LedgerListResponse" : {
@@ -53,6 +55,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "currentLedgerId", "items" ],
         "type" : "object"
       },
       "LedgerResponse" : {
@@ -89,6 +92,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "baseCurrency", "createdAt", "enabledCurrencies", "icon", "id", "name", "status", "type" ],
         "type" : "object"
       },
       "LoginRequest" : {
@@ -151,6 +155,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "items" ],
         "type" : "object"
       },
       "SessionResponse" : {
@@ -168,7 +173,7 @@
             "type" : "string"
           },
           "ipAddress" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "isCurrent" : {
             "type" : "boolean"
@@ -178,9 +183,10 @@
             "type" : "string"
           },
           "userAgent" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           }
         },
+        "required" : [ "createdAt", "expiresAt", "id", "ipAddress", "isCurrent", "lastUsedAt", "userAgent" ],
         "type" : "object"
       },
       "UserResponse" : {
@@ -203,6 +209,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "createdAt", "id", "mustChangePassword", "nickname", "username" ],
         "type" : "object"
       }
     }
