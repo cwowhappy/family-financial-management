@@ -39,7 +39,7 @@
    cd apps/web && pnpm install --frozen-lockfile && pnpm dev
    ```
 
-4. 打开 [http://localhost:3000](http://localhost:3000)，首页显示“接口服务：正常”。
+4. 打开 [http://localhost:3000](http://localhost:3000)，未登录会转到登录页，登录页的页脚显示“接口服务：正常”。
 
 要换端口或密码，在启动数据库时用环境变量覆盖：`POSTGRES_PORT`、`POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`。接口服务这边对应的是 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`，见[接口服务的说明](../services/api/README.md)。
 
@@ -118,20 +118,23 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
    rsync -a deploy/ <用户>@<服务器>:/opt/family-financial-management/deploy/
    ```
 
-5. **写配置**。在服务器上生成数据库的密码并填进去：
+5. **写配置**。在服务器上生成数据库的密码和注册的邀请码，填进去：
 
    ```sh
    cd /opt/family-financial-management
    cp deploy/.env.example .env && chmod 600 .env
-   openssl rand -base64 24
-   vi .env        # 把生成的密码填到 POSTGRES_PASSWORD
+   openssl rand -base64 24     # 填到 POSTGRES_PASSWORD
+   openssl rand -base64 18     # 填到 REGISTRATION_INVITE_CODE
+   vi .env
    ```
+
+   `REGISTRATION_INVITE_CODE` 不配的话接口服务起不来。邀请码是注册用的，只给要注册的家人，不要发到公开的地方。
 
 6. **让服务器能拉取镜像**。镜像在 GitHub Container Registry 里，默认是私有的，二选一：
    - 在 GitHub 上把两个镜像的仓库设成 Public（镜像的页面 → Package settings → Change visibility）。仓库是公开的，镜像里只有编译后的代码，没有密钥。
    - 或者在服务器上登录一次：`docker login ghcr.io`，用户名是 GitHub 的账号，密码是一个只有 `read:packages` 权限的令牌。
 7. **配好 GitHub**（见 3.4），打开部署的开关，合并进 `main` 之后会自动完成第一次部署。也可以手动部署一次：从持续部署的运行记录里找到镜像的标签，`IMAGE_TAG=sha-8f3a2c1 /opt/family-financial-management/deploy/deploy.sh`。
-8. **验证**：`curl http://<公网 IP>/api/v1/health` 返回 `{"status":"ok",…}`；浏览器打开 `http://<公网 IP>/` 能看到首页。
+8. **验证**：`curl http://<公网 IP>/api/v1/health` 返回 `{"status":"ok",…}`；浏览器打开 `http://<公网 IP>/` 会转到登录页，登录页的页脚显示接口服务的状态。
 
 ### 3.3 更新
 
@@ -217,3 +220,16 @@ docker compose … up -d --wait                              # 4. 启动，等�
 ### 3.9 资源
 
 [compose.yaml](compose.yaml) 给容器设了内存的上限：接口服务 1.5 GB（堆最多用到其中的 60%）、PostgreSQL 1 GB、前端 512 MB。服务器是 2 核 4 GB 的话够用；要调整就改编排里的 `mem_limit`。
+
+### 3.10 运维命令：重置密码
+
+用户没有绑定手机号、忘记密码时，由产品负责人在服务器上按用户名重置（FS-ACC-01 找回密码第 11 步，做法见 F-001 的决策 07）：
+
+```sh
+docker compose … exec -T api java -jar app.jar --spring.main.web-application-type=none \
+  --app.command=reset-password --app.command.username=<用户名>
+```
+
+- 成功时标准输出恰好两行（冒号是全角的）：`用户名：<用户名>` 和 `临时密码：<16 位明文>`。要取临时密码，取第二行冒号后面的部分。失败时说明在标准错误里，退出码非 0（用户名不存在或格式不合法）。
+- 临时密码是一次性的：这个账号被标成“必须先改密码”，用户用临时密码登录后不改密码做不了别的事，改完它就作废；重置时这个用户其它的登录会话全部失效。重置的动作记在审计日志里。
+- 把临时密码转告用户时叮嘱两件事：登录后先改密码；不要把密码通过转告它的同一个渠道再发回来。
