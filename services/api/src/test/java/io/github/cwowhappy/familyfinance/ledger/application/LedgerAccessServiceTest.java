@@ -68,6 +68,10 @@ class LedgerAccessServiceTest {
         .doesNotThrowAnyException();
     // 角色的来源：个人账本的所有者是 OWNER
     assertThat(service.roleOf(ZHANG, p)).contains(LedgerRole.OWNER);
+    // 不抛异常的判定和 requireAccess 是同一个口径
+    assertThat(service.canAccess(ZHANG, p, LedgerPermission.READ)).isTrue();
+    assertThat(service.canAccess(LI, q, LedgerPermission.READ)).isTrue();
+    assertThat(service.canAccess(ZHANG, p, LedgerPermission.MANAGE_CATEGORY)).isTrue();
   }
 
   @Test
@@ -81,6 +85,9 @@ class LedgerAccessServiceTest {
     assertThatThrownBy(() -> service.requireAccess(ZHANG, r, LedgerPermission.READ))
         .isInstanceOf(LedgerAccessDeniedException.class)
         .hasMessage("没有权限做这个操作");
+    // 查询的判定同样分不出这两种情况：都是“没有”
+    assertThat(service.canAccess(ZHANG, q, LedgerPermission.READ)).isFalse();
+    assertThat(service.canAccess(ZHANG, r, LedgerPermission.READ)).isFalse();
   }
 
   @Test
@@ -90,6 +97,7 @@ class LedgerAccessServiceTest {
             () -> service.requireAccess(ZHANG, p, LedgerPermission.MANAGE_MEMBER_PROFILE))
         .isInstanceOf(LedgerAccessDeniedException.class)
         .hasMessage("没有权限做这个操作");
+    assertThat(service.canAccess(ZHANG, p, LedgerPermission.MANAGE_MEMBER_PROFILE)).isFalse();
   }
 
   @Test

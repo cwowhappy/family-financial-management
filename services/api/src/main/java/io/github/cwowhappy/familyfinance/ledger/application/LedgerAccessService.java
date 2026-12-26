@@ -32,7 +32,28 @@ public class LedgerAccessService {
   }
 
   /**
-   * 要求对这个账本有给定的权限（GR-05）：不允许就抛 {@link LedgerAccessDeniedException}， 403，响应里不带任何数据。
+   * 查询对这个账本有没有给定的权限（GR-05）：不抛异常的判定。 账本不存在、这个用户没有角色、角色不够，答案都是“没有”。
+   *
+   * <p>这是访问判定的唯一入口（设计 1.3 节）：{@link #requireAccess} 用它抛异常， 别的用例用它把“访问不了”当作预期中的分支—— 不让异常穿过事务边界
+   * （在同一个事务里捕获另一个事务方法抛出的异常，会把事务标记成 rollback-only，方法结束时以 {@code UnexpectedRollbackException} 收场）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   * @param permission 这次操作需要的权限
+   * @return 允许做这个操作时为真
+   */
+  @Transactional(readOnly = true)
+  public boolean canAccess(UUID userId, UUID ledgerId, LedgerPermission permission) {
+    Ledger ledger = ledgers.findById(ledgerId).orElse(null);
+    if (ledger == null) {
+      return false;
+    }
+    return permissionMatrix.allows(
+        ledger.getType(), roleOf(userId, ledgerId).orElse(null), permission);
+  }
+
+  /**
+   * 要求对这个账本有给定的权限（GR-05）：查询不通过就抛 {@link LedgerAccessDeniedException}， 403，响应里不带任何数据。
    *
    * @param userId 当前的用户
    * @param ledgerId 要访问的账本
@@ -40,9 +61,7 @@ public class LedgerAccessService {
    */
   @Transactional(readOnly = true)
   public void requireAccess(UUID userId, UUID ledgerId, LedgerPermission permission) {
-    Ledger ledger = ledgers.findById(ledgerId).orElseThrow(LedgerAccessDeniedException::new);
-    LedgerRole role = roleOf(userId, ledgerId).orElse(null);
-    if (!permissionMatrix.allows(ledger.getType(), role, permission)) {
+    if (!canAccess(userId, ledgerId, permission)) {
       throw new LedgerAccessDeniedException();
     }
   }

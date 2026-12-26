@@ -250,6 +250,22 @@ class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("请求体读不了是 400：不是合法的 JSON、标识不是合法的 UUID 都一样，也不记行")
+  void unreadableSelectionBodyIs400() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("lgb" + randomSuffix());
+
+    HttpResponse<String> notJson =
+        putJson("/api/v1/users/me/current-ledger", account.token(), "{not json");
+    HttpResponse<String> badUuid =
+        putJson(
+            "/api/v1/users/me/current-ledger", account.token(), "{\"ledgerId\":\"not-a-uuid\"}");
+
+    assertError(notJson, 400, "BAD_REQUEST");
+    assertError(badUuid, 400, "BAD_REQUEST");
+    assertThat(selectionCount(account.userId())).isZero();
+  }
+
+  @Test
   @DisplayName("再选一次是更新不是另插一行：这个用户仍然只有一行（LGR-I14）")
   void selectingTwiceKeepsOneRow() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("lgs" + randomSuffix());

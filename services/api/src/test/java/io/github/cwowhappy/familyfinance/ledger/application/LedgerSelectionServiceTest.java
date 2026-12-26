@@ -57,7 +57,6 @@ class LedgerSelectionServiceTest {
             selections,
             ledgers,
             new LedgerAccessService(ledgers, new PermissionMatrixDomainService()),
-            new PermissionMatrixDomainService(),
             new UuidV7Generator(Clock.fixed(T0, ZoneOffset.UTC)));
   }
 
