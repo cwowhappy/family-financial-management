@@ -103,6 +103,9 @@ class OpenApiContractTest extends AbstractIntegrationTest {
       Map<String, Object> item = (Map<String, Object>) paths.get(endpoint.path());
       assertThat(item).containsKey(endpoint.method());
     }
+    // 只在测试里用的接口（TestControllers）不能混进文档：契约文件是对外的接口清单，
+    // 前端要用它生成类型，带着生产环境里没有的接口就会生成出用不了的类型
+    assertThat(paths.keySet()).noneMatch(path -> path.startsWith("/api/v1/test/"));
   }
 
   /** 带一个不必先改密码的会话取文档，返回响应的 JSON。 */

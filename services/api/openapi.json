@@ -41,19 +41,6 @@
         },
         "type" : "object"
       },
-      "EchoRequest" : {
-        "properties" : {
-          "amount" : {
-            "type" : "string"
-          },
-          "name" : {
-            "minLength" : 1,
-            "type" : "string"
-          }
-        },
-        "required" : [ "name" ],
-        "type" : "object"
-      },
       "EmptyResponse" : { },
       "HealthResponse" : {
         "properties" : {
@@ -453,102 +440,6 @@
           }
         },
         "tags" : [ "ledger-controller" ]
-      }
-    },
-    "/api/v1/test/boom" : {
-      "get" : {
-        "operationId" : "boom",
-        "responses" : {
-          "200" : {
-            "description" : "OK"
-          }
-        },
-        "tags" : [ "test-controllers" ]
-      }
-    },
-    "/api/v1/test/business-rule" : {
-      "get" : {
-        "operationId" : "businessRule",
-        "responses" : {
-          "200" : {
-            "description" : "OK"
-          }
-        },
-        "tags" : [ "test-controllers" ]
-      }
-    },
-    "/api/v1/test/echo" : {
-      "post" : {
-        "operationId" : "echo",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/EchoRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/EchoRequest"
-                }
-              }
-            },
-            "description" : "OK"
-          }
-        },
-        "tags" : [ "test-controllers" ]
-      }
-    },
-    "/api/v1/test/json-only" : {
-      "post" : {
-        "operationId" : "jsonOnly",
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "string"
-                }
-              }
-            },
-            "description" : "OK"
-          }
-        },
-        "tags" : [ "test-controllers" ]
-      }
-    },
-    "/api/v1/test/required" : {
-      "get" : {
-        "operationId" : "required",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "page",
-          "required" : true,
-          "schema" : {
-            "format" : "int32",
-            "minimum" : 1,
-            "type" : "integer"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "string"
-                }
-              }
-            },
-            "description" : "OK"
-          }
-        },
-        "tags" : [ "test-controllers" ]
       }
     },
     "/api/v1/users/me" : {
