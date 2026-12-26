@@ -4,8 +4,8 @@ import { Alert, Button, Form, Input } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError } from "@/lib/api-client";
+import { applyApiErrorToForm } from "@/lib/api-form-error";
 import { register } from "../api";
-import { applyApiErrorToForm } from "./api-form-error";
 
 /** 表单里有的字段：服务端错误里能对上输入框的才落到输入框下（设计 4.4）。 */
 const FIELDS = ["inviteCode", "username", "password", "nickname"] as const;

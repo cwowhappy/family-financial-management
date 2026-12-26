@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError } from "@/lib/api-client";
+import { applyApiErrorToForm } from "@/lib/api-form-error";
 import { safeNextPath } from "@/lib/routing";
 import { login } from "../api";
-import { applyApiErrorToForm } from "./api-form-error";
 
 /** 表单里有的字段：服务端错误里能对上输入框的才落到输入框下（设计 4.4）。 */
 const FIELDS = ["username", "password"] as const;

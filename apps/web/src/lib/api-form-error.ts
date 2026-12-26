@@ -1,6 +1,6 @@
 import type { FormInstance } from "antd";
-import { ApiError } from "@/lib/api-client";
-import { fieldErrorsOf, formErrorOf } from "@/lib/api-errors";
+import { ApiError } from "./api-client";
+import { fieldErrorsOf, formErrorOf } from "./api-errors";
 
 /**
  * 把接口的错误落回表单（设计 4.4）：`details` 里能对上输入框的按 `field`
