@@ -223,7 +223,7 @@ class RateLimitFilterTest {
         });
   }
 
-  /** 登录和注册的测试控制器：Task 10 之前先用它验证过滤器。 */
+  /** 登录和注册的测试控制器：不启动整个服务，用映射到同一路径的测试控制器验证过滤器。 */
   @RestController
   static class AuthController {
 
