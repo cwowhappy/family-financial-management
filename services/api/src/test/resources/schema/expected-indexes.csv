@@ -1,0 +1,39 @@
+# 九张业务表的索引名的期望：照技术设计（F-001 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
+# 两列：table、index。
+# 设计只写了约束和索引、没写名字的，按数据库规范 2.4 的命名规则取：ux_currencies_code、
+# ux_category_templates_type_name、ux_categories_id_ledger_id、ux_categories_ledger_id_type_parent_id_name（带 COALESCE 的唯一索引）。
+# 设计没给名字的两个带条件的唯一索引，用的是迁移 V0006 里的名字（迁移里按规范加 _active 后缀）：
+#   ux_ledgers_owner_user_id_active：每个用户最多一个正常的个人账本（BR-02）
+#   ux_ledgers_family_id_active：每个家庭最多一个正常的家庭账本（BR-02）
+table,index
+users,users_pkey
+users,ux_users_username
+sessions,sessions_pkey
+sessions,ux_sessions_token_hash
+sessions,ix_sessions_user_id
+sessions,ix_sessions_expires_at
+audit_logs,audit_logs_pkey
+audit_logs,ix_audit_logs_user_id
+audit_logs,ix_audit_logs_created_at
+currencies,currencies_pkey
+currencies,ux_currencies_code
+ledgers,ledgers_pkey
+ledgers,ix_ledgers_base_currency
+ledgers,ix_ledgers_owner_user_id
+ledgers,ix_ledgers_created_by
+ledgers,ux_ledgers_owner_user_id_active
+ledgers,ux_ledgers_family_id_active
+ledger_currencies,ledger_currencies_pkey
+ledger_currencies,ux_ledger_currencies_ledger_id_currency_code
+ledger_currencies,ix_ledger_currencies_currency_code
+ledger_selections,ledger_selections_pkey
+ledger_selections,ux_ledger_selections_user_id
+ledger_selections,ix_ledger_selections_ledger_id
+category_templates,category_templates_pkey
+category_templates,ux_category_templates_type_name
+categories,categories_pkey
+categories,ux_categories_id_ledger_id
+categories,ix_categories_ledger_id
+categories,ix_categories_parent_id_ledger_id
+categories,ix_categories_created_by
+categories,ux_categories_ledger_id_type_parent_id_name
