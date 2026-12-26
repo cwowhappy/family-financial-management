@@ -1,0 +1,45 @@
+"use client";
+
+import { Button, Dropdown } from "antd";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { logout } from "@/features/auth/api";
+import type { UserResponse } from "@/lib/api/types.gen";
+
+/** 用户菜单（设计 4.2）：里面是“设置”和“退出登录”，触发器显示用户的名字。 */
+export function UserMenu({ user }: { user: UserResponse }) {
+  const router = useRouter();
+
+  // 退出失败时会话还有效，留在当前页可以再点一次；菜单上没有放接口说明的地方
+  const logoutAndGoToLogin = async () => {
+    try {
+      await logout();
+      router.replace("/login");
+    } catch {
+      // 留在当前页
+    }
+  };
+
+  return (
+    <Dropdown
+      trigger={["click"]}
+      menu={{
+        items: [
+          {
+            key: "settings",
+            label: <Link href="/settings/account">设置</Link>,
+          },
+          { key: "logout", label: "退出登录" },
+        ],
+        onClick: ({ key }) => {
+          if (key === "logout") {
+            void logoutAndGoToLogin();
+          }
+        },
+      }}
+    >
+      {/* 昵称可能没有，回退到用户名 */}
+      <Button type="text">{user.nickname || user.username}</Button>
+    </Dropdown>
+  );
+}
