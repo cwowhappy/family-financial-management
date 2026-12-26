@@ -116,6 +116,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?请在 .env 里设置 POSTGRES_PASSWORD}
       # 备份文件名里的时间用本地时间
       TZ: ${TZ:-Asia/Shanghai}
+      # 保留的天数（部署架构 7 章），默认 7 天；备份脚本从环境变量读
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
     # 备份进行中收到停止的信号时，等它做完
     stop_grace_period: 120s
     volumes:
