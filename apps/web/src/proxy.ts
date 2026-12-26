@@ -5,7 +5,8 @@ import { NextResponse, type NextRequest } from "next/server";
  *
  * 每个请求生成一个 nonce：自己的脚本带 nonce，其它的脚本即使被注入也执行不了。
  * 策略同时写进请求头和响应头：浏览器只看响应头；请求头里那一份是给 Next.js
- * 的，它从中取出 nonce 加到自己的脚本上（x-nonce 另给页面代码用）。
+ * 的，它从中取出 nonce 加到自己的脚本上（x-nonce 预留给以后页面里的脚本用，
+ * 现在没有消费者）。
  */
 function newNonce(): string {
   return btoa(crypto.randomUUID());

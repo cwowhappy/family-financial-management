@@ -7,7 +7,7 @@ import type { SessionListResponse, UserResponse } from "@/lib/api/types.gen";
 import { fetchSessions } from "@/features/account-settings/api";
 import AccountSettingsPage from "./page";
 
-// 列表和表单里的 useRouter 要 useRouter：换成替身（这里不测跳转）
+// 列表和表单里的组件要用 useRouter：换成替身（这里不测跳转）
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
