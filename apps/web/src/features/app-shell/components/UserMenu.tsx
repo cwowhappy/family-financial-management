@@ -17,7 +17,9 @@ export function UserMenu({ user }: { user: UserResponse }) {
   const logoutAndGoToLogin = async () => {
     try {
       await logout();
+      // 和登录成功路径一致：replace 之后刷新路由器的状态，清掉旧的缓存内容
       router.replace("/login");
+      router.refresh();
     } catch (error) {
       message.error(
         error instanceof ApiError

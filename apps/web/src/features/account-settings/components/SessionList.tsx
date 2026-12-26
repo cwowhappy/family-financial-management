@@ -48,8 +48,10 @@ export function SessionList() {
     try {
       await revokeSession(session.id);
       if (session.isCurrent) {
-        // 退出的是当前设备：这一页马上离开，列表不用再刷新
+        // 退出的是当前设备：这一页马上离开，列表不用再刷新。
+        // 和登录成功路径一致：replace 之后刷新路由器的状态
         router.replace("/login");
+        router.refresh();
         return;
       }
       message.success("会话已结束");

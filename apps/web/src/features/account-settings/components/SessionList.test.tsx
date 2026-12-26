@@ -10,10 +10,12 @@ import type { SessionResponse } from "@/lib/api/types.gen";
 import { fetchSessions, revokeSession } from "../api";
 import { SessionList } from "./SessionList";
 
-// 路由的跳转换成替身：退出登录后去了哪里，看替身收到了什么地址
+// 路由的跳转换成替身：退出登录后去了哪里，看替身收到了什么地址；
+// 组件在 replace 之后还会刷新路由器的状态，一并换成替身
 const replace = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }));
 
 // 接口的调用一律用替身，不访问真实的接口服务（测试规范第 3 章第 7 条）
 vi.mock("../api", () => ({ fetchSessions: vi.fn(), revokeSession: vi.fn() }));
@@ -82,6 +84,7 @@ describe("会话列表（WEB-U10、WEB-U11）", () => {
     vi.mocked(fetchSessions).mockReset();
     vi.mocked(revokeSession).mockReset();
     replace.mockClear();
+    refresh.mockClear();
   });
 
   it("两项都显示登录时间、最近使用、地址和客户端，当前的一项有标记，按钮是退出登录，另一项是结束会话（WEB-U10）", async () => {

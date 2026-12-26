@@ -8,10 +8,12 @@ import { ApiError } from "@/lib/api-client";
 import type { UserResponse } from "@/lib/api/types.gen";
 import { UserMenu } from "./UserMenu";
 
-// 路由的跳转换成替身：退出后去了哪里，看替身收到了什么地址
+// 路由的跳转换成替身：退出后去了哪里，看替身收到了什么地址；
+// 组件在 replace 之后还会刷新路由器的状态，一并换成替身
 const replace = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }));
 
 // 接口的调用一律用替身，不访问真实的接口服务（测试规范第 3 章第 7 条）
 vi.mock("@/features/auth/api", () => ({ logout: vi.fn() }));
@@ -46,6 +48,7 @@ describe("用户菜单", () => {
   beforeEach(() => {
     vi.mocked(logout).mockReset();
     replace.mockClear();
+    refresh.mockClear();
   });
 
   it("点退出登录会调接口并回到登录页", async () => {
