@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 框架和工具的版本以两个代码库自己的构建文件为准（`package.json`、`build.gradle.kts`）。
 
-**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾；第一个 F-001 进行中，23 个任务完成了 20 个，评审进行中。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
+**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾；第一个 F-001 开发完成、整条分支评审通过，状态是测试中（等持续集成和验收）。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
 
 **语言**：文档、注释、提交信息、测试的名称（Java 的 `@DisplayName`、前端的 `it('…')`）都用中文；标识符、目录名、Git 的分支名用英文。
 

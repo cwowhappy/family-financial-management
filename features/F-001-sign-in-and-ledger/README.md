@@ -5,7 +5,7 @@
 | 中文名称 | 注册登录与个人账本 |
 | 一句话说明 | 用户凭注册邀请码用用户名和密码注册、登录，拥有一个带预置分类的个人账本 |
 | 所属的里程碑 | M1 基础记账 |
-| 状态 | 开发中 |
+| 状态 | 测试中 |
 | 涉及的产品模块 | 账号、家庭与账本；安全与隐私 |
 | 涉及的代码库 | `apps/web`、`services/api` |
 | 关联的 issue | [#13](https://github.com/cwowhappy/family-financial-management/issues/13) |
