@@ -14,7 +14,7 @@ Web 端面向家庭的日常使用：记账、资产负债和保险的管理、�
 
 1. 安装依赖：`cd apps/web && pnpm install --frozen-lockfile`
 2. 启动：`pnpm dev`，监听 3000。同源的 `/api/v1` 由 Next.js 转给接口服务，不用自己配反向代理。
-3. 打开 [http://localhost:3000](http://localhost:3000)，首页显示“接口服务：正常”。
+3. 打开 [http://localhost:3000](http://localhost:3000)，未登录会转到登录页，登录页的页脚显示“接口服务：正常”。
 
 要改接口服务的地址，把 [.env.example](.env.example) 复制成 `.env.local` 再改 `API_INTERNAL_URL`。`.env.local` 不进仓库。
 
@@ -27,6 +27,8 @@ Web 端面向家庭的日常使用：记账、资产负债和保险的管理、�
 | `pnpm lint` | 代码质量的检查（ESLint） |
 | `pnpm format`、`pnpm format:check` | 自动格式化（Prettier）；只检查不修改 |
 | `pnpm typecheck` | 类型检查 |
+| `pnpm gen:api` | 从接口服务导出的 `services/api/openapi.json` 重新生成类型到 `src/lib/api/types.gen.ts`（接口变了先跑这个） |
+| `pnpm gen:api:check` | 重新生成并和仓库里的比对，有差异就失败；持续集成里跑的就是它 |
 | `pnpm test`、`pnpm test:watch` | 单元测试（Vitest）；改了代码自动重跑 |
 | `pnpm test:e2e` | 端到端测试（Playwright），见下面的“测试” |
 
@@ -40,14 +42,19 @@ Web 端面向家庭的日常使用：记账、资产负债和保险的管理、�
 apps/web/
 ├── src/
 │   ├── app/                        路由：页面的入口和布局，尽量薄
+│   │   └── error.tsx               根级的错误页：取数失败时显示重试的入口
 │   ├── features/                   业务功能，每个功能一个目录
-│   │   └── system-status/          首页上的接口服务状态
-│   │       ├── api.ts              这个功能的接口调用
-│   │       └── components/         这个功能的组件
+│   │   ├── auth/                   登录、注册、忘记密码的表单
+│   │   ├── account-settings/       修改密码、会话列表
+│   │   ├── ledger/                 账本概览、账本切换
+│   │   ├── app-shell/              登录后的页头、导航、用户菜单
+│   │   └── system-status/          登录页页脚的接口服务状态
 │   ├── components/                 多个功能共用的组件（按需新建）
-│   └── lib/                        基础设施：接口的客户端
-│       ├── api-client.ts           浏览器里的请求都从这里走
-│       └── server-request.ts       服务端渲染时取数用，带上用户的 Cookie
+│   ├── lib/                        基础设施：接口的客户端
+│   │   ├── api-client.ts           浏览器里的请求都从这里走
+│   │   ├── server-request.ts       服务端渲染时取数用，带上用户的 Cookie
+│   │   └── api/types.gen.ts        从 OpenAPI 生成的类型（纳入版本管理，不手改）
+│   └── proxy.ts                    内容安全策略：每个请求生成 nonce
 ├── e2e/                            端到端测试
 ├── Dockerfile                      镜像的构建，见[部署](../../deploy/README.md)
 ├── next.config.ts
@@ -66,6 +73,13 @@ apps/web/
 - 服务端渲染时要取数，用 `src/lib/server-request.ts`：它走容器网络里的内部地址，并带上用户的 Cookie。
 - 金额在接口里是字符串，原样接收，不用浮点数。
 - 不写 `console`：生产构建不输出控制台的日志，ESLint 会拦下（[安全设计](../../docs/technical/安全设计.md)第 7 章）。
+
+### 组件库、表单和数据请求
+
+- 组件库是 Ant Design 6：根布局用 `<AntdRegistry>` 包住内容，首屏的样式才会在服务端注入；主题（颜色、圆角、字体）和中文语言包集中在 `src/lib/providers.tsx` 的 `ConfigProvider` 上，布局性的自定义样式用 CSS Modules。
+- 表单用 antd 的 `Form`，校验规则和规格里“输入字段”的一致；服务端返回的字段级错误（`details` 里的 `field`）落到对应的输入框上，没有对应字段的显示在表单上方。
+- 服务端状态的缓存和失效交给 TanStack Query：默认不重试、不在窗口获得焦点时重取，数据按请求实时取；改数成功后让相关的查询失效重取（例如结束会话后刷新列表）。服务端组件取数仍走 `server-request.ts`，不经过它。
+- 接口的类型不手写：`pnpm gen:api` 从 `services/api/openapi.json` 生成到 `src/lib/api/types.gen.ts`，页面里直接用生成的类型。
 
 ### 渲染方式
 

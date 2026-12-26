@@ -1,0 +1,166 @@
+package io.github.cwowhappy.familyfinance.shared.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.IntegrationTest;
+import io.github.cwowhappy.familyfinance.support.TestAccounts;
+import io.github.cwowhappy.familyfinance.support.TestNames;
+import io.github.cwowhappy.familyfinance.support.TestRequests;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * OpenAPI 的契约（决策 09）：接口服务生成的文档要和纳入版本管理的 {@code services/api/openapi.json} 一致。 用例是 API-C01 到
+ * API-C02，见 test-cases/账号安全.md。
+ *
+ * <p>文档在 test 配置下要登录才能看，带 {@link TestAccounts} 的会话取。重新导出用 {@code ./gradlew exportOpenApi}： 带系统属性
+ * {@code app.openapi.export=true} 跑同一个测试，写文件而不是比对。
+ */
+@IntegrationTest
+class OpenApiContractTest extends AbstractIntegrationTest {
+
+  /** 文档的地址：test 配置下要登录。 */
+  private static final String DOCS_PATH = "/v3/api-docs";
+
+  /** 文档里 {@code info.title} 的值（OpenApiConfig 里设置的），改动它来模拟文档漂移。 */
+  private static final String TITLE = "家庭财务管理系统的接口";
+
+  /** OpenAPI 的方法键：路径条目里只有这些键才是操作。 */
+  private static final List<String> METHODS = List.of("get", "post", "put", "delete", "patch");
+
+  /** F-001 的 10 个接口（设计第 2 章）：路径和 OpenAPI 的方法键。 */
+  private static final List<Endpoint> FEATURE_ENDPOINTS =
+      List.of(
+          new Endpoint("/api/v1/auth/register", "post"),
+          new Endpoint("/api/v1/auth/login", "post"),
+          new Endpoint("/api/v1/auth/logout", "post"),
+          new Endpoint("/api/v1/users/me", "get"),
+          new Endpoint("/api/v1/users/me/password", "put"),
+          new Endpoint("/api/v1/auth/sessions", "get"),
+          new Endpoint("/api/v1/auth/sessions/{sessionId}", "delete"),
+          new Endpoint("/api/v1/ledgers", "get"),
+          new Endpoint("/api/v1/ledgers/{ledgerId}", "get"),
+          new Endpoint("/api/v1/users/me/current-ledger", "put"));
+
+  @Value("${local.server.port}")
+  private int port;
+
+  @Autowired private TestAccounts testAccounts;
+
+  @Autowired private ObjectMapper objectMapper;
+
+  private TestRequests requests;
+
+  @BeforeEach
+  void setUpRequests() {
+    requests = new TestRequests(port, objectMapper);
+  }
+
+  @Test
+  @DisplayName("导出的文件和接口服务生成的文档一致（API-C01）；带导出属性时改成写文件")
+  void exportedFileMatchesGeneratedDocs() throws Exception {
+    String generated = fetchDocs();
+    if (Boolean.getBoolean("app.openapi.export")) {
+      OpenApiFile.write(generated);
+      return;
+    }
+    Optional<String> difference =
+        OpenApiFile.firstDifference(OpenApiFile.read(), OpenApiFile.sorted(generated));
+    assertThat(difference).as(OpenApiFile.DRIFT_HINT, difference.orElse("")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("文档改了一处时能报出不同，说明里有重新导出的命令（API-C02）")
+  void detectsDrift() throws Exception {
+    String generated = OpenApiFile.sorted(fetchDocs());
+    String drifted = generated.replace(TITLE, "别的系统的接口");
+
+    Optional<String> difference = OpenApiFile.firstDifference(generated, drifted);
+
+    assertThat(difference).isPresent();
+    assertThat(String.format(OpenApiFile.DRIFT_HINT, difference.orElse("")))
+        .contains("./gradlew exportOpenApi");
+  }
+
+  @Test
+  @DisplayName("文档里有这个 feature 的 10 个接口，路径和方法都在（API-C01）")
+  void documentsFeatureEndpoints() throws Exception {
+    Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
+    @SuppressWarnings("unchecked")
+    Map<String, Object> paths = (Map<String, Object>) docs.get("paths");
+
+    assertThat(paths).isNotNull();
+    for (Endpoint endpoint : FEATURE_ENDPOINTS) {
+      assertThat(paths).containsKey(endpoint.path());
+      @SuppressWarnings("unchecked")
+      Map<String, Object> item = (Map<String, Object>) paths.get(endpoint.path());
+      assertThat(item).containsKey(endpoint.method());
+    }
+    // 只在测试里用的接口（TestControllers）不能混进文档：契约文件是对外的接口清单，
+    // 前端要用它生成类型，带着生产环境里没有的接口就会生成出用不了的类型
+    assertThat(paths.keySet()).noneMatch(path -> path.startsWith("/api/v1/test/"));
+    // 当前用户由参数解析器从会话里取，不通过查询串传入：没有任何操作带名为 current 的查询参数，
+    // 防止它再被 springdoc 扫进文档（OpenApiConfig 里按类型忽略）
+    for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> item = (Map<String, Object>) pathEntry.getValue();
+      for (String method : METHODS) {
+        if (!(item.get(method) instanceof Map)) {
+          continue;
+        }
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> parameters =
+            (List<Map<String, Object>>) ((Map<?, ?>) item.get(method)).get("parameters");
+        assertThat(parameters == null ? List.of() : parameters)
+            .as("路径 %s 的 %s 不该带名为 current 的查询参数", pathEntry.getKey(), method)
+            .extracting(parameter -> parameter.get("name"))
+            .doesNotContain("current");
+      }
+    }
+    // 响应的每个属性都必须在 required 里：字段实际一定出现，不标的话前端生成的类型全是可选的
+    // （SessionResponse 的 ipAddress 和 userAgent 键必填、值可空，见 SessionResponse 的注解）
+    @SuppressWarnings("unchecked")
+    Map<String, Object> schemas =
+        (Map<String, Object>)
+            ((Map<String, Object>) docs.getOrDefault("components", Map.of()))
+                .getOrDefault("schemas", Map.of());
+    for (Map.Entry<String, Object> schemaEntry : schemas.entrySet()) {
+      if (!schemaEntry.getKey().endsWith("Response") || !(schemaEntry.getValue() instanceof Map)) {
+        continue;
+      }
+      @SuppressWarnings("unchecked")
+      Map<String, Object> schema = (Map<String, Object>) schemaEntry.getValue();
+      if (!(schema.get("properties") instanceof Map)) {
+        continue;
+      }
+      @SuppressWarnings("unchecked")
+      Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
+      @SuppressWarnings("unchecked")
+      List<String> required = (List<String>) schema.getOrDefault("required", List.of());
+      assertThat(required)
+          .as("schema %s 的每个属性都该在 required 里", schemaEntry.getKey())
+          .containsExactlyInAnyOrderElementsOf(properties.keySet());
+    }
+  }
+
+  /** 带一个不必先改密码的会话取文档，返回响应的 JSON。 */
+  private String fetchDocs() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("api" + TestNames.randomSuffix());
+    HttpResponse<String> response = requests.getWithCookie(DOCS_PATH, account.token());
+    assertThat(response.statusCode()).isEqualTo(200);
+    return response.body();
+  }
+
+  /** 一个接口的位置：路径加方法。 */
+  private record Endpoint(String path, String method) {}
+}

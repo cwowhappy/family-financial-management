@@ -49,6 +49,8 @@ build/
 coverage/
 *.tsbuildinfo
 .vite/
+# 漏洞扫描的输出，持续集成里生成
+services/api/osv-results.json
 .parcel-cache/
 
 # ---- 服务端（Java）----

@@ -7,3 +7,12 @@ springdoc:
 app:
   api-docs:
     public: false
+  registration:
+    # 测试环境必须由环境变量提供邀请码，没有默认值：缺了启动就报错（设计 5.1 节）
+    invite-code: ${REGISTRATION_INVITE_CODE}
+  security:
+    password:
+      # Argon2 的参数换成很小的值（设计 5.6 节）：否则每个用例都要多等几百毫秒
+      argon2:
+        memory: 256
+        iterations: 1

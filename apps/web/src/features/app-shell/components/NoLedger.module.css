@@ -1,0 +1,13 @@
+/*
+ * 没有账本页的布局样式（设计 4.5）：整页居中交给 antd 的 Flex，
+ * 这里只有页面本身的最小高度、留白和内容的宽度。
+ */
+.page {
+  min-height: 100vh;
+  padding: 16px;
+}
+
+.body {
+  width: 100%;
+  max-width: 480px;
+}

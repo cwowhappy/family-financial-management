@@ -30,6 +30,7 @@
 | `DB_PASSWORD` | `familyfinance` | 数据库的密码。本机开发随意，测试环境放在服务器的 `.env` 里 |
 | `DB_POOL_MAX_SIZE` | `10` | 连接池的大小 |
 | `SPRING_PROFILES_ACTIVE` | `local` | 配置的名字：`local`、`test` |
+| `REGISTRATION_INVITE_CODE` | `local-dev-invite-code` | 注册的邀请码。`local` 有默认值；`test` 配置下必须由环境变量提供，没有它服务起不来 |
 
 配置文件在 `src/main/resources/`：`application.yml` 是三个环境共用的，`application-local.yml` 和 `application-test.yml` 是各自差异的部分。接口文档只在 `local` 和 `test` 下开启；`local` 下公开，`test` 下要登录。
 
@@ -42,9 +43,12 @@
 | `./gradlew check` | 提交之前要跑的：格式（Spotless）、静态检查（Checkstyle）、测试、架构规则、覆盖率的底线。持续集成跑的就是它 |
 | `./gradlew spotlessApply` | 自动格式化 |
 | `./gradlew check jacocoTestReport` | 上一条，加上覆盖率的报告，报告在 `build/reports/jacoco/test/html` |
+| `./gradlew exportOpenApi` | 重新导出接口的契约文件：只跑 `OpenApiContractTest` 并带系统属性，把 `/v3/api-docs` 的结果写进 `openapi.json`。接口变了先导出、再提交；不导出的话 `check` 里的契约测试会失败 |
 | `./gradlew bootJar` | 打出可执行的 jar：`build/libs/family-finance-api.jar` |
 
 macOS 上用 colima 时，跑测试前要先告诉 Testcontainers Docker 的地址，见[部署](../../deploy/README.md)的 2.3 节。
+
+依赖的版本锁定在 `gradle.lockfile`（纳入版本管理）：锁文件和依赖的解析结果不一致时构建直接失败。升级依赖、或者改了构建脚本里激活锁定的配置之后，用 `./gradlew dependencies --write-locks` 重新生成，并确认 `compileClasspath`、`runtimeClasspath`、`annotationProcessor` 三个配置的条目都在（只跑 `check` 不会解析运行时的配置，漏了它构建不会报错，但漏洞扫描会漏掉运行时的依赖）；持续集成里用 OSV-Scanner 扫这个文件，有高危及以上的已知漏洞就失败。
 
 ## 代码结构
 
@@ -57,9 +61,12 @@ services/api/
     ├── main/
     │   ├── java/io/github/cwowhappy/familyfinance/
     │   │   ├── FamilyFinanceApplication.java   启动类
-    │   │   ├── config/          Spring 的配置：安全、接口文档、请求标识的过滤器
+    │   │   ├── config/          Spring 的配置类：安全、领域服务的装配、定时任务、接口文档、运维命令的入口
     │   │   ├── shared/          共享内核，所有模块都可以用（见下）
-    │   │   └── <模块>/          业务模块，从 M1 开始建
+    │   │   ├── account/         用户、会话、审计日志：注册、登录、退出、修改密码、运维命令重置密码
+    │   │   ├── ledger/          账本、启用的币种、当前选中的账本；账本访问权限的判定
+    │   │   ├── bookkeeping/     预置分类的种子表；创建账本时把预置分类复制进去
+    │   │   └── <模块>/          其余的业务模块随 feature 增加
     │   └── resources/
     │       ├── application*.yml
     │       ├── logback-spring.xml
@@ -81,19 +88,20 @@ services/api/
 
 | 包 | 放什么 |
 |---|---|
-| `shared/domain` | 领域层的公共部分：金额的值对象 `Money`，领域异常的基类和错误码 |
-| `shared/api` | 接口层的公共部分：健康检查的接口、统一的错误处理、请求标识和请求日志、登录失败和没有权限时的响应 |
+| `shared/domain` | 领域层的公共部分：金额的值对象 `Money`，领域异常的基类和错误码，UUIDv7 标识的生成器 `UuidV7Generator` |
+| `shared/api` | 接口层的公共部分：健康检查的接口、统一的错误处理、请求标识和请求日志、登录失败和没有权限时的响应、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser` 和它的参数解析器 |
 
 所以它没有 `application` 和 `infrastructure`：共享内核里目前没有需要编排的用例，也不直接碰数据库和外部接口。
 
 `config` 放 Spring 的配置类，负责把各处的组件装配起来，不写业务。
 
-### M0 已经有的
+### 已经就位的
 
 - **健康检查**：`GET /api/v1/health` 是公开的；`/actuator/health/**` 只在容器网络里能访问。
 - **统一的错误处理**：异常在 `GlobalExceptionHandler` 里转换成统一的格式，接口不自己拼错误的响应（[接口设计](../../standards/接口设计.md)第 5 章）。
 - **请求标识和请求日志**：每个请求带一个 `X-Request-Id`，写进这条请求的每一条日志。
-- **默认拒绝**：除了公开的路径，都要认证。登录在 M1 实现，在那之前所有需要认证的请求返回 401。
+- **默认拒绝**：除了公开的路径（健康检查、注册、登录、退出登录），都要认证。登录已由 F-001 在 `account` 模块实现：会话由 Cookie `ffm_session` 携带，没有登录的请求返回 401；处在“必须先改密码”状态的用户只放行查看自己、修改密码和退出登录。
+- **跨站请求伪造的防护**：`shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源的校验，写接口只接受 JSON，不用 Spring 的 CSRF 令牌。
 - **金额的值对象** `Money`：一律用 `BigDecimal`，折算四舍五入保留两位小数。
 - **JSON 的约定**：小数（`BigDecimal`）在响应里一律是十进制的字符串，例如 `"1234.56"`，不用 JSON 的数字（接口设计 2.2 节）。配置在 `config/JsonConfig`，DTO 里不用逐个字段加注解。
 - **数据库的迁移**：表结构只由 Flyway 创建，Hibernate 只做核对。
@@ -116,7 +124,7 @@ services/api/
 
 `src/test/…/sample` 是一个完整的样例，只在测试里用：
 
-- `domain/SampleItem`：聚合根。不变量在它自己的方法里检查（已归档的不能再归档）；主键是 UUIDv7，由 Hibernate 在保存时生成。
+- `domain/SampleItem`：聚合根。不变量在它自己的方法里检查（已归档的不能再归档）；主键是 UUIDv7。样例仍由 Hibernate 的 `@UuidGenerator` 在保存时生成，业务聚合不一样：标识在构造时由 `shared/domain` 的 `UuidV7Generator` 生成、应用赋值，不靠 Hibernate（见[数据模型](../../docs/technical/数据模型.md)3.5 节）。
 - `domain/SampleItemRepository`：仓储的接口，定义在领域层。
 - `infrastructure/persistence/SampleItemRepositoryImpl`：仓储的实现。Spring Data 的接口 `JpaSampleItems` 只在这一层内部使用。
 - 聚合里取当前时间用的 `Clock` 不保存到数据库，从数据库读出之后在 `@PostLoad` 里补回来，否则读出、修改、再保存时会出错。

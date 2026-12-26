@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.shared.api;
 
 import io.github.cwowhappy.familyfinance.sample.domain.exception.SampleItemAlreadyArchivedException;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -18,8 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 只在测试里用的接口，用来验证参数校验和错误的响应（接口设计第 5 章）。不是业务代码。
  *
- * <p>{@link TestEndpointsSecurity} 让这些接口不要求登录。
+ * <p>{@link TestEndpointsSecurity} 让这些接口不要求登录。{@code @Hidden} 让 springdoc 不把它们扫进 OpenAPI
+ * 的文档：导出的契约文件是对外的接口清单，生产环境里没有这些接口。
  */
+@Hidden
 @RestController
 @RequestMapping("/api/v1/test")
 class TestControllers {

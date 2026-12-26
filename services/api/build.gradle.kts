@@ -40,6 +40,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
+    // Argon2PasswordEncoder 的实现依赖它；版本不受 Spring Boot 的 BOM 管理，自己写（设计 5.6 节）
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     runtimeOnly("org.postgresql:postgresql")
 
     // 接口的 OpenAPI 文档，只在 local 和 test 配置下开启
@@ -53,6 +55,12 @@ dependencies {
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
+
+// 依赖的版本锁定（决策 10）：三个真正参与解析的配置锁住，gradle.lockfile 纳入版本管理。
+// 升级依赖之后用 ./gradlew dependencies --write-locks 更新；锁文件和解析结果不一致时构建直接失败。
+// activateDependencyLocking() 在 resolutionStrategy 上，dependencyLocking { } 块里没有它
+configurations.matching { it.name in listOf("annotationProcessor", "compileClasspath", "runtimeClasspath") }
+    .configureEach { resolutionStrategy.activateDependencyLocking() }
 
 // 格式：google-java-format。格式以工具的结果为准。
 spotless {
@@ -120,6 +128,18 @@ tasks.withType<Test>().configureEach {
     testLogging {
         events("failed")
         exceptionFormat = TestExceptionFormat.FULL
+    }
+}
+
+// OpenAPI 的契约文件（决策 09）：只跑 OpenApiContractTest，带系统属性后它写文件而不是比对。
+// 测试的工作目录是本项目目录，写出来的就是 services/api/openapi.json
+tasks.register<Test>("exportOpenApi") {
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    systemProperty("app.openapi.export", "true")
+    filter {
+        includeTestsMatching("*.OpenApiContractTest")
     }
 }
 

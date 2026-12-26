@@ -34,8 +34,6 @@ public class GlobalExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-  private static final String INTERNAL_ERROR_MESSAGE = "服务端出了问题，请稍后再试";
-
   /** 领域的规则不满足。状态码由错误码决定，业务规则的错误码是 422。 */
   @ExceptionHandler(DomainException.class)
   public ResponseEntity<ErrorResponse> handleDomainException(DomainException ex) {
@@ -140,14 +138,14 @@ public class GlobalExceptionHandler {
     return response(HttpStatus.NOT_FOUND, GlobalErrorCode.NOT_FOUND.code(), "请求的地址不存在", List.of());
   }
 
-  /** 预料之外的异常。对外的响应不带内部的细节。 */
+  /** 预料之外的异常。对外的响应不带内部的细节（提示的文案和 {@link RestApiErrorWriter} 的过滤器共用）。 */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
     log.error("服务端出了错", ex);
     return response(
         HttpStatus.INTERNAL_SERVER_ERROR,
         GlobalErrorCode.INTERNAL_ERROR.code(),
-        INTERNAL_ERROR_MESSAGE,
+        RestApiErrorWriter.INTERNAL_ERROR_MESSAGE,
         List.of());
   }
 
@@ -168,7 +166,7 @@ public class GlobalExceptionHandler {
     return new ErrorDetail(error.getField(), constraintOf(error), error.getDefaultMessage());
   }
 
-  /** 取出约束的名字并转成大写下划线的错误码，例如 {@code NotBlank} 变成 {@code NOT_BLANK}。 */
+  /** 取出约束的名字并转成校验码（ACC-I04 的前提，接口设计 5.1 节）。 */
   static String constraintOf(MessageSourceResolvable error) {
     // Spring 给每个错误一组代码，从具体到一般，最后一个是约束的名字
     String[] codes = error.getCodes();
@@ -178,9 +176,17 @@ public class GlobalExceptionHandler {
     return constraintCode(codes[codes.length - 1]);
   }
 
+  /**
+   * 约束的名字到校验码的映射（接口设计 5.1 节）：一般是大写加下划线，例如 {@code NotBlank} 变成 {@code NOT_BLANK}； 格式类的 {@code
+   * Pattern} 按规定输出 {@code INVALID_FORMAT}，不输出约束自己的名字。
+   */
   static String constraintCode(String constraint) {
     if (constraint == null) {
       return "INVALID";
+    }
+    if ("Pattern".equals(constraint)) {
+      // 参数的格式不对是 INVALID_FORMAT（接口设计 5.1 节第 2 条）
+      return "INVALID_FORMAT";
     }
     StringBuilder code = new StringBuilder();
     for (char ch : constraint.toCharArray()) {

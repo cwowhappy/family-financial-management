@@ -1,0 +1,24 @@
+/*
+ * 会话列表的布局样式（设计 4.5）：列表结构是语义化的 ul/li，颜色用 antd
+ * 主题暴露的 CSS 变量。变量定义在 antd 组件根元素的 `.css-var-*` 上（不是
+ * :root），组件最外层是 antd 的 Flex，这里每个类名都挂在它或它的后代上，
+ * 取得到值；深浅模式调整主题时分隔线跟着变，不用改代码。
+ */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.item:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}

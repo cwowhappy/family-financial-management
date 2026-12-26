@@ -49,6 +49,10 @@ jobs:
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
+      - name: 生成的类型没有变化
+        # 从接口服务导出的 openapi.json 重新生成类型，和仓库里的比对（设计 5.4 节）：
+        # 接口变了没有重新导出时，这里失败，提示在本地跑 pnpm gen:api
+        run: pnpm gen:api:check
       - name: 格式
         run: pnpm format:check
       - name: 静态检查
@@ -86,6 +90,32 @@ jobs:
           name: jacoco-report
           path: services/api/build/reports/jacoco/test/html
           retention-days: 14
+      # 依赖的已知漏洞（决策 10、设计 5.5 节）：check 已经顺带校验了 gradle.lockfile，
+      # 这里扫锁文件拿 JSON，判断交给下一步。OSV-Scanner 发现漏洞和扫描本身失败都是非零退出，
+      # 所以先 continue-on-error，再用下一步确认结果文件真的写出来了（官方可复用工作流的做法）
+      - name: 依赖的已知漏洞扫描
+        id: osv-scan
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        continue-on-error: true
+        with:
+          scan-args: |-
+            --output=services/api/osv-results.json
+            --format=json
+            --lockfile=services/api/gradle.lockfile
+      - name: 确认扫描完成
+        if: ${{ steps.osv-scan.outcome == 'failure' }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          if [ ! -s services/api/osv-results.json ]; then
+            echo "::error::OSV-Scanner 失败且没有写出 osv-results.json，按扫描失败处理（原因看上一步）"
+            exit 1
+          fi
+      - name: 判断有没有高危及以上的漏洞
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/check-vulns.py services/api/osv-results.json
+      - name: 判断脚本的单元测试
+        working-directory: ${{ github.workspace }}
+        run: python3 -m unittest discover -s scripts/tests
 
   e2e:
     name: 端到端
@@ -121,15 +151,49 @@ jobs:
           POSTGRES_USER=familyfinance
           POSTGRES_PASSWORD=ci-only-password-0000000000
           SPRING_PROFILES_ACTIVE=test
+          # 注册限流：一轮注册共 6 次——准备重置密码的账号 1 次，套件里 globalSetup
+          # 注册共用账号 1 次、接口用账号 1 次（设了 E2E_BASE_URL 时），E2E-02 1 次、
+          # E2E-03 2 次；失败重试（retries: 1）最多再加 3 次。默认每分钟 5 次会挡住，
+          # 调到 20。PR 里只跑 @smoke，也是 6 次（globalSetup 和准备账号不受 --grep 影响）
+          REGISTRATION_INVITE_CODE=ci-only-invite-code-000000
+          APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE=20
           HTTP_PORT=8088
           HTTPS_PORT=8443
           BACKUP_DIR=/tmp/ffm-backups
           EOF
           docker compose --env-file deploy/.env.ci -f deploy/compose.yaml up -d --wait --wait-timeout 300
+      - name: 准备重置密码用例用的账号
+        # E2E-05 的临时密码是一次性的（用例里会把它改掉），顺序必须是：注册 e2e_reset
+        # → 运维命令 → 写环境变量 → 跑测试；数据库每一轮都是新的，每一轮都重新走这个顺序。
+        # PR 里这一步照跑（产出用不上，E2E-05 不是 @smoke，PR 只跑 @smoke）
+        run: |
+          set -euo pipefail
+          INITIAL_PASSWORD=$(openssl rand -base64 18)
+          # 不带 Origin：同源校验放行既没有 Sec-Fetch-Site 也没有 Origin 的请求（curl 这类非浏览器的工具）；
+          # 带 Origin 反而不行——反向代理后面接口服务按转发头还原协议和地址，端口仍是 80，和 8088 比不上（第一次跑时 403）
+          curl --fail-with-body -sS -X POST http://127.0.0.1:8088/api/v1/auth/register \
+            -H "Content-Type: application/json" \
+            -d "{\"inviteCode\":\"ci-only-invite-code-000000\",\"username\":\"e2e_reset\",\"password\":\"${INITIAL_PASSWORD}\"}"
+          # 容器的内存上限 1.5 GB，接口服务的主进程最多占 60%；这个一次性的进程把堆的上限压到 25%，两个 JVM 不撞上限
+          COMMAND_OUTPUT=$(docker compose --env-file deploy/.env.ci -f deploy/compose.yaml exec -T \
+            -e JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=25.0 api \
+            java -jar app.jar --spring.main.web-application-type=none \
+            --app.command=reset-password --app.command.username=e2e_reset)
+          # 标准输出恰好两行（Task 12 的修复 d267683 已保证），按前缀取值，冒号是全角的。
+          # 临时密码不回显到日志
+          TEMP_PASSWORD=$(awk -F'：' '/^临时密码：/{print $2}' <<<"$COMMAND_OUTPUT")
+          if [ -z "$TEMP_PASSWORD" ]; then
+            echo "::error::没有从运维命令的输出里取到临时密码（标准输出应恰好两行，第二行是“临时密码：<明文>”），按失败处理"
+            exit 1
+          fi
+          echo "E2E_TEMP_PASSWORD=$TEMP_PASSWORD" >> "$GITHUB_ENV"
       - name: 端到端测试
         working-directory: apps/web
         env:
           E2E_BASE_URL: http://127.0.0.1:8088
+          # 邀请码和上一步准备好的临时密码（E2E-05 用；取不到时上一步已经失败）
+          E2E_REGISTRATION_INVITE_CODE: ci-only-invite-code-000000
+          E2E_TEMP_PASSWORD: ${{ env.E2E_TEMP_PASSWORD }}
         # PR 里只跑冒烟（--grep @smoke）；合并进 main 之后跑全部
         run: pnpm exec playwright test ${{ github.event_name == 'pull_request' && '--grep @smoke' || '' }}
       - name: 失败时留下整套环境的日志

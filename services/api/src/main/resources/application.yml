@@ -27,6 +27,10 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+          # 复制预置分类是 53 行一次的批量插入（BR-09）：按批发送，一批最多 50 行
+          batch_size: 50
+        # 插入按实体类型排序，同一张表的语句连在一起才成得了批
+        order_inserts: true
   flyway:
     enabled: true
 
@@ -34,6 +38,10 @@ server:
   port: 8080
   # 收到停止的信号后先处理完手上的请求
   shutdown: graceful
+  # 反向代理把原始的地址和协议放在 X-Forwarded-* 里，由 Tomcat 还原成 request 的值（设计 2.4 节）。
+  # 不另配 server.tomcat.remoteip.internal-proxies：Tomcat 11 默认信任的内网地址包含 10、172.16 到
+  # 172.31、192.168 三段私网地址和环回地址，Docker 编排的网段在其中；E2E-10 在整套环境上盯着这一点
+  forward-headers-strategy: native
 
 management:
   endpoints:
@@ -52,12 +60,38 @@ management:
           include: readinessState,db
       show-details: never
 
-# 接口的 OpenAPI 文档默认关闭，local 和 test 配置下开启（T-09）
+# 接口的 OpenAPI 文档默认关闭，local 和 test 配置下开启（T-09）。
+# 文档的输出要稳定（决策 09）：springdoc 写文档时按键排序，契约测试再按排好序的 JSON 比对
 springdoc:
   api-docs:
     enabled: false
+  writer-with-order-by-keys: true
 
 app:
   api-docs:
     # 文档默认不公开（要登录）；local 配置下公开
     public: false
+  registration:
+    # 注册邀请码（设计 5.1 节）：部署时由环境变量提供，本机开发用这里的默认值
+    invite-code: ${REGISTRATION_INVITE_CODE:local-dev-invite-code}
+  # 运维命令（决策 07）：空串表示普通启动，不执行任何命令
+  command: ""
+  # 运维命令的用户名参数（reset-password 用）
+  command.username: ""
+  retention:
+    # 审计日志、已结束会话的保留天数，超出的由定时任务每天凌晨清理（设计 5.2 节，安全与隐私规范第 7 章第 3 条）
+    audit-log-days: 365
+    ended-session-days: 7
+  security:
+    password:
+      # Argon2id 的参数（设计 5.6 节，OWASP 口令存储速查表的建议）；测试配置换成很小的值
+      argon2:
+        salt-length: 16
+        hash-length: 32
+        parallelism: 1
+        memory: 19456
+        iterations: 2
+    rate-limit:
+      # 同一个客户端地址的注册、登录限流阈值（设计 5.2 节，安全设计第 11 章）：固定窗口从每个地址的第一次请求起算 60 秒
+      login-per-minute: 20
+      register-per-minute: 5

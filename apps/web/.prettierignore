@@ -7,6 +7,7 @@ test-results/
 playwright-report/
 blob-report/
 next-env.d.ts
+src/lib/api/types.gen.ts
 pnpm-lock.yaml
 
 # 文档不用 Prettier 格式化：仓库里的中文文档是手写的，表格用紧凑的写法

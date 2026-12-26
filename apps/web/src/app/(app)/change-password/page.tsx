@@ -1,0 +1,34 @@
+import { Alert } from "antd";
+import type { Metadata } from "next";
+import { ChangePasswordForm } from "@/features/account-settings/components/ChangePasswordForm";
+import { requireUser } from "@/lib/auth";
+
+export const metadata: Metadata = {
+  title: "修改密码",
+};
+
+/**
+ * 改密码页（设计 4.1、4.3）：处在“必须先改密码”状态时布局把它包进公开页面
+ * 的居中卡片，页面自己不再包一层；顶上说明为什么要先改密码（WEB-U13），
+ * 成功后回到 `next` 指的页面。普通用户也能在这里改密码（设置页要到 Task 19
+ * 才有），只是顶上没有这条说明——“密码被重置过”对他们是假话。
+ */
+export default async function ChangePasswordPage({
+  searchParams,
+}: PageProps<"/change-password">) {
+  const { next } = await searchParams;
+  const user = await requireUser();
+  return (
+    <>
+      {user.mustChangePassword && (
+        <Alert
+          type="warning"
+          showIcon
+          title="这个账号的密码被重置过，要先改密码才能继续使用。"
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      <ChangePasswordForm next={typeof next === "string" ? next : ""} />
+    </>
+  );
+}

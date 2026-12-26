@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.sample.domain;
 
 import io.github.cwowhappy.familyfinance.sample.domain.exception.SampleItemAlreadyArchivedException;
+import io.github.cwowhappy.familyfinance.shared.domain.MicrosecondClock;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -11,7 +12,6 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,10 +26,7 @@ import org.hibernate.annotations.UuidGenerator;
 @Table(name = "sample_items")
 public class SampleItem {
 
-  /** 时间戳的精度：微秒，和 PostgreSQL 的 timestamptz 一致。 */
-  private static final Duration TIMESTAMP_PRECISION = Duration.ofNanos(1_000);
-
-  /** 主键：UUIDv7，由 Hibernate 在保存时生成（数据模型 3.5 节）。 */
+  /** 主键：UUIDv7。这个测试样例图省事，仍由 Hibernate 在保存时生成；业务聚合按数据模型 3.5 节在构造时由应用赋值（决策 13）。 */
   @Id
   @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
   private UUID id;
@@ -106,9 +103,10 @@ public class SampleItem {
   /**
    * 把时钟的精度截断到微秒。
    *
-   * <p>数据库的时间戳只存到微秒，而 Linux 上的系统时钟精确到纳秒。不截断的话，时间写进数据库再读出来，会和保存时不一致。
+   * <p>数据库的时间戳只存到微秒，而 Linux 上的系统时钟精确到纳秒。不截断的话，时间写进数据库再读出来，会和保存时不一致。 用 {@link MicrosecondClock} 而不是
+   * {@code Clock.tick}：时长小于一毫秒时 {@code millis()} 会除以零（见它的注释）。
    */
   private static Clock truncatedToMicroseconds(Clock clock) {
-    return Clock.tick(clock, TIMESTAMP_PRECISION);
+    return new MicrosecondClock(clock);
   }
 }

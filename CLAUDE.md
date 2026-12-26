@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 框架和工具的版本以两个代码库自己的构建文件为准（`package.json`、`build.gradle.kts`）。
 
-**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
+**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾；第一个 F-001 开发完成、整条分支评审通过，状态是测试中（等持续集成和验收）。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
 
 **语言**：文档、注释、提交信息、测试的名称（Java 的 `@DisplayName`、前端的 `it('…')`）都用中文；标识符、目录名、Git 的分支名用英文。
 
@@ -47,6 +47,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `./gradlew test --tests '*MoneyTest'` | 只跑一个测试类 |
 | `./gradlew test --tests '*MoneyTest.rejectsDifferentCurrencies'` | 只跑一个测试方法。按 Java 的方法名匹配，不是 `@DisplayName` 里的中文 |
 | `./gradlew spotlessApply` | 自动格式化，格式以它的结果为准 |
+| `./gradlew exportOpenApi` | 重新导出接口的契约文件 `openapi.json`。接口变了先导出、再提交，否则 `check` 里的契约测试会失败 |
 
 `bootRun` 需要一个数据库：在仓库根目录执行 `docker compose -f deploy/compose.dev.yaml up -d`，启动开发用的 PostgreSQL，监听 `127.0.0.1:5433`，库名、账号、密码默认都是 `familyfinance`。macOS 上用 colima 时，跑连接数据库的测试之前要先导出两个环境变量，见[部署](deploy/README.md)的 2.3 节。
 
@@ -61,6 +62,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `pnpm format` | 用 Prettier 格式化。Markdown 不在它的范围内 |
 | `pnpm lint` | ESLint |
 | `pnpm typecheck` | 类型检查 |
+| `pnpm gen:api` | 从接口服务导出的 `openapi.json` 重新生成类型到 `src/lib/api/types.gen.ts`。接口变了先重新导出、再跑这个，生成的文件要一起提交 |
 | `pnpm test` | Vitest 单元测试。`pnpm test:watch` 在改了代码后自动重跑 |
 | `pnpm exec vitest run src/lib/api-client.test.ts` | 只跑一个测试文件 |
 | `pnpm exec vitest run src/lib/api-client.test.ts -t "请求超时：TIMEOUT"` | 只跑一个用例。`-t` 匹配 `it('…')` 里的名字 |
@@ -96,7 +98,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 模块怎么分、每个模块负责哪些实体、聚合怎么划分，在[总体架构](docs/technical/总体架构.md)第 3 章。根包下第一层的子包，除了 `shared` 和 `config`，都算业务模块。
 
-- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在只有两部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码）和 `shared/api`（健康检查、统一的错误处理、请求标识和请求日志）。
+- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在只有两部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码、UUIDv7 标识的生成器 `UuidV7Generator`）和 `shared/api`（健康检查、统一的错误处理、请求标识和请求日志、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser`）。
 - `config` 放 Spring 的配置类，负责装配。
 
 **这些规则由 ArchUnit 强制执行。** 规则写在测试代码的 [ArchitectureRules](services/api/src/test/java/io/github/cwowhappy/familyfinance/architecture/ArchitectureRules.java) 里：`ArchitectureTest` 用它检查主代码，`ArchitectureRulesTest` 再用一组故意违规的类验证每条规则都确实拦得住。按模块生成的那两条（模块只公开它的应用层、共享内核不依赖模块）随着代码里出现的模块自动生效。
@@ -110,14 +112,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 外部服务走防腐层：`domain` 里定义 `XxxGateway` 接口，`infrastructure` 里是 `XxxAdapter`。
 
-**写业务模块时照着 `sample`。** `src/test/…/sample` 是一个完整的样例模块，只在测试里用，演示了聚合根、仓储的接口、仓储的实现和迁移这条链路。里面两个容易漏的细节：主键是 UUIDv7，由 Hibernate 在保存时生成；聚合里取当前时间用的 `Clock` 不保存到数据库，从数据库读出之后在 `@PostLoad` 里补回来，并且截断到微秒。数据库的 `timestamptz` 只存到微秒，不截断的话，测试会在本机的 Mac 上通过、在持续集成上失败。
+**写业务模块时照着 `sample`。** `src/test/…/sample` 是一个完整的样例模块，只在测试里用，演示了聚合根、仓储的接口、仓储的实现和迁移这条链路。里面两个容易漏的细节：主键是 UUIDv7——样例由 Hibernate 在保存时生成，业务聚合改成在构造时用 `shared/domain` 的 `UuidV7Generator` 生成、应用赋值，不靠 Hibernate；聚合里取当前时间用的 `Clock` 不保存到数据库，从数据库读出之后在 `@PostLoad` 里补回来，并且截断到微秒。数据库的 `timestamptz` 只存到微秒，不截断的话，测试会在本机的 Mac 上通过、在持续集成上失败。
 
 ### 已经就位的横切部分
 
 业务模块接上来就会经过它们，不用各写一套：
 
 - **请求标识**：`RequestIdFilter` 给每个请求一个 `X-Request-Id`，写进这条请求的每一条日志，也写进错误响应。请求日志只记方法、路径、状态码和耗时。
-- **默认拒绝**：`SecurityConfig` 里除了健康检查（以及 `local` 配置下公开的接口文档），所有接口都要认证，没有登录返回 401。
+- **默认拒绝**：`SecurityConfig` 里除了公开的路径（健康检查、注册、登录、退出登录，以及 `local` 配置下公开的接口文档），所有接口都要认证，没有登录返回 401。
 - **统一的错误响应**：领域的规则不满足时抛出 `DomainException` 的子类（定义在模块的 `domain/exception` 下，带错误码），由 `GlobalExceptionHandler` 转换成 `{ code, message, details, requestId }`。业务规则的错误码一律是 422。参数校验失败是 `VALIDATION_FAILED`，`details` 里每一项的 `code` 由 Bean Validation 的约束名转来，例如 `NotBlank` 变成 `NOT_BLANK`。`message` 是给人看的中文，可以直接展示给用户。
 - **JSON**：`JsonConfig` 把所有 `BigDecimal` 在响应里输出成十进制的字符串，例如 `"1234.56"`，DTO 里不用逐个字段加注解。请求里字符串和数字都接受。
 - **表结构**：只由 Flyway 的迁移创建（`src/main/resources/db/migration`，文件名 `V<四位序号>__<英文描述>.sql`），Hibernate 只做核对（`ddl-auto: validate`）。只在测试里用的迁移放在 `db/migration/test`。已经合并进 `main` 的迁移只追加、不修改，并且要向前兼容，因为应用回滚之后还要能运行。
@@ -133,7 +135,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 3. 数据访问层：属于账本的表都带 `ledger_id`，仓储的每个查询方法都带账本的标识，引用账本内对象的列用复合外键。
 4. 测试：每个接口至少四个用例，分别是未登录 401、没有权限 403、访问别人的账本 403 并且响应里没有任何数据、有权限时结果正确。
 
-**现在还没有登录。** 骨架里只实现了第一道（一律 401），其余随 M1 的 feature 实现。接口目前是无状态的，CSRF 的防护也相应关着；M1 实现会话（HttpOnly 的 Cookie）时必须同时启用 CSRF 的防护，见 `SecurityConfig` 的注释和[安全设计](docs/technical/安全设计.md)。
+**登录已由 F-001 实现**（用户名和密码，注册凭邀请码）：会话存在服务端，浏览器用 HttpOnly 的 Cookie `ffm_session` 携带；跨站请求伪造的防护不用 Spring 的令牌，由 `shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源校验；注册和登录按客户端地址限流；登录、退出、修改密码、重置密码记审计日志。四道防线里第一道和第二道已就位，越权的用例跟接口一起写。手机号和微信的绑定、找回密码随 F-006，见[安全设计](docs/technical/安全设计.md)。
 
 ### 金额
 
@@ -214,4 +216,4 @@ Superpowers 的流程和[协作流程](standards/协作流程.md)说的是同一
 - 类名、表名、接口字段名用术语表里的英文，不另造同义词。最容易混的几个：登录的账号是 `User`，`Account` 专指资金账户；亲友之间的借款是 `PersonalLoan`，房贷、车贷是 `Loan`；`Liability` 只是领域里的概念，没有同名的实体。
 - 实现了一条业务规则，就在实现它的方法和测试上用注释写出编号（FS、BR、GR）。规格里每个功能点的“异常与边界”逐条变成用例。
 - 金额、账号、手机号、密码、验证码、令牌、密钥都不写进日志。前端的 `src/` 里不写 `console`，ESLint 会报错。
-- 前端现在只有全局的 CSS 和 CSS Modules。组件库、表单、图表、样式方案、十进制库、从 OpenAPI 生成前端的类型，这些是[技术选型记录](docs/technical/技术选型记录.md)第 4 章里留到 M1 的第一个 feature 再定的。做那个 feature 时先把选型定下来，并记进技术选型记录。
+- 前端的组件库是 Ant Design 6，样式用它的主题加 CSS Modules，接口的类型由 `pnpm gen:api` 从服务端导出的 OpenAPI 文件生成，页面的内容安全策略由 `src/proxy.ts` 逐个请求生成（技术选型记录的 T-22 至 T-28）。图表留到 M3 报表的第一个 feature 再定（Q-39）。
