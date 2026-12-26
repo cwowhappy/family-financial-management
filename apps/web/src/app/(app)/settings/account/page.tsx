@@ -1,5 +1,6 @@
-import { Flex, Typography } from "antd";
+import { Flex } from "antd";
 import type { Metadata } from "next";
+import { AccountSettingsHeading } from "@/features/account-settings/components/AccountSettingsHeading";
 import { ChangePasswordSection } from "@/features/account-settings/components/ChangePasswordSection";
 import { SessionList } from "@/features/account-settings/components/SessionList";
 import { requireUser } from "@/lib/auth";
@@ -17,7 +18,7 @@ export default async function AccountSettingsPage() {
   await requireUser();
   return (
     <Flex vertical gap={24}>
-      <Typography.Title level={3}>账号安全</Typography.Title>
+      <AccountSettingsHeading />
       <SessionList />
       <ChangePasswordSection />
     </Flex>
