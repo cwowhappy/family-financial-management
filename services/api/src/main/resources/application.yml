@@ -27,6 +27,10 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+          # 复制预置分类是 53 行一次的批量插入（BR-09）：按批发送，一批最多 50 行
+          batch_size: 50
+        # 插入按实体类型排序，同一张表的语句连在一起才成得了批
+        order_inserts: true
   flyway:
     enabled: true
 
