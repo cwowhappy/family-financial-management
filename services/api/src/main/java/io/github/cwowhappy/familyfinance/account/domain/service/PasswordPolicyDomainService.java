@@ -44,6 +44,7 @@ public class PasswordPolicyDomainService {
    * null} 表示这条规则不适用。
    */
   public void validate(String rawPassword, String username) {
+    Objects.requireNonNull(rawPassword, "口令不能为空");
     int codePoints = rawPassword.codePointCount(0, rawPassword.length());
     if (codePoints < MIN_LENGTH || codePoints > MAX_LENGTH) {
       throw new DomainException(

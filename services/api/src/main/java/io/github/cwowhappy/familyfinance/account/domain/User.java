@@ -1,5 +1,6 @@
 package io.github.cwowhappy.familyfinance.account.domain;
 
+import io.github.cwowhappy.familyfinance.shared.domain.MicrosecondClock;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -32,9 +33,6 @@ public class User {
 
   /** 锁定的时长。 */
   public static final Duration LOCK_DURATION = Duration.ofMinutes(15);
-
-  /** 时间戳的精度：微秒，和 PostgreSQL 的 timestamptz 一致。 */
-  private static final Duration TIMESTAMP_PRECISION = Duration.ofNanos(1_000);
 
   /** 默认昵称的前缀，后面接标识字符串的后四位（Q-36 默认处理第 5 条）。 */
   private static final String DEFAULT_NICKNAME_PREFIX = "用户";
@@ -203,7 +201,7 @@ public class User {
   /** 从数据库读出时不经过构造方法，时钟要在这里补回来，否则修改之后保存会出错。 */
   @PostLoad
   void onLoad() {
-    clock = truncatedToMicroseconds(Clock.systemUTC());
+    clock = new MicrosecondClock(Clock.systemUTC());
     persisted = true;
   }
 
@@ -211,14 +209,5 @@ public class User {
   private static String defaultNickname(UUID id) {
     String idString = id.toString();
     return DEFAULT_NICKNAME_PREFIX + idString.substring(idString.length() - 4);
-  }
-
-  /**
-   * 把时钟的精度截断到微秒。
-   *
-   * <p>数据库的时间戳只存到微秒，而 Linux 上的系统时钟精确到纳秒。不截断的话，时间写进数据库再读出来，会和保存时不一致。
-   */
-  private static Clock truncatedToMicroseconds(Clock clock) {
-    return Clock.tick(clock, TIMESTAMP_PRECISION);
   }
 }
