@@ -168,7 +168,7 @@ public class GlobalExceptionHandler {
     return new ErrorDetail(error.getField(), constraintOf(error), error.getDefaultMessage());
   }
 
-  /** 取出约束的名字并转成大写下划线的错误码，例如 {@code NotBlank} 变成 {@code NOT_BLANK}。 */
+  /** 取出约束的名字并转成校验码（ACC-I04 的前提，接口设计 5.1 节）。 */
   static String constraintOf(MessageSourceResolvable error) {
     // Spring 给每个错误一组代码，从具体到一般，最后一个是约束的名字
     String[] codes = error.getCodes();
@@ -178,9 +178,17 @@ public class GlobalExceptionHandler {
     return constraintCode(codes[codes.length - 1]);
   }
 
+  /**
+   * 约束的名字到校验码的映射（接口设计 5.1 节）：一般是大写加下划线，例如 {@code NotBlank} 变成 {@code NOT_BLANK}； 格式类的 {@code
+   * Pattern} 按规定输出 {@code INVALID_FORMAT}，不输出约束自己的名字。
+   */
   static String constraintCode(String constraint) {
     if (constraint == null) {
       return "INVALID";
+    }
+    if ("Pattern".equals(constraint)) {
+      // 参数的格式不对是 INVALID_FORMAT（接口设计 5.1 节第 2 条）
+      return "INVALID_FORMAT";
     }
     StringBuilder code = new StringBuilder();
     for (char ch : constraint.toCharArray()) {

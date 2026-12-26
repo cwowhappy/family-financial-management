@@ -1,5 +1,6 @@
 package io.github.cwowhappy.familyfinance.account.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 
 /**
@@ -15,4 +16,7 @@ public interface LoginFailureGateway {
 
   /** 是否在锁定期内（FS-ACC-01 异常第 5 条）。 */
   boolean isLocked(String username, Instant now);
+
+  /** 锁定的剩余时长：锁定期里是到解锁还剩的时长，没锁定（或已解锁）时是零（设计 1.2 节）。 */
+  Duration remainingLock(String username, Instant now);
 }

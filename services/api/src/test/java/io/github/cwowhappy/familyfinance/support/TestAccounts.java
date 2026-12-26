@@ -19,8 +19,9 @@ import org.springframework.stereotype.Component;
 /**
  * 测试用的账号：直接用仓储造一个用户和一个可用的会话，不走注册的接口（用例之间互不依赖，每条用例自己造数据）。
  *
- * <p>接口测试用它准备已登录的状态：拿 {@link TestAccount#token()} 设 {@code ffm_session} 的 Cookie，拿 {@link
- * TestAccount#password()} 做登录之外的操作（改密码之类的）。口令的散列用测试配置下很便宜的 {@code PasswordHashGateway}。
+ * <p>注册、登录的接口（Task 10）已经有了，但用例只想要一个“已登录、口令已知”的状态时， 直接造是最快的：拿 {@link TestAccount#token()} 设 {@code
+ * ffm_session} 的 Cookie，拿 {@link TestAccount#password()} 登录或做登录之外的操作（改密码之类的）。口令的散列用测试配置下很便宜的 {@code
+ * PasswordHashGateway}。
  *
  * <p>造账号时也把注册的其余产物建好：个人账本和账本里的预置分类 （FS-ACC-02 第 1 步；由 {@code LedgerService.createPersonalLedger}
  * 在它自己的事务里完成）， 账本的标识在 {@link TestAccount#ledgerId()} 里。
@@ -82,7 +83,7 @@ public class TestAccounts {
         user.getId(), username, password, token.value(), session.getId(), ledgerId);
   }
 
-  /** 给已有的用户再开一个会话：令牌和会话是新的，其余的资料不变。 这时还没有登录的接口，用例里的“换新会话”（换设备再登录）就是它。 */
+  /** 给已有的用户再开一个会话：令牌和会话是新的，其余的资料不变。 登录的接口走注册口令的那条路，用例要“多一个会话”（换设备又登录）时直接在这里造一个最快。 */
   public TestAccount newSession(TestAccount existing) {
     Objects.requireNonNull(existing, "已有的账号不能为空");
     SessionToken token = SessionToken.generate(new SecureRandom());

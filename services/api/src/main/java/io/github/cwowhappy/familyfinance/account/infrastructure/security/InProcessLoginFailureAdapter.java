@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.account.infrastructure.security;
 
 import io.github.cwowhappy.familyfinance.account.domain.LoginFailureGateway;
 import io.github.cwowhappy.familyfinance.account.domain.User;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -54,6 +55,19 @@ public class InProcessLoginFailureAdapter implements LoginFailureGateway {
     synchronized (failures) {
       Attempts attempts = failures.get(username);
       return attempts != null && attempts.lockedUntil != null && now.isBefore(attempts.lockedUntil);
+    }
+  }
+
+  @Override
+  public Duration remainingLock(String username, Instant now) {
+    Objects.requireNonNull(username, "用户名不能为空");
+    Objects.requireNonNull(now, "当前时间不能为空");
+    synchronized (failures) {
+      Attempts attempts = failures.get(username);
+      if (attempts == null || attempts.lockedUntil == null || !now.isBefore(attempts.lockedUntil)) {
+        return Duration.ZERO;
+      }
+      return Duration.between(now, attempts.lockedUntil);
     }
   }
 

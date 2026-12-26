@@ -69,6 +69,9 @@ app:
   api-docs:
     # 文档默认不公开（要登录）；local 配置下公开
     public: false
+  registration:
+    # 注册邀请码（设计 5.1 节）：部署时由环境变量提供，本机开发用这里的默认值
+    invite-code: ${REGISTRATION_INVITE_CODE:local-dev-invite-code}
   security:
     password:
       # Argon2id 的参数（设计 5.6 节，OWASP 口令存储速查表的建议）；测试配置换成很小的值

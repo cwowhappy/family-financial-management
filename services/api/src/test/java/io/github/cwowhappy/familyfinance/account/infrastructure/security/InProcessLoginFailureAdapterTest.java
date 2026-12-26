@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.github.cwowhappy.familyfinance.account.domain.User;
+import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,13 @@ class InProcessLoginFailureAdapterTest {
     assertThat(adapter.isLocked("ghost", T0)).isTrue();
     assertThat(adapter.isLocked("ghost", T0.plusSeconds(1))).isTrue();
     assertThat(adapter.isLocked("ghost", T0.plus(User.LOCK_DURATION))).isFalse();
+    // 锁定的剩余时长：没锁定时是零，锁定期里是到解锁的时长，过了也是零
+    assertThat(adapter.remainingLock("ghost", T0)).isEqualTo(User.LOCK_DURATION);
+    assertThat(adapter.remainingLock("ghost", T0.plusSeconds(30)))
+        .isEqualTo(User.LOCK_DURATION.minusSeconds(30));
+    assertThat(adapter.remainingLock("ghost", T0.plus(User.LOCK_DURATION)))
+        .isEqualTo(Duration.ZERO);
+    assertThat(adapter.remainingLock("没人记过", T0)).isEqualTo(Duration.ZERO);
   }
 
   @Test

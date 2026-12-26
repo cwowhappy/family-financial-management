@@ -123,6 +123,14 @@ public class User {
     return lockedUntil != null && now.isBefore(lockedUntil);
   }
 
+  /** 锁定的剩余时长：锁定期里是到解锁还剩的时长，没锁定（或已解锁）时是零（FS-ACC-01 异常第 5 条）。 */
+  public Duration remainingLockAt(Instant now) {
+    if (lockedUntil == null || !now.isBefore(lockedUntil)) {
+      return Duration.ZERO;
+    }
+    return Duration.between(now, lockedUntil);
+  }
+
   /** 登录成功：清零失败的计数，解除锁定（FS-ACC-01 异常第 5 条）。 */
   public void recordLoginSuccess() {
     failedLoginCount = 0;

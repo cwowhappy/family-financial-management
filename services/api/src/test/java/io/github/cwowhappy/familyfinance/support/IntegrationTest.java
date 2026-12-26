@@ -22,5 +22,9 @@ import org.springframework.test.context.TestPropertySource;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @TestPropertySource(
-    properties = "spring.flyway.locations=classpath:db/migration,classpath:db/migration/test")
+    properties = {
+      "spring.flyway.locations=classpath:db/migration,classpath:db/migration/test",
+      // 注册的邀请码（app.registration.invite-code 在 test 配置下没有默认值，设计 5.1 节）
+      "app.registration.invite-code=test-invite"
+    })
 public @interface IntegrationTest {}

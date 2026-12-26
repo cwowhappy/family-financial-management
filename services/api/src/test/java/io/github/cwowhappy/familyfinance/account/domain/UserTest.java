@@ -80,6 +80,21 @@ class UserTest {
   }
 
   @Test
+  @DisplayName("锁定的剩余时长：锁定期里是到解锁的时长，没锁定或已解锁是零")
+  void remainingLockIsZeroUnlessLocked() {
+    // FS-ACC-01 异常第 5 条：锁定提示里的分钟数按剩余时长向上取整（设计 1.2 节）
+    User user = newRegisteredUser();
+    assertThat(user.remainingLockAt(T0)).isEqualTo(Duration.ZERO);
+
+    for (int i = 0; i < User.MAX_FAILED_ATTEMPTS; i++) {
+      user.recordLoginFailure(T0);
+    }
+    assertThat(user.remainingLockAt(T0)).isEqualTo(LOCK_DURATION);
+    assertThat(user.remainingLockAt(T0.plus(FOURTEEN_MINUTES))).isEqualTo(Duration.ofMinutes(1));
+    assertThat(user.remainingLockAt(T0.plus(LOCK_DURATION))).isEqualTo(Duration.ZERO);
+  }
+
+  @Test
   @DisplayName("登录成功清零失败的计数并解除锁定")
   void loginSuccessClearsLockAndCount() {
     // ACC-U07（FS-ACC-01 异常第 5 条）
