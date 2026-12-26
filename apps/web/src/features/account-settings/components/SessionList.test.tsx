@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App as AntdApp, ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-client";
 import type { SessionResponse } from "@/lib/api/types.gen";
 import { fetchSessions, revokeSession } from "../api";
 import { SessionList } from "./SessionList";
@@ -126,6 +127,22 @@ describe("会话列表（WEB-U10、WEB-U11）", () => {
 
     expect(await screen.findByText("地址：—")).toBeInTheDocument();
     expect(screen.getByText("客户端：—")).toBeInTheDocument();
+  });
+
+  it("取数失败时显示接口返回的说明（Task 19 评审轻微 2）", async () => {
+    vi.mocked(fetchSessions).mockRejectedValue(
+      new ApiError("NETWORK_ERROR", "连接不上服务，请检查网络后重试"),
+    );
+    renderSessionList(<SessionList />);
+
+    // 说明显示在提示条里，没有列表
+    expect(
+      await screen.findByText("连接不上服务，请检查网络后重试"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("连接不上服务，请检查网络后重试").closest(".ant-alert"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
   });
 
   it("点另一项的结束会话并确认后列表重新取数，那一项消失，提示成功（WEB-U11）", async () => {
