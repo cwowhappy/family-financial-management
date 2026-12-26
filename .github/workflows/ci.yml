@@ -169,8 +169,9 @@ jobs:
         run: |
           set -euo pipefail
           INITIAL_PASSWORD=$(openssl rand -base64 18)
+          # 不带 Origin：同源校验放行既没有 Sec-Fetch-Site 也没有 Origin 的请求（curl 这类非浏览器的工具）；
+          # 带 Origin 反而不行——反向代理后面接口服务按转发头还原协议和地址，端口仍是 80，和 8088 比不上（第一次跑时 403）
           curl --fail-with-body -sS -X POST http://127.0.0.1:8088/api/v1/auth/register \
-            -H "Origin: http://127.0.0.1:8088" \
             -H "Content-Type: application/json" \
             -d "{\"inviteCode\":\"ci-only-invite-code-000000\",\"username\":\"e2e_reset\",\"password\":\"${INITIAL_PASSWORD}\"}"
           # 容器的内存上限 1.5 GB，接口服务的主进程最多占 60%；这个一次性的进程把堆的上限压到 25%，两个 JVM 不撞上限
