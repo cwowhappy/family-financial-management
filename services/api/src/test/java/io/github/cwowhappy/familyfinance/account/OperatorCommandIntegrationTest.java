@@ -202,20 +202,22 @@ class OperatorCommandIntegrationTest extends AbstractIntegrationTest {
     Level ambientLevel = appLogger().getLevel();
     // 先配一个级别，模拟“进入前配了级别”的场景
     appLogger().setLevel(Level.WARN);
+    try {
+      try (CapturedStreams streams = new CapturedStreams()) { // 进入时快照到的是 WARN
+        ConfigurableApplicationContext context =
+            runCommandContext(
+                "reset-password", username, "--logging.level." + APP_PACKAGE + "=DEBUG");
+        // 命令上下文把它压成了 OFF
+        assertThat(appLogger().getLevel()).isEqualTo(Level.OFF);
+        SpringApplication.exit(context);
+      }
 
-    try (CapturedStreams streams = new CapturedStreams()) { // 进入时快照到的是 WARN
-      ConfigurableApplicationContext context =
-          runCommandContext(
-              "reset-password", username, "--logging.level." + APP_PACKAGE + "=DEBUG");
-      // 命令上下文把它压成了 OFF
-      assertThat(appLogger().getLevel()).isEqualTo(Level.OFF);
-      SpringApplication.exit(context);
+      // 收尾恢复到进入时的原值
+      assertThat(appLogger().getLevel()).isEqualTo(Level.WARN);
+    } finally {
+      // 恢复测试进程原本的状态：断言失败时也要恢复，别把 WARN 留在整个 JVM 里
+      appLogger().setLevel(ambientLevel);
     }
-
-    // 收尾恢复到进入时的原值
-    assertThat(appLogger().getLevel()).isEqualTo(Level.WARN);
-    // 恢复测试进程原本的状态
-    appLogger().setLevel(ambientLevel);
   }
 
   @Test

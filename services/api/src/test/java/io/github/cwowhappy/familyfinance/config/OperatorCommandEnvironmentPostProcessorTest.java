@@ -103,4 +103,25 @@ class OperatorCommandEnvironmentPostProcessorTest {
     assertThat(environment.getProperty("logging.level.io.github.cwowhappy.familyfinance"))
         .isEqualTo("DEBUG");
   }
+
+  @Test
+  @DisplayName("普通启动（环境里没有 app.command 这个属性）：横幅、日志的属性一个都不改")
+  void normalStartWithoutCommandPropertyLeavesEnvironmentUntouched() {
+    StandardEnvironment environment = new StandardEnvironment();
+    environment
+        .getPropertySources()
+        .addFirst(
+            new MapPropertySource(
+                "configFile",
+                Map.of(
+                    "logging.level.root", "WARN",
+                    "logging.level.io.github.cwowhappy.familyfinance", "DEBUG")));
+
+    processor.postProcessEnvironment(environment, application);
+
+    assertThat(environment.getPropertySources().contains("operatorCommandQuietMode")).isFalse();
+    assertThat(environment.getProperty("logging.level.root")).isEqualTo("WARN");
+    assertThat(environment.getProperty("logging.level.io.github.cwowhappy.familyfinance"))
+        .isEqualTo("DEBUG");
+  }
 }
