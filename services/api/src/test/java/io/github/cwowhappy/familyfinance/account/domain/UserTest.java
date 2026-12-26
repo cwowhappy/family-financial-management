@@ -1,0 +1,148 @@
+package io.github.cwowhappy.familyfinance.account.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** 用户聚合。用例是 ACC-U03 到 ACC-U09（FS-ACC-01），见 test-cases/账号安全.md。 */
+class UserTest {
+
+  /** 用例里的 T0。 */
+  private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+
+  /** T0 加 14 分钟，还在锁定期里。 */
+  private static final Duration FOURTEEN_MINUTES = Duration.ofMinutes(14);
+
+  /** 锁定的时长，和聚合的常量一致。 */
+  private static final Duration LOCK_DURATION = User.LOCK_DURATION;
+
+  /** 以 1a2b 结尾的标识，用来验证默认昵称（ACC-U03）。 */
+  private static final UUID ID_ENDING_WITH_1A2B =
+      UUID.fromString("00000000-0000-0000-0000-000000001a2b");
+
+  @Test
+  @DisplayName("昵称缺省时取“用户”加标识的后四位")
+  void defaultNicknameUsesLastFourOfId() {
+    // ACC-U03（Q-36 默认处理第 5 条）
+    User user = User.register(ID_ENDING_WITH_1A2B, Username.of("zhangsan"), "散列值", null, T0);
+
+    assertThat(user.getNickname()).isEqualTo("用户1a2b");
+    assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
+    assertThat(user.isPasswordChangeRequired()).isFalse();
+    assertThat(user.failedLoginCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("注册时传了昵称就原样保留，口令存的是散列值")
+  void keepsGivenNickname() {
+    // ACC-U04（FS-ACC-01 注册第 3 步）
+    User user = User.register(UUID.randomUUID(), Username.of("zhangsan"), "散列值", "小明", T0);
+
+    assertThat(user.getNickname()).isEqualTo("小明");
+    assertThat(user.getPasswordHash()).isEqualTo("散列值");
+  }
+
+  @Test
+  @DisplayName("口令的校验交给网关：每次调用恰好问一次，正确通过、错误不通过")
+  void matchesChecksPasswordThroughGateway() {
+    // ACC-U05（FS-ACC-01 登录第 5 步）
+    CountingGateway gateway = new CountingGateway();
+    User user =
+        User.register(UUID.randomUUID(), Username.of("zhangsan"), gateway.hash("正确的口令"), null, T0);
+
+    assertThat(user.matches("正确的口令", gateway)).isTrue();
+    assertThat(gateway.matchesCalls).isEqualTo(1);
+
+    assertThat(user.matches("错误的口令", gateway)).isFalse();
+    assertThat(gateway.matchesCalls).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("第 5 次失败锁定 15 分钟，锁定期里继续失败不延长")
+  void locksOnFifthFailureForFifteenMinutes() {
+    // ACC-U06（FS-ACC-01 异常第 5 条）
+    User user = newRegisteredUser();
+    for (int i = 0; i < 4; i++) {
+      user.recordLoginFailure(T0);
+    }
+    assertThat(user.isLockedAt(T0)).isFalse();
+
+    user.recordLoginFailure(T0); // 第 5 次：锁定到 T0 加 15 分钟
+    user.recordLoginFailure(T0.plus(FOURTEEN_MINUTES)); // 锁定期里的失败不再延长
+    user.recordLoginFailure(T0.plus(FOURTEEN_MINUTES));
+
+    assertThat(user.isLockedAt(T0.plus(FOURTEEN_MINUTES))).isTrue();
+    assertThat(user.isLockedAt(T0.plus(LOCK_DURATION))).isFalse();
+  }
+
+  @Test
+  @DisplayName("登录成功清零失败的计数并解除锁定")
+  void loginSuccessClearsLockAndCount() {
+    // ACC-U07（FS-ACC-01 异常第 5 条）
+    User user = newRegisteredUser();
+    for (int i = 0; i < 5; i++) {
+      user.recordLoginFailure(T0);
+    }
+    assertThat(user.isLockedAt(T0)).isTrue();
+
+    user.recordLoginSuccess();
+
+    assertThat(user.isLockedAt(T0)).isFalse();
+    assertThat(user.failedLoginCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("修改密码换成新的散列值，并取消“必须先改密码”")
+  void changePasswordClearsFlag() {
+    // ACC-U08（FS-ACC-01 账号安全第 6 步）
+    User user = newRegisteredUser();
+    user.resetPasswordByOperator("临时散列");
+
+    user.changePassword("新的散列值");
+
+    assertThat(user.getPasswordHash()).isEqualTo("新的散列值");
+    assertThat(user.isPasswordChangeRequired()).isFalse();
+  }
+
+  @Test
+  @DisplayName("运维命令重置密码：换成临时散列值，标记必须先改密码，计数清零")
+  void operatorResetSetsFlagAndClearsCount() {
+    // ACC-U09（FS-ACC-01 找回密码第 11 步）
+    User user = newRegisteredUser();
+    for (int i = 0; i < 3; i++) {
+      user.recordLoginFailure(T0);
+    }
+
+    user.resetPasswordByOperator("临时散列");
+
+    assertThat(user.getPasswordHash()).isEqualTo("临时散列");
+    assertThat(user.isPasswordChangeRequired()).isTrue();
+    assertThat(user.failedLoginCount()).isZero();
+    assertThat(user.isLockedAt(T0)).isFalse();
+  }
+
+  private static User newRegisteredUser() {
+    return User.register(UUID.randomUUID(), Username.of("zhangsan"), "散列值", "张三", T0);
+  }
+
+  /** 计数的替身：散列值加上前缀，matches 时按前缀判断，并记下被调用的次数。 */
+  private static final class CountingGateway implements PasswordHashGateway {
+
+    private int matchesCalls;
+
+    @Override
+    public String hash(String raw) {
+      return "散列:" + raw;
+    }
+
+    @Override
+    public boolean matches(String raw, String encoded) {
+      matchesCalls++;
+      return encoded.equals("散列:" + raw);
+    }
+  }
+}

@@ -40,6 +40,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
+    // Argon2PasswordEncoder 的实现依赖它；版本不受 Spring Boot 的 BOM 管理，自己写（设计 5.6 节）
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     runtimeOnly("org.postgresql:postgresql")
 
     // 接口的 OpenAPI 文档，只在 local 和 test 配置下开启

@@ -61,3 +61,12 @@ app:
   api-docs:
     # 文档默认不公开（要登录）；local 配置下公开
     public: false
+  security:
+    password:
+      # Argon2id 的参数（设计 5.6 节，OWASP 口令存储速查表的建议）；测试配置换成很小的值
+      argon2:
+        salt-length: 16
+        hash-length: 32
+        parallelism: 1
+        memory: 19456
+        iterations: 2
