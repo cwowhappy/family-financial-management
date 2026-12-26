@@ -33,6 +33,43 @@ describe("禁止浏览器的本地存储（WEB-U15）", () => {
     expect(reported).toContain("indexedDB");
   });
 
+  it("通过 window 或 globalThis 访问存储的代码报错", async () => {
+    const messages = await lint(
+      [
+        "export function readStorage() {",
+        "  const token = window.localStorage.getItem('token');",
+        "  const cached = globalThis.sessionStorage.getItem('cached');",
+        "  window.indexedDB.open('app');",
+        "  return { token, cached };",
+        "}",
+      ].join("\n"),
+    );
+    const violations = messages.filter(
+      (message) => message.ruleId === "no-restricted-properties",
+    );
+    expect(violations).toHaveLength(3);
+    const reported = violations.map((message) => message.message).join("\n");
+    expect(reported).toContain("window.localStorage");
+    expect(reported).toContain("globalThis.sessionStorage");
+    expect(reported).toContain("window.indexedDB");
+  });
+
+  it("从 window 或 globalThis 解构存储的代码报错", async () => {
+    const messages = await lint(
+      [
+        "export function readStorage() {",
+        "  const { localStorage } = window;",
+        "  return localStorage.getItem('token');",
+        "}",
+      ].join("\n"),
+    );
+    const violations = messages.filter(
+      (message) => message.ruleId === "no-restricted-syntax",
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.message).toContain("localStorage");
+  });
+
   it("普通代码不报错", async () => {
     const messages = await lint(
       [

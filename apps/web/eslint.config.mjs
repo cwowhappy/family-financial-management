@@ -32,6 +32,27 @@ const eslintConfig = defineConfig([
             "不把数据存进浏览器（安全与隐私规范第 5 章第 5 条），数据一律放在服务端。",
         },
       ],
+      "no-restricted-properties": [
+        "error",
+        ...["window", "globalThis"].flatMap((object) =>
+          ["localStorage", "sessionStorage", "indexedDB"].map((property) => ({
+            object,
+            property,
+            message:
+              "不把数据存进浏览器（安全与隐私规范第 5 章第 5 条），数据一律放在服务端。",
+          })),
+        ),
+      ],
+      // 拦从 window / globalThis 解构出存储对象的写法（const { localStorage } = window）
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "VariableDeclarator[init.name=/^(window|globalThis)$/] > ObjectPattern",
+          message:
+            "不把数据存进浏览器（安全与隐私规范第 5 章第 5 条）：不要从 window 或 globalThis 解构 localStorage、sessionStorage、indexedDB，数据一律放在服务端。",
+        },
+      ],
     },
   },
   // Override default ignores of eslint-config-next.
