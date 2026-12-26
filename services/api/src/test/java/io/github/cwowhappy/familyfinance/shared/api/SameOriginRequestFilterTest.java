@@ -66,6 +66,19 @@ class SameOriginRequestFilterTest {
         .andExpect(content().string(not(containsString(CONTROLLER_BODY))));
   }
 
+  @ParameterizedTest(name = "Sec-Fetch-Site 是 {0}")
+  @CsvSource({"same-origin", "none"})
+  @DisplayName("Sec-Fetch-Site 是 same-origin 或 none：放行")
+  void trustedFetchSitesAreAccepted(String fetchSite) throws Exception {
+    mockMvc
+        .perform(
+            request(HttpMethod.POST, PATH)
+                .header("Sec-Fetch-Site", fetchSite)
+                .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(content().string(CONTROLLER_BODY));
+  }
+
   @Test
   @DisplayName("GET 请求不检查：带了跨站的请求头和不支持的内容类型也放行")
   void getRequestsAreNotChecked() throws Exception {
@@ -97,10 +110,69 @@ class SameOriginRequestFilterTest {
                 .contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    // 协议和端口一样、只差主机：也是跨站。钉住主机是比较的一部分
+    mockMvc
+        .perform(
+            request(HttpMethod.POST, PATH)
+                .header("Origin", "http://evil.example")
+                .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     mockMvc
         .perform(request(HttpMethod.POST, PATH).contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
         .andExpect(content().string(CONTROLLER_BODY));
+  }
+
+  @ParameterizedTest(name = "Origin 是 {0}")
+  @CsvSource({
+    "http://localhost/any",
+    "http://localhost?q=1",
+    "http://user@localhost",
+    "http://localhost#f",
+    "http://localhost/",
+  })
+  @DisplayName("带了路径、查询串、userinfo 或 fragment 的 Origin：按跨站处理")
+  void originsWithExtraPartsAreRejected(String origin) throws Exception {
+    mockMvc
+        .perform(
+            request(HttpMethod.POST, PATH)
+                .header("Origin", origin)
+                .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+  }
+
+  @Test
+  @DisplayName("Origin 的协议没有公认的默认端口且不带端口：按跨站处理")
+  void originWithUnknownSchemeAndOmittedPortIsRejected() throws Exception {
+    mockMvc
+        .perform(
+            request(HttpMethod.POST, PATH)
+                .with(config -> {
+                  config.setScheme("wss");
+                  return config;
+                })
+                .header("Origin", "wss://localhost")
+                .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+  }
+
+  @Test
+  @DisplayName("方法名不是规范的大写（例如小写的 post）：一样检查，跨站的拒绝")
+  void lowercaseMethodNamesAreCheckedToo() throws Exception {
+    mockMvc
+        .perform(
+            request(HttpMethod.POST, PATH)
+                .with(config -> {
+                  config.setMethod("post");
+                  return config;
+                })
+                .header("Sec-Fetch-Site", "cross-site")
+                .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
   }
 
   @ParameterizedTest(name = "Content-Type 是 {0}")

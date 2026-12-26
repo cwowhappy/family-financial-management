@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
@@ -52,7 +53,13 @@ public class SameOriginRequestFilter extends OncePerRequestFilter {
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    return !STATE_CHANGING_METHODS.contains(request.getMethod());
+    String method = request.getMethod();
+    if (method == null) {
+      // 方法名拿不出来时按要检查处理，和其他检查一致：拿不准就拒绝
+      return false;
+    }
+    // 方法名不区分大小写：不是规范的大写方法名的也检查，不跳过
+    return !STATE_CHANGING_METHODS.contains(method.toUpperCase(Locale.ROOT));
   }
 
   @Override
@@ -83,8 +90,8 @@ public class SameOriginRequestFilter extends OncePerRequestFilter {
   }
 
   /**
-   * Origin 和请求自己的协议、主机、端口一致。协议和主机不区分大小写；Origin 不带端口时按协议的 默认端口算；解析不出来（包括值是 {@code null}
-   * 的不透明来源）就按跨站处理。
+   * Origin 和请求自己的协议、主机、端口一致。协议和主机不区分大小写；Origin 不带端口时按协议的 默认端口算；带了路径、查询串、userinfo 或 fragment
+   * 的（浏览器不会发这样的值）按跨站处理；解析不出来（包括值是 {@code null} 的不透明来源）就按跨站处理。
    */
   private static boolean isSameOrigin(HttpServletRequest request, String origin) {
     URI parsedOrigin;
@@ -96,6 +103,13 @@ public class SameOriginRequestFilter extends OncePerRequestFilter {
     String scheme = parsedOrigin.getScheme();
     String host = parsedOrigin.getHost();
     if (scheme == null || host == null) {
+      return false;
+    }
+    // 只接受协议、主机、端口的形式；不带路径时解析出来的 path 是空串
+    if (!parsedOrigin.getPath().isEmpty()
+        || parsedOrigin.getQuery() != null
+        || parsedOrigin.getUserInfo() != null
+        || parsedOrigin.getFragment() != null) {
       return false;
     }
     return scheme.equalsIgnoreCase(request.getScheme())
