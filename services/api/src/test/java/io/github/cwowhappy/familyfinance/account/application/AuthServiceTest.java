@@ -229,7 +229,7 @@ class AuthServiceTest {
     private final List<AuditAction> recordedActions = new ArrayList<>();
 
     RecordingAuditLogService() {
-      super(null, null);
+      super(null, null, null);
     }
 
     @Override

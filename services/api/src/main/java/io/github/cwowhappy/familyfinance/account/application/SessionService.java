@@ -6,6 +6,7 @@ import io.github.cwowhappy.familyfinance.account.domain.SessionRepository;
 import io.github.cwowhappy.familyfinance.account.domain.SessionToken;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -27,9 +28,13 @@ public class SessionService {
 
   private final UuidV7Generator idGenerator;
 
-  public SessionService(SessionRepository sessions, UuidV7Generator idGenerator) {
+  private final RetentionProperties retention;
+
+  public SessionService(
+      SessionRepository sessions, UuidV7Generator idGenerator, RetentionProperties retention) {
     this.sessions = sessions;
     this.idGenerator = idGenerator;
+    this.retention = retention;
   }
 
   /**
@@ -100,6 +105,15 @@ public class SessionService {
     return sessions.findUsableByUserId(userId, now).stream()
         .map(session -> toResponse(session, currentSessionId))
         .toList();
+  }
+
+  /**
+   * 清理已结束的会话（安全设计 3.1 第 4 条，设计 5.2 节）：删除过期时间或撤销时间早于 “{@code now} 减 {@code
+   * app.retention.ended-session-days} 天”的会话。返回删除的行数。
+   */
+  @Transactional
+  public int purgeEnded(Instant now) {
+    return sessions.deleteEndedBefore(now.minus(Duration.ofDays(retention.endedSessionDays())));
   }
 
   /** 从聚合抄出字段（代码规范 3.6）：接口层不碰领域对象，令牌的散列值不出去（安全设计 3.1）。 */

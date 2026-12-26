@@ -76,6 +76,10 @@ app:
   command: ""
   # 运维命令的用户名参数（reset-password 用）
   command.username: ""
+  retention:
+    # 审计日志、已结束会话的保留天数，超出的由定时任务每天凌晨清理（设计 5.2 节，安全与隐私规范第 7 章第 3 条）
+    audit-log-days: 365
+    ended-session-days: 7
   security:
     password:
       # Argon2id 的参数（设计 5.6 节，OWASP 口令存储速查表的建议）；测试配置换成很小的值

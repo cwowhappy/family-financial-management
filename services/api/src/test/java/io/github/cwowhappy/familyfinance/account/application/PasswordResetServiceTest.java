@@ -67,7 +67,11 @@ class PasswordResetServiceTest {
     // 编排层和事务边界都是真的：撤销会话、审计“运维命令重置密码”的行为才会在替身上可见
     UserService userService =
         new UserService(
-            users, sessionService, new AuditLogService(auditLogs, idGenerator), null, idGenerator);
+            users,
+            sessionService,
+            new AuditLogService(auditLogs, idGenerator, new RetentionProperties(365, 7)),
+            null,
+            idGenerator);
     service = new PasswordResetService(hashGateway, users, userService, clock);
     user = User.register(UUID.randomUUID(), Username.of("zhangsan"), "旧的散列值", null, T0);
     users.put(user);
@@ -189,7 +193,7 @@ class PasswordResetServiceTest {
     private final List<RevokedCall> revokeAllCalls = new ArrayList<>();
 
     RecordingSessionService() {
-      super(null, null);
+      super(null, null, null);
     }
 
     @Override

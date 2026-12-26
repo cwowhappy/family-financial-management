@@ -1,5 +1,6 @@
 package io.github.cwowhappy.familyfinance.config;
 
+import io.github.cwowhappy.familyfinance.account.application.RetentionProperties;
 import io.github.cwowhappy.familyfinance.account.domain.LoginFailureGateway;
 import io.github.cwowhappy.familyfinance.account.domain.PasswordHashGateway;
 import io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit.InProcessRateLimiter;
@@ -18,14 +19,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * account 模块的技术装配：口令散列的参数（设计 1.7 节）、登录失败的计数（设计 1.2 节）和注册、登录的限流（设计 2.4 节第 1 个）。
+ * account 模块的技术装配：口令散列的参数（设计 1.7 节）、登录失败的计数（设计 1.2 节）、 注册和登录的限流（设计 2.4 节第 1 个）以及审计日志、会话的保留期限（设计 5.2
+ * 节）。
  *
  * <p>Argon2id 的参数放在配置里（{@code app.security.password.argon2}，设计 5.6 节），环境之间可以不同：本机开发和测试环境用正式的值，
  * 测试的配置换成很小的值，用例才不会每个都多等几百毫秒。限流的阈值同理（{@code app.security.rate-limit}，设计 5.2 节）。
  * 网关的实现在基础设施层、装配在这里（全局约束的分层一节），领域层不感知 Spring。
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(RateLimitProperties.class)
+@EnableConfigurationProperties({RateLimitProperties.class, RetentionProperties.class})
 public class AccountConfig {
 
   /** 限流的固定窗口：从每个地址的第一次请求起算 60 秒（设计 5.2 节）。 */
