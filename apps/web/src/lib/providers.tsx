@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { useState, type ReactNode } from "react";
-import { antdTheme } from "./antd-theme";
+import { antdComponentConfig, antdTheme } from "./antd-theme";
 
 /**
  * 根布局下的客户端提供者（设计 4.5）：
@@ -30,7 +30,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ConfigProvider theme={antdTheme} locale={zhCN}>
+      <ConfigProvider theme={antdTheme} locale={zhCN} {...antdComponentConfig}>
         <App>{children}</App>
       </ConfigProvider>
     </QueryClientProvider>
