@@ -74,7 +74,9 @@ test.describe("注册", () => {
     // 接口返回的说明显示在表单上方，已填的内容还在（用户名和密码都是）
     await expect(page.getByText("注册邀请码不正确")).toBeVisible();
     await expect(page.getByLabel("用户名")).toHaveValue(username);
-    await expect(page.getByLabel("密码", { exact: true })).toHaveValue(password);
+    await expect(page.getByLabel("密码", { exact: true })).toHaveValue(
+      password,
+    );
 
     // 改成对的邀请码再提交，进入首页（断言限定在主内容区，页头也显示账本名称）
     await registerThroughUi(page, username, password, registrationInviteCode());
