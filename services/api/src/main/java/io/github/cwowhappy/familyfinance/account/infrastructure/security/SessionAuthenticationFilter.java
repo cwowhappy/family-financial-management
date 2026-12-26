@@ -73,11 +73,15 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
   private void authenticate(
       SessionToken token, HttpServletRequest request, HttpServletResponse response) {
     Instant now = Instant.now(clock);
-    Optional<Session> found = sessions.findByTokenHash(token.hash());
-    if (found.isEmpty() || !found.get().isUsableAt(now)) {
+    // 会话不存在或不可用：什么都不放，交给后面的授权返回 401
+    Session session =
+        sessions
+            .findByTokenHash(token.hash())
+            .filter(candidate -> candidate.isUsableAt(now))
+            .orElse(null);
+    if (session == null) {
       return;
     }
-    Session session = found.get();
     Optional<User> user = users.findById(session.getUserId());
     if (user.isEmpty()) {
       return;

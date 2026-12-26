@@ -1,15 +1,15 @@
 package io.github.cwowhappy.familyfinance.config;
 
-import io.github.cwowhappy.familyfinance.account.infrastructure.security.PasswordChangeRequiredFilter;
-import io.github.cwowhappy.familyfinance.account.infrastructure.security.SessionAuthenticationFilter;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUserArgumentResolver;
 import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.shared.api.SameOriginRequestFilter;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -34,7 +34,8 @@ public class WebConfig implements WebMvcConfigurer {
 
   /**
    * 安全过滤链里的三个过滤器（{@code SecurityConfig}）不作为 Servlet 的过滤器注册，免得同一个请求过滤两次： 同源检查（决策
-   * 04）、会话认证和必须先改密码的拦截（决策 01）。
+   * 04）、会话认证和必须先改密码的拦截（决策 01）。和 {@code SecurityConfig} 一样，config 不引用基础设施层， 过滤器按类型是 Spring 的 {@code
+   * OncePerRequestFilter}，按名字取（设计 2.4 节）。
    */
   @Bean
   FilterRegistrationBean<SameOriginRequestFilter> sameOriginRequestFilterRegistration(
@@ -46,18 +47,19 @@ public class WebConfig implements WebMvcConfigurer {
   }
 
   @Bean
-  FilterRegistrationBean<SessionAuthenticationFilter> sessionAuthenticationFilterRegistration(
-      SessionAuthenticationFilter sessionAuthenticationFilter) {
-    FilterRegistrationBean<SessionAuthenticationFilter> registration =
+  FilterRegistrationBean<OncePerRequestFilter> sessionAuthenticationFilterRegistration(
+      @Qualifier("sessionAuthenticationFilter") OncePerRequestFilter sessionAuthenticationFilter) {
+    FilterRegistrationBean<OncePerRequestFilter> registration =
         new FilterRegistrationBean<>(sessionAuthenticationFilter);
     registration.setEnabled(false);
     return registration;
   }
 
   @Bean
-  FilterRegistrationBean<PasswordChangeRequiredFilter> passwordChangeRequiredFilterRegistration(
-      PasswordChangeRequiredFilter passwordChangeRequiredFilter) {
-    FilterRegistrationBean<PasswordChangeRequiredFilter> registration =
+  FilterRegistrationBean<OncePerRequestFilter> passwordChangeRequiredFilterRegistration(
+      @Qualifier("passwordChangeRequiredFilter")
+          OncePerRequestFilter passwordChangeRequiredFilter) {
+    FilterRegistrationBean<OncePerRequestFilter> registration =
         new FilterRegistrationBean<>(passwordChangeRequiredFilter);
     registration.setEnabled(false);
     return registration;

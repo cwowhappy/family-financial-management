@@ -32,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -140,6 +141,25 @@ class SessionAuthenticationIntegrationTest extends AbstractIntegrationTest {
     assertThat(response.body()).contains("\"code\":\"ACC_PASSWORD_CHANGE_REQUIRED\"");
   }
 
+  @ParameterizedTest(name = "{0} {1}")
+  @CsvSource({
+    "GET, /api/v1/users/me/",
+    "GET, /api/v1/Users/me",
+    "POST, /api/v1/users/me",
+    "GET, /api/v1/users/me/password",
+    "GET, /api/v1/auth/logout",
+  })
+  @DisplayName("必须先改密码时，放行路径的变体（尾斜杠、大小写、换方法）也是 403、ACC_PASSWORD_CHANGE_REQUIRED")
+  void variantsOfTheAllowedEndpointsAreBlockedWhenPasswordChangeRequired(String method, String path)
+      throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("variant" + randomSuffix(), true);
+
+    HttpResponse<String> response = send(method, path, account.token());
+
+    assertThat(response.statusCode()).isEqualTo(403);
+    assertThat(response.body()).contains("\"code\":\"ACC_PASSWORD_CHANGE_REQUIRED\"");
+  }
+
   @Test
   @DisplayName("满一分钟才顺延：顺延后写库并续 Cookie，不满一分钟什么都不发生（ACC-D04）")
   void sessionIsExtendedAtMostOnceAMinute() throws Exception {
@@ -162,7 +182,9 @@ class SessionAuthenticationIntegrationTest extends AbstractIntegrationTest {
                 .startsWith(SessionCookies.NAME + "=" + account.token())
                 .contains("Max-Age=2592000")
                 .contains("HttpOnly")
-                .contains("SameSite=Lax"));
+                .contains("SameSite=Lax")
+                // 明文的请求上续期的 Cookie 不带 Secure
+                .doesNotContain("Secure"));
     SessionTimes extended =
         new SessionTimes(
             T0.plus(Duration.ofMinutes(1)), T0.plus(Duration.ofMinutes(1)).plus(Session.LIFETIME));
@@ -224,6 +246,16 @@ class SessionAuthenticationIntegrationTest extends AbstractIntegrationTest {
         HttpRequest.newBuilder(uri(path))
             .header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token)
             .GET()
+            .build();
+    return client.send(request, HttpResponse.BodyHandlers.ofString());
+  }
+
+  /** 发一个带会话 Cookie 的请求，方法和路径由用例指定（放行接口的变体用例）。 */
+  private HttpResponse<String> send(String method, String path, String token) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(uri(path))
+            .header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token)
+            .method(method, HttpRequest.BodyPublishers.noBody())
             .build();
     return client.send(request, HttpResponse.BodyHandlers.ofString());
   }
