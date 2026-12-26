@@ -86,6 +86,32 @@ jobs:
           name: jacoco-report
           path: services/api/build/reports/jacoco/test/html
           retention-days: 14
+      # 依赖的已知漏洞（决策 10、设计 5.5 节）：check 已经顺带校验了 gradle.lockfile，
+      # 这里扫锁文件拿 JSON，判断交给下一步。OSV-Scanner 发现漏洞和扫描本身失败都是非零退出，
+      # 所以先 continue-on-error，再用下一步确认结果文件真的写出来了（官方可复用工作流的做法）
+      - name: 依赖的已知漏洞扫描
+        id: osv-scan
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        continue-on-error: true
+        with:
+          scan-args: |-
+            --output=services/api/osv-results.json
+            --format=json
+            --lockfile=services/api/gradle.lockfile
+      - name: 确认扫描完成
+        if: ${{ steps.osv-scan.outcome == 'failure' }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          if [ ! -s services/api/osv-results.json ]; then
+            echo "::error::OSV-Scanner 失败且没有写出 osv-results.json，按扫描失败处理（原因看上一步）"
+            exit 1
+          fi
+      - name: 判断有没有高危及以上的漏洞
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/check-vulns.py services/api/osv-results.json
+      - name: 判断脚本的单元测试
+        working-directory: ${{ github.workspace }}
+        run: python3 -m unittest discover -s scripts/tests
 
   e2e:
     name: 端到端

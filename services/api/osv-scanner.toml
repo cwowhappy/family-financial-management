@@ -1,0 +1,12 @@
+# OSV-Scanner 的忽略清单（决策 10、设计 5.5 节）：OSV-Scanner 扫 services/api 时自动读这个文件。
+# 要暂时放过某一条已知漏洞时在这里登记，编号在 osv.dev 上能查到；到期不写就一直没有期限。
+# 评审判定仍由 scripts/check-vulns.py 做：被忽略的漏洞不会出现在它的结果里。
+#
+# 示例（登记时去掉行首的 #）：
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# # effectiveUntil = 2027-01-01 # 到期时间，过了这一天忽略不再生效
+# reason = "这个漏洞只影响 Windows 上的用法，接口服务不在 Windows 上跑"
+#
+# 现在是空的：没有任何要忽略的漏洞。
