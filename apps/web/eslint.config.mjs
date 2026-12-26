@@ -8,10 +8,31 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   prettier,
-  // 前端的生产构建不输出控制台的日志（安全设计第 7 章第 5 条）
+  // 前端的生产构建不输出控制台的日志（安全设计第 7 章第 5 条）；
+  // 不使用浏览器的本地存储，数据一律放在服务端（安全与隐私规范第 5 章第 5 条）
   {
     files: ["src/**/*.{ts,tsx}"],
-    rules: { "no-console": "error" },
+    rules: {
+      "no-console": "error",
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "localStorage",
+          message:
+            "不把数据存进浏览器（安全与隐私规范第 5 章第 5 条），数据一律放在服务端。",
+        },
+        {
+          name: "sessionStorage",
+          message:
+            "不把数据存进浏览器（安全与隐私规范第 5 章第 5 条），数据一律放在服务端。",
+        },
+        {
+          name: "indexedDB",
+          message:
+            "不把数据存进浏览器（安全与隐私规范第 5 章第 5 条），数据一律放在服务端。",
+        },
+      ],
+    },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([
@@ -20,6 +41,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 生成的接口类型，保持工具的输出原样
+    "src/lib/api/types.gen.ts",
   ]),
 ]);
 

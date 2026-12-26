@@ -2,6 +2,12 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
 
+# @tanstack/react-query 5.108.10 发布不满最小发布年龄，pnpm 在安装时自动加入，
+# 否则 pnpm install --frozen-lockfile 会被供应链政策拒绝（ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION）。
+minimumReleaseAgeExclude:
+  - "@tanstack/query-core@5.108.10"
+  - "@tanstack/react-query@5.108.10"
+
 # 覆盖间接依赖的版本，修补已知的漏洞（安全设计 12 章）。
 # pretty-format@27 把 ansi-regex 精确固定在有漏洞的 5.0.0 上，GHSA-93q8-gq69-wqmw
 overrides:
