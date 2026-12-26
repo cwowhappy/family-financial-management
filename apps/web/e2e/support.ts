@@ -31,19 +31,23 @@ export function randomPassword(): string {
 }
 
 /**
- * 在注册页填表提交（确认密码由前端比对，填同一个值；昵称选填，这里不填）。
- * 注册成功后自动登录，进入首页。
+ * 在注册页填表提交（确认密码由前端比对，填同一个值；昵称选填，表格的
+ * 步骤里有填的就在调用处传）。注册成功后自动登录，进入首页。
  */
 export async function registerThroughUi(
   page: Page,
   username: string,
   password: string,
   inviteCode: string,
+  nickname?: string,
 ): Promise<void> {
   await page.getByLabel("注册邀请码").fill(inviteCode);
   await page.getByLabel("用户名").fill(username);
   await page.getByLabel("密码", { exact: true }).fill(password);
   await page.getByLabel("确认密码").fill(password);
+  if (nickname !== undefined) {
+    await page.getByLabel("昵称（选填）").fill(nickname);
+  }
   // antd 把两个字的按钮渲染成中间带空格的样子，用正则取
   await page.getByRole("button", { name: /注\s*册/ }).click();
   await page.waitForURL((url) => url.pathname === "/");

@@ -37,7 +37,14 @@ test.describe("注册", () => {
 
     const username = uniqueUsername("e2e");
     const password = randomPassword();
-    await registerThroughUi(page, username, password, registrationInviteCode());
+    // 表格的步骤里有“填昵称”，昵称是选填的，传一个
+    await registerThroughUi(
+      page,
+      username,
+      password,
+      registrationInviteCode(),
+      "端到端的昵称",
+    );
 
     // 进入首页：个人账本的默认名称是“我的账本”，本位币是 CNY。
     // 页头也显示账本名称，断言限定在主内容区
@@ -64,9 +71,10 @@ test.describe("注册", () => {
     await page.getByLabel("确认密码").fill(password);
     await page.getByRole("button", { name: /注\s*册/ }).click();
 
-    // 接口返回的说明显示在表单上方，已填的内容还在
+    // 接口返回的说明显示在表单上方，已填的内容还在（用户名和密码都是）
     await expect(page.getByText("注册邀请码不正确")).toBeVisible();
     await expect(page.getByLabel("用户名")).toHaveValue(username);
+    await expect(page.getByLabel("密码", { exact: true })).toHaveValue(password);
 
     // 改成对的邀请码再提交，进入首页（断言限定在主内容区，页头也显示账本名称）
     await registerThroughUi(page, username, password, registrationInviteCode());
