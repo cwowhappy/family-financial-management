@@ -93,6 +93,18 @@ class LedgerTest {
   }
 
   @Test
+  @DisplayName("个人账本的创建人必填")
+  void createPersonalRequiresCreatedBy() {
+    // 创建人是注册的用户自己（设计 3.2 节的 created_by），CHECK 约束不兜这一列，工厂要拦住；
+    // 和同一工厂里其它必填参数一样走 Objects.requireNonNull
+    assertThatThrownBy(() ->
+            Ledger.createPersonal(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, T0))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("创建人不能为空");
+  }
+
+  @Test
   @DisplayName("本位币必须在启用的币种里")
   void baseCurrencyMustBeEnabled() {
     // LGR-U02（设计 1.3 节）

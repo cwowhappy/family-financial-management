@@ -110,24 +110,46 @@ class PermissionMatrixDomainServiceTest {
             LedgerType.FAMILY,
             LedgerRole.READ_ONLY,
             LedgerPermission.MANAGE_LEDGER_SETTINGS,
-            false));
+            false),
+        // 示例账本的所有者也是 OWNER，取值照个人账本的所有者一列（设计 1.3 节；规格 13 的 SET-02、SET-R04）
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.READ, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.RECORD_TRANSACTION, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.MODIFY_TRANSACTION, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.MANAGE_ACCOUNT, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.MANAGE_CATEGORY, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.MANAGE_ASSET, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.MANAGE_PLAN, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.IMPORT_EXPORT, true),
+        arguments(LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.VIEW_REPORT, true),
+        arguments(
+            LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.MANAGE_MEMBER_PROFILE, false),
+        arguments(
+            LedgerType.SAMPLE, LedgerRole.OWNER, LedgerPermission.MANAGE_LEDGER_SETTINGS, true),
+        // 类型为空、权限为空：一律不可以（和角色为空同一口径）
+        arguments(null, LedgerRole.OWNER, LedgerPermission.READ, false),
+        arguments(LedgerType.PERSONAL, LedgerRole.OWNER, null, false));
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("rolesOtherThanOwner")
-  @DisplayName("个人账本对别的角色一律不可以（GR-02）")
-  void personalLedgerIsClosedToEveryOtherRole(LedgerRole role) {
+  @ParameterizedTest(name = "{0} 的 {1}")
+  @MethodSource("typesAndRolesOtherThanOwner")
+  @DisplayName("个人账本和示例账本对别的角色一律不可以（GR-02）")
+  void personalLedgerIsClosedToEveryOtherRole(LedgerType type, LedgerRole role) {
     for (LedgerPermission permission : LedgerPermission.values()) {
-      assertThat(service.allows(LedgerType.PERSONAL, role, permission)).isFalse();
+      assertThat(service.allows(type, role, permission)).isFalse();
     }
   }
 
-  static Stream<Arguments> rolesOtherThanOwner() {
+  /** 个人账本和示例账本（示例账本的所有者也是 OWNER，设计 1.3 节）：OWNER 之外的每个角色各一行，全部权限都不可以。 */
+  static Stream<Arguments> typesAndRolesOtherThanOwner() {
     return Stream.of(
-        arguments(LedgerRole.ADMIN),
-        arguments(LedgerRole.MEMBER),
-        arguments(LedgerRole.READ_ONLY),
-        arguments((Object) null));
+        arguments(LedgerType.PERSONAL, LedgerRole.ADMIN),
+        arguments(LedgerType.PERSONAL, LedgerRole.MEMBER),
+        arguments(LedgerType.PERSONAL, LedgerRole.READ_ONLY),
+        arguments(LedgerType.PERSONAL, (Object) null),
+        arguments(LedgerType.SAMPLE, LedgerRole.ADMIN),
+        arguments(LedgerType.SAMPLE, LedgerRole.MEMBER),
+        arguments(LedgerType.SAMPLE, LedgerRole.READ_ONLY),
+        arguments(LedgerType.SAMPLE, (Object) null));
   }
 
   @Test

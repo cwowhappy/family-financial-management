@@ -96,14 +96,17 @@ public class Ledger {
   /**
    * 注册成功时的个人账本（FS-ACC-02 第 1 步，ACC-R03）：名称“我的账本”，图标 {@code default}， 本位币和启用的币种都是人民币，状态正常。
    *
+   * <p>创建人必填：个人账本是注册的用户自己建的（设计 3.2 节），CHECK 约束不兜这一列。 系统生成的示例账本（M5）可以为空，到时候走它自己的工厂方法，不经过这里。
+   *
    * @param id 账本的标识，由应用生成（决策 13）
    * @param enabledCurrencyId 人民币那一行的标识，由应用生成（决策 13，ledger_currencies 的主键）
    * @param ownerUserId 归属的用户，注册的用户自己
-   * @param createdBy 创建人，注册的用户自己
+   * @param createdBy 创建人，注册的用户自己，必填
    * @param now 创建的时刻
    */
   public static Ledger createPersonal(
       UUID id, UUID enabledCurrencyId, UUID ownerUserId, UUID createdBy, Instant now) {
+    Objects.requireNonNull(createdBy, "创建人不能为空");
     EnabledCurrency cny = new EnabledCurrency(enabledCurrencyId, DEFAULT_BASE_CURRENCY);
     return create(
         id,
