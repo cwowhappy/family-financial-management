@@ -45,8 +45,10 @@ export function ChangePasswordForm({
         newPassword: values.newPassword,
       });
       if (onSuccess) {
-        // 留在当前页，成功的表现交给调用方（设置页提示“已修改、其它设备需要重新登录”）
+        // 留在当前页，成功的表现交给调用方（设置页提示“已修改、其它设备需要重新登录”）；
+        // 旧密码和新密码不留在表单里，改完可以接着改下一次
         setPending(false);
+        form.resetFields();
         await onSuccess();
         return;
       }

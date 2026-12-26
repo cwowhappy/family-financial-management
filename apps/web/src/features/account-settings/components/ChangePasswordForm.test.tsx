@@ -130,7 +130,7 @@ describe("修改密码表单（WEB-U12、WEB-U13）", () => {
     expect(changePassword).not.toHaveBeenCalled();
   });
 
-  it("传入成功回调时不跳转，改由调用方处理成功的结果（Task 19 的设置页用）", async () => {
+  it("传入成功回调时不跳转，清空表单，改由调用方处理成功的结果（Task 19 的设置页用）", async () => {
     const onSuccess = vi.fn();
     vi.mocked(changePassword).mockResolvedValue(aUser());
     renderForm(<ChangePasswordForm next="/" onSuccess={onSuccess} />);
@@ -139,5 +139,9 @@ describe("修改密码表单（WEB-U12、WEB-U13）", () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(replace).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
+    // 成功后清空表单：旧密码和新密码不留在页面上（Task 19 评审轻微 1）
+    expect(screen.getByLabelText("当前密码")).toHaveValue("");
+    expect(screen.getByLabelText("新密码")).toHaveValue("");
+    expect(screen.getByLabelText("确认密码")).toHaveValue("");
   });
 });
