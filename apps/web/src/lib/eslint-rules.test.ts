@@ -37,21 +37,27 @@ describe("禁止浏览器的本地存储（WEB-U15）", () => {
     const messages = await lint(
       [
         "export function readStorage() {",
-        "  const token = window.localStorage.getItem('token');",
-        "  const cached = globalThis.sessionStorage.getItem('cached');",
-        "  window.indexedDB.open('app');",
-        "  return { token, cached };",
+        "  const a = window.localStorage.getItem('a');",
+        "  const b = window.sessionStorage.getItem('b');",
+        "  const c = window.indexedDB.open('app');",
+        "  const d = globalThis.localStorage.getItem('c');",
+        "  const e = globalThis.sessionStorage.getItem('d');",
+        "  globalThis.indexedDB.open('app2');",
+        "  return { a, b, c, d, e };",
         "}",
       ].join("\n"),
     );
     const violations = messages.filter(
       (message) => message.ruleId === "no-restricted-properties",
     );
-    expect(violations).toHaveLength(3);
+    expect(violations).toHaveLength(6);
     const reported = violations.map((message) => message.message).join("\n");
     expect(reported).toContain("window.localStorage");
-    expect(reported).toContain("globalThis.sessionStorage");
+    expect(reported).toContain("window.sessionStorage");
     expect(reported).toContain("window.indexedDB");
+    expect(reported).toContain("globalThis.localStorage");
+    expect(reported).toContain("globalThis.sessionStorage");
+    expect(reported).toContain("globalThis.indexedDB");
   });
 
   it("从 window 或 globalThis 解构存储的代码报错", async () => {
@@ -59,22 +65,27 @@ describe("禁止浏览器的本地存储（WEB-U15）", () => {
       [
         "export function readStorage() {",
         "  const { localStorage } = window;",
-        "  return localStorage.getItem('token');",
+        "  const { sessionStorage: session } = globalThis;",
+        "  return [localStorage.getItem('token'), session.getItem('cached')];",
         "}",
       ].join("\n"),
     );
     const violations = messages.filter(
       (message) => message.ruleId === "no-restricted-syntax",
     );
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.message).toContain("localStorage");
+    // 简写和重命名的写法都要命中
+    expect(violations).toHaveLength(2);
+    const reported = violations.map((message) => message.message).join("\n");
+    expect(reported).toContain("localStorage");
+    expect(reported).toContain("sessionStorage");
   });
 
   it("普通代码不报错", async () => {
     const messages = await lint(
       [
         "export function add(a: number, b: number) {",
-        "  return a + b;",
+        "  const { location } = window;",
+        "  return a + b + location.href.length;",
         "}",
       ].join("\n"),
     );
