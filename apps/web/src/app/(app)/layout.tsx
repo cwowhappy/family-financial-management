@@ -23,7 +23,9 @@ export default async function AppRouteLayout({
 }) {
   const user = await requireUser();
   if (user.mustChangePassword) {
-    return <PublicLayout>{children}</PublicLayout>;
+    // 页脚的接口服务状态不显示：健康检查接口对这个状态的用户是 403
+    // （安全设计的白名单），显示“连接不上”是错的（设计 4.2）
+    return <PublicLayout showFooter={false}>{children}</PublicLayout>;
   }
   let ledgers: LedgerListResponse;
   try {

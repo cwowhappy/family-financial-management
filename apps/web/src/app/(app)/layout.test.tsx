@@ -24,9 +24,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ requireUser }));
 vi.mock("@/lib/server-request", () => ({ serverRequest }));
-// 公开外壳的页脚会在浏览器里调健康检查接口，跟布局的分支无关，换成不调接口的替身
+// 公开外壳的页脚渲染成有内容的替身，才断言得出“这个状态不显示接口服务的状态”
 vi.mock("@/features/system-status/components/SystemStatus", () => ({
-  SystemStatus: () => null,
+  SystemStatus: () => <p>接口服务的状态</p>,
 }));
 
 /** 造一个用户。 */
@@ -97,6 +97,9 @@ describe("登录后的布局（WEB-U17、WEB-U18）", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(serverRequest).not.toHaveBeenCalled();
+    // 页脚的接口服务状态不渲染：健康检查接口对这个状态的用户是 403，
+    // 显示“连接不上”是错的（安全设计的白名单 + 设计 4.2）
+    expect(screen.queryByText("接口服务的状态")).not.toBeInTheDocument();
   });
 
   it("没有账本时显示说明和退出的入口（WEB-U18）", async () => {
