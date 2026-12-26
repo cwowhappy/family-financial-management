@@ -256,10 +256,19 @@ test.describe("改密码和安全相关的检查", () => {
     const current = items.find((session) => session.isCurrent);
     expect(current, "要能找到当前登录的会话").toBeTruthy();
 
-    // 是发起请求的环回地址，不是编排网段里反向代理的地址（X-Forwarded-For 被正确还原）
-    expect(current!.ipAddress).toMatch(
-      /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/,
-    );
+    // 是发起请求的来源地址经反向代理还原后的值，不是反向代理容器自己的地址
+    // （X-Forwarded-For 被正确还原）。来源地址随宿主的环境而定：持续集成里宿主访问
+    // 发布到环回地址的端口，请求到了编排网络里，来源是网桥的网关（F-001 合并后第一次
+    // 全量运行时按环回地址核对，实际记下的是 172.18.0.1）。工作流用
+    // E2E_EXPECTED_CLIENT_IP 告诉用例；没有告诉时按环回地址核对
+    const expectedClientIp = process.env.E2E_EXPECTED_CLIENT_IP;
+    if (expectedClientIp) {
+      expect(current!.ipAddress).toBe(expectedClientIp);
+    } else {
+      expect(current!.ipAddress).toMatch(
+        /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/,
+      );
+    }
     // 注销失败时也要释放请求上下文
     try {
       await logoutThroughApi(context);

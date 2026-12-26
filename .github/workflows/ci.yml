@@ -186,16 +186,41 @@ jobs:
             echo "::error::没有从运维命令的输出里取到临时密码（标准输出应恰好两行，第二行是“临时密码：<明文>”），按失败处理"
             exit 1
           fi
-          echo "E2E_TEMP_PASSWORD=$TEMP_PASSWORD" >> "$GITHUB_ENV"
+          # 临时密码不经过环境变量传给下一步：步骤开头会把环境变量原样印进日志，
+          # ::add-mask:: 对那里也不起作用（第一次这么做之后日志里仍是明文）。
+          # 写进运行器的临时目录，端到端测试那一步再读出来
+          umask 077
+          printf '%s' "$TEMP_PASSWORD" > "$RUNNER_TEMP/e2e-temp-password"
+      - name: 算出经反向代理进来的请求在编排网络里的来源地址
+        # 宿主访问发布到环回地址的端口，请求到了编排网络里，来源是网桥的网关，不是环回地址
+        # （F-001 合并后第一次全量运行时，用例按环回地址核对，实际记下的是 172.18.0.1）。
+        # 端到端测试用 E2E_EXPECTED_CLIENT_IP 核对“经反向代理进来时记下的是真实的客户端地址”
+        run: |
+          set -euo pipefail
+          CADDY_NETWORK=$(docker compose --env-file deploy/.env.ci -f deploy/compose.yaml ps -q caddy \
+            | xargs docker inspect --format '{{range $name, $config := .NetworkSettings.Networks}}{{$name}}{{end}}')
+          CLIENT_IP=$(docker network inspect "$CADDY_NETWORK" --format '{{(index .IPAM.Config 0).Gateway}}')
+          if ! [[ "$CLIENT_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::没有取到编排网络的网关地址（网络 '$CADDY_NETWORK'，取到的是 '$CLIENT_IP'）"
+            exit 1
+          fi
+          echo "经反向代理进来的请求在编排网络里的来源地址：$CLIENT_IP"
+          echo "E2E_EXPECTED_CLIENT_IP=$CLIENT_IP" >> "$GITHUB_ENV"
       - name: 端到端测试
         working-directory: apps/web
         env:
           E2E_BASE_URL: http://127.0.0.1:8088
-          # 邀请码和上一步准备好的临时密码（E2E-05 用；取不到时上一步已经失败）
+          # 邀请码；重置密码的临时密码（E2E-05 用）在下面的脚本里从临时文件读进来，
+          # 不放在这里：这里的环境变量会印进日志
           E2E_REGISTRATION_INVITE_CODE: ci-only-invite-code-000000
-          E2E_TEMP_PASSWORD: ${{ env.E2E_TEMP_PASSWORD }}
+          # 上一步算出的来源地址（E2E-09 用）
+          E2E_EXPECTED_CLIENT_IP: ${{ env.E2E_EXPECTED_CLIENT_IP }}
         # PR 里只跑冒烟（--grep @smoke）；合并进 main 之后跑全部
-        run: pnpm exec playwright test ${{ github.event_name == 'pull_request' && '--grep @smoke' || '' }}
+        run: |
+          set -euo pipefail
+          export E2E_TEMP_PASSWORD="$(cat "$RUNNER_TEMP/e2e-temp-password")"
+          rm -f "$RUNNER_TEMP/e2e-temp-password"
+          pnpm exec playwright test ${{ github.event_name == 'pull_request' && '--grep @smoke' || '' }}
       - name: 失败时留下整套环境的日志
         if: failure()
         run: docker compose --env-file deploy/.env.ci -f deploy/compose.yaml logs --tail 200
