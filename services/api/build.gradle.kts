@@ -56,6 +56,12 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// 依赖的版本锁定（决策 10）：三个真正参与解析的配置锁住，gradle.lockfile 纳入版本管理。
+// 升级依赖之后用 ./gradlew dependencies --write-locks 更新；锁文件和解析结果不一致时构建直接失败。
+// activateDependencyLocking() 在 resolutionStrategy 上，dependencyLocking { } 块里没有它
+configurations.matching { it.name in listOf("annotationProcessor", "compileClasspath", "runtimeClasspath") }
+    .configureEach { resolutionStrategy.activateDependencyLocking() }
+
 // 格式：google-java-format。格式以工具的结果为准。
 spotless {
     java {
