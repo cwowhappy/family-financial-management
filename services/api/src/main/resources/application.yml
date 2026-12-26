@@ -34,6 +34,10 @@ server:
   port: 8080
   # 收到停止的信号后先处理完手上的请求
   shutdown: graceful
+  # 反向代理把原始的地址和协议放在 X-Forwarded-* 里，由 Tomcat 还原成 request 的值（设计 2.4 节）。
+  # 不另配 server.tomcat.remoteip.internal-proxies：Tomcat 11 默认信任的内网地址包含 10、172.16 到
+  # 172.31、192.168 三段私网地址和环回地址，Docker 编排的网段在其中；E2E-10 在整套环境上盯着这一点
+  forward-headers-strategy: native
 
 management:
   endpoints:

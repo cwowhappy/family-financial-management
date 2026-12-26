@@ -18,10 +18,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * 接口层的安全配置：默认拒绝。
  *
- * <p>除公开的路径之外，所有接口都要认证。用例层还会再判一次权限，两层是独立的（安全设计 4.2 节）。
+ * <p>除公开的路径之外，所有接口都要认证；用例层还会再判一次权限，两层是独立的（安全设计 4.2 节）。
  *
- * <p>M0 还没有登录，所以没有会话，接口是无状态的。CSRF 的防护不用 Spring 的令牌，由 {@code SameOriginRequestFilter} 做同源的校验，见安全设计
- * 3.2 节、决策 04。
+ * <p>认证靠会话的 Cookie，由 {@code SessionAuthenticationFilter} 完成，不用 HttpSession，会话管理仍是 STATELESS（决策
+ * 01）。CSRF 的防护不用 Spring 的令牌，由 {@code SameOriginRequestFilter} 做同源的校验， 见安全设计 3.2 节、决策 04。
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -34,12 +34,17 @@ public class SecurityConfig {
       RestAccessDeniedHandler accessDeniedHandler,
       // config 不引用基础设施层，过滤器按类型是 Spring 的 OncePerRequestFilter，按名字取（设计 2.4 节）
       @Qualifier("sameOriginRequestFilter") OncePerRequestFilter sameOriginRequestFilter,
+      @Qualifier("sessionAuthenticationFilter") OncePerRequestFilter sessionAuthenticationFilter,
+      @Qualifier("passwordChangeRequiredFilter") OncePerRequestFilter passwordChangeRequiredFilter,
       // 接口的 OpenAPI 文档（/v3/api-docs）默认不公开，local 配置下公开（安全设计 4.2 节）
       @Value("${app.api-docs.public:false}") boolean apiDocsPublic)
       throws Exception {
     http.csrf(AbstractHttpConfigurer::disable)
-        // 改状态的请求必须来自本站，这是 CSRF 的防护（安全设计 3.2 节，决策 04）
+        // 过滤链的顺序照设计 2.4 节：同源的检查、会话认证、必须先改密码的拦截（限流过滤器 Task 6 再加在最前）。
+        // 三个都排在 UsernamePasswordAuthenticationFilter 之前，顺序相同时按加入的先后排，按这个顺序调用
         .addFilterBefore(sameOriginRequestFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterBefore(sessionAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterBefore(passwordChangeRequiredFilter, UsernamePasswordAuthenticationFilter.class)
         .httpBasic(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
@@ -50,6 +55,9 @@ public class SecurityConfig {
           auth.requestMatchers(HealthController.PATH).permitAll();
           // /actuator 只在容器网络里能访问，反向代理不转发它
           auth.requestMatchers("/actuator/health/**").permitAll();
+          // 注册、登录和退出登录是公开的（设计 2.1 节）
+          auth.requestMatchers("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/logout")
+              .permitAll();
           if (apiDocsPublic) {
             auth.requestMatchers("/v3/api-docs/**").permitAll();
           }
