@@ -20,6 +20,9 @@ import java.util.UUID;
 @Table(name = "audit_logs")
 public class AuditLog {
 
+  /** 动作的对象的上限，和迁移的列宽一致（设计 3.2 节）。 */
+  private static final int TARGET_MAX_LENGTH = 64;
+
   @Id private UUID id;
 
   /** 动作者的用户标识。登录失败时输入的用户名不存在就为空。 */
@@ -56,6 +59,8 @@ public class AuditLog {
   /**
    * 记一条审计日志：发生的时间就是 {@code created_at}（设计 3.2 节）。
    *
+   * <p>对象超过 64 个码点截断到 64 个（按码点数算，不把表情截成两半）：登录失败时存的是未校验的外部输入，垃圾用户名也要能记进去。
+   *
    * @param userId 动作者的用户标识，可空
    * @param ipAddress 发起动作的地址，可空
    */
@@ -76,7 +81,7 @@ public class AuditLog {
     log.id = id;
     log.userId = userId;
     log.action = action;
-    log.target = target;
+    log.target = truncate(target);
     log.result = result;
     log.ipAddress = ipAddress;
     log.createdAt = at;
@@ -111,5 +116,12 @@ public class AuditLog {
   /** 动作发生的时间。 */
   public Instant getCreatedAt() {
     return createdAt;
+  }
+
+  /** 超过上限的对象截断到上限，按码点数算，和 PostgreSQL 的 varchar(n) 一致。 */
+  private static String truncate(String target) {
+    return target.codePointCount(0, target.length()) <= TARGET_MAX_LENGTH
+        ? target
+        : target.substring(0, target.offsetByCodePoints(0, TARGET_MAX_LENGTH));
   }
 }

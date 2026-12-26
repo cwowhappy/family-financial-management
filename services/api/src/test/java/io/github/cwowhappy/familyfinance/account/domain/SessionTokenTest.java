@@ -63,6 +63,17 @@ class SessionTokenTest {
         });
   }
 
+  @Test
+  @DisplayName("toString 不输出令牌的值：日志和异常消息里不能出现它")
+  void toStringDoesNotLeakTheTokenValue() {
+    // CLAUDE.md：令牌不进日志；record 默认的 toString 会把值原样输出
+    SessionToken token = SessionToken.generate(random);
+
+    assertThat(token.toString()).doesNotContain(token.value());
+    assertThat(SessionToken.fromCookie(token.value()).orElseThrow().toString())
+        .doesNotContain(token.value());
+  }
+
   /** 令牌的散列值：值的 UTF-8 字节的 SHA-256，和实现里算的同一道。 */
   private static byte[] sha256(String value) {
     try {

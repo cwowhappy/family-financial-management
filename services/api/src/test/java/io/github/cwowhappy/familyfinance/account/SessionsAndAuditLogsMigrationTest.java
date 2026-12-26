@@ -190,6 +190,8 @@ class SessionsAndAuditLogsMigrationTest extends AbstractIntegrationTest {
   @DisplayName("审计日志只能插入和按时间删除，用户和地址可以为空")
   void auditLogsAreAppendOnlyThroughRepository() {
     // ACC-D11、ACC-D12 的 audit_logs 部分（安全设计第 10 章）：只有 save 和 deleteCreatedBefore
+    // 行数断言只看得到自己的数据：先清空这张表（别的用例可能留过行），照 sessions 那个用例的做法
+    jdbcTemplate.update("DELETE FROM audit_logs");
     TestAccounts.TestAccount account = testAccounts.create("audit" + randomSuffix());
     String ipAddress = TestClients.clientIp();
 

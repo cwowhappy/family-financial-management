@@ -13,6 +13,9 @@ import java.util.Optional;
  *
  * <p>令牌是 32 字节的安全随机数（安全设计 3.1 第 1 条），值编码成 base64url、不带填充，恰好 43 个字符；散列值是值的 UTF-8 字节的 SHA-256（安全设计
  * 3.1 第 2 条），数据库里只存散列值，令牌本身不落盘。
+ *
+ * <p>不按值比较：{@code hash} 是字节数组，record 对它用引用相等，所以不要把令牌放进集合或当作 map 的键；要比较散列值，用 {@code
+ * Arrays.equals}。{@link #toString()} 不输出令牌的值（CLAUDE.md：令牌不进日志）。
  */
 public record SessionToken(String value, byte[] hash) {
 
@@ -56,5 +59,11 @@ public record SessionToken(String value, byte[] hash) {
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 在每个 Java 平台上都存在", e);
     }
+  }
+
+  /** 不输出令牌的值：日志、异常消息和测试的失败输出里都不能出现它（CLAUDE.md）。 */
+  @Override
+  public String toString() {
+    return "SessionToken[已脱敏]";
   }
 }
