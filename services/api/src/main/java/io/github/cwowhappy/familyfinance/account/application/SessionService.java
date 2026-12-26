@@ -1,11 +1,13 @@
 package io.github.cwowhappy.familyfinance.account.application;
 
+import io.github.cwowhappy.familyfinance.account.application.dto.SessionResponse;
 import io.github.cwowhappy.familyfinance.account.domain.Session;
 import io.github.cwowhappy.familyfinance.account.domain.SessionRepository;
 import io.github.cwowhappy.familyfinance.account.domain.SessionToken;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,12 +50,56 @@ public class SessionService {
     return token;
   }
 
-  /** 结束用户自己的一个会话（安全设计 3.1 第 4 条）：退出登录、被用户结束之后失效。 会话不是这个用户的、或者不存在时什么都不做（设计 2.2 节：都当没有发生过）。 */
+  /**
+   * 结束用户自己的一个会话（安全设计 3.1 第 4 条）：退出登录、被用户结束之后失效。 撤销是幂等的：已经撤销的保持原来的撤销时间。
+   *
+   * @return 会话是这个用户的并且找到了时为真；不是自己的或者不存在时为假，调用方按“会话不存在”处理（设计 2.2 节的 404）
+   */
   @Transactional
-  public void revoke(UUID sessionId, UUID userId, Instant now) {
-    sessions
+  public boolean revoke(UUID sessionId, UUID userId, Instant now) {
+    return sessions
         .findByIdAndUserId(sessionId, userId)
-        .ifPresent(session -> sessions.save(revoked(session, now)));
+        .map(session -> {
+          sessions.save(revoked(session, now));
+          return true;
+        })
+        .orElse(false);
+  }
+
+  /**
+   * 撤销用户除指定会话之外的其它会话（安全设计 3.1 第 4 条）：修改密码之后当前会话保持有效。
+   *
+   * <p>这是一条更新语句：调用方在同一个事务里不要在撤销之后再读会话——持久化上下文里还是旧的快照。
+   */
+  @Transactional
+  public int revokeOthers(UUID userId, UUID keepSessionId, Instant now) {
+    return sessions.revokeOthers(userId, keepSessionId, now);
+  }
+
+  /**
+   * 用户当前可用的会话（设计 2.2 节的会话列表）：没撤销且没过期，按最近使用时间倒序， 标出哪一个是发这次请求的会话。
+   *
+   * @param userId 当前的用户
+   * @param currentSessionId 发这次请求的会话
+   * @param now 判断“可用”的时刻
+   */
+  @Transactional(readOnly = true)
+  public List<SessionResponse> listUsable(UUID userId, UUID currentSessionId, Instant now) {
+    return sessions.findUsableByUserId(userId, now).stream()
+        .map(session -> toResponse(session, currentSessionId))
+        .toList();
+  }
+
+  /** 从聚合抄出字段（代码规范 3.6）：接口层不碰领域对象，令牌的散列值不出去（安全设计 3.1）。 */
+  private static SessionResponse toResponse(Session session, UUID currentSessionId) {
+    return new SessionResponse(
+        session.getId(),
+        session.getCreatedAt(),
+        session.getLastUsedAt(),
+        session.getExpiresAt(),
+        session.getIpAddress(),
+        session.getUserAgent(),
+        session.getId().equals(currentSessionId));
   }
 
   /** 撤销会话并保存。撤销是幂等的：已经撤销的保持原来的撤销时间（聚合保证）。 */

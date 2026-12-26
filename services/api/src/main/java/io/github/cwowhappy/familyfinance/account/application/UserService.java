@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.account.application;
 
 import io.github.cwowhappy.familyfinance.account.application.dto.LoginResult;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
+import io.github.cwowhappy.familyfinance.account.domain.AuditResult;
 import io.github.cwowhappy.familyfinance.account.domain.SessionToken;
 import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
@@ -120,6 +121,43 @@ public class UserService {
     SessionToken token = sessionService.issue(userId, client, now);
     auditLogs.recordLoginSuccess(userId, saved.getUsername().value(), client, now);
     return new LoginResult(toResponse(saved), token.value());
+  }
+
+  /** 按标识读一个用户（设计 2.2 节的 {@code GET /users/me}）：会话的过滤器认证过用户存在， 真不存在说明数据出了问题，按预料之外的错误处理。 */
+  @Transactional(readOnly = true)
+  public UserResponse get(UUID userId) {
+    return users
+        .findById(userId)
+        .map(UserService::toResponse)
+        .orElseThrow(() -> new IllegalStateException("会话指向的用户不存在：" + userId));
+  }
+
+  /**
+   * 修改密码（FS-ACC-01 账号安全第 6 步）：换成新的散列值并取消“必须先改密码”，撤销除当前会话之外的 其它会话（安全设计 3.1 第 4
+   * 条），审计“修改密码”成功。四步在同一个事务里。
+   *
+   * <p>当前口令的校验、新口令的规则校验和散列在 {@code PasswordService} 里、事务之外做完， 这里只接收结果（设计 1.2 节）。当前口令不对时走不到这里。
+   *
+   * @param userId 改密码的用户
+   * @param newPasswordHash 新口令的散列值
+   * @param keepSessionId 保持有效的会话（发起这次请求的那个）
+   * @param client 发起请求的客户端
+   * @param now 修改的时刻
+   * @return 改完之后的用户（{@code mustChangePassword} 已是 false）
+   */
+  @Transactional
+  public UserResponse changePassword(
+      UUID userId, String newPasswordHash, UUID keepSessionId, ClientInfo client, Instant now) {
+    User user =
+        users
+            .findById(userId)
+            .orElseThrow(() -> new IllegalStateException("刚刚通过口令校验的用户不存在：" + userId));
+    user.changePassword(newPasswordHash);
+    User saved = users.save(user);
+    sessionService.revokeOthers(userId, keepSessionId, now);
+    auditLogs.recordPasswordChange(
+        userId, saved.getUsername().value(), AuditResult.SUCCESS, client, now);
+    return toResponse(saved);
   }
 
   /** 从聚合抄出字段（代码规范 3.6）：接口层不碰领域对象。 */

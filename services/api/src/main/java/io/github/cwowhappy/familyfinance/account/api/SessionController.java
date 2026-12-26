@@ -1,0 +1,77 @@
+package io.github.cwowhappy.familyfinance.account.api;
+
+import io.github.cwowhappy.familyfinance.account.application.SessionService;
+import io.github.cwowhappy.familyfinance.account.application.dto.SessionListResponse;
+import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
+import jakarta.servlet.http.HttpServletResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 会话的接口（设计 2.2 节）：会话列表和结束会话。
+ *
+ * <p>查询和结束都带当前用户的标识——会话属于别的用户或不存在时都返回 404，不区分（设计 2.5 节， GR-03），响应里没有任何数据。当前的用户由参数解析器按类型接进来（设计 2.4
+ * 节）。
+ */
+@RestController
+public class SessionController {
+
+  /** 会话列表（设计 2.2 节）。 */
+  public static final String PATH_SESSIONS = "/api/v1/auth/sessions";
+
+  /** 结束会话（设计 2.2 节）。 */
+  public static final String PATH_SESSION = "/api/v1/auth/sessions/{sessionId}";
+
+  private final SessionService sessionService;
+
+  /** 应用里取当前时间的唯一入口（CLAUDE.md）。 */
+  private final Clock clock;
+
+  public SessionController(SessionService sessionService, Clock clock) {
+    this.sessionService = sessionService;
+    this.clock = clock;
+  }
+
+  /**
+   * 会话列表（安全设计 3.1 第 5 条，验收 15）：当前可用的会话，按最近使用时间倒序， 标出哪一个是发这次请求的会话。令牌的散列值不出去（安全设计 3.1）。
+   *
+   * @param current 当前的用户（过滤器认证之后放进安全上下文的）
+   * @return 当前可用的会话
+   */
+  @GetMapping(PATH_SESSIONS)
+  public SessionListResponse list(CurrentUser current) {
+    return new SessionListResponse(
+        sessionService.listUsable(current.userId(), current.sessionId(), Instant.now(clock)));
+  }
+
+  /**
+   * 结束会话（安全设计 3.1 第 4 条，验收 15）：会话不存在或者属于别的用户时都是 404（设计 2.5 节）， 也不返回任何数据。结束的是当前会话时同时清除
+   * Cookie，等同退出登录（ACC-I46）。
+   *
+   * @param sessionId 要结束的会话，取自路径（设计 2.5 节：标识只从路径里取）
+   * @param current 当前的用户
+   * @param response 结束的是当前会话时把 Cookie 清掉
+   * @return 204，没有正文
+   */
+  @DeleteMapping(PATH_SESSION)
+  public ResponseEntity<Void> revoke(
+      @PathVariable UUID sessionId, CurrentUser current, HttpServletResponse response) {
+    boolean found = sessionService.revoke(sessionId, current.userId(), Instant.now(clock));
+    if (!found) {
+      // 别人的会话和不存在的是同一个口径（GR-03），不返回任何数据
+      throw new DomainException(GlobalErrorCode.NOT_FOUND, "会话不存在");
+    }
+    if (sessionId.equals(current.sessionId())) {
+      SessionCookies.clear(response);
+    }
+    return ResponseEntity.noContent().build();
+  }
+}

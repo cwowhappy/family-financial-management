@@ -71,6 +71,18 @@ public final class TestRequests {
     return objectMapper.writeValueAsString(body);
   }
 
+  /** 修改密码的请求体：传 null 的字段不出现在 JSON 里（等价于字段缺失）。 */
+  public String changePasswordBody(String currentPassword, String newPassword) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    if (currentPassword != null) {
+      body.put("currentPassword", currentPassword);
+    }
+    if (newPassword != null) {
+      body.put("newPassword", newPassword);
+    }
+    return objectMapper.writeValueAsString(body);
+  }
+
   /** 从给定的客户端地址发一个 JSON 的 POST。 */
   public HttpResponse<String> postJson(String fromAddress, String path, String jsonBody)
       throws IOException, InterruptedException {
@@ -92,10 +104,48 @@ public final class TestRequests {
   /** 没有正文、也不带 Content-Type 的 POST（同源的检查对没有正文的请求放行，例如退出登录）。 {@code token} 为空时不带 Cookie。 */
   public HttpResponse<String> postNoBody(String path, String token)
       throws IOException, InterruptedException {
+    return postNoBody(path, token, Map.of());
+  }
+
+  /**
+   * 没有正文的 POST，请求头由用例指定（跨站、内容类型的用例要给 Sec-Fetch-Site 或 Content-Type）。 {@code token} 为空时不带 Cookie。
+   */
+  public HttpResponse<String> postNoBody(String path, String token, Map<String, String> headers)
+      throws IOException, InterruptedException {
     HttpRequest.Builder request = builder(path).POST(HttpRequest.BodyPublishers.noBody());
     if (token != null) {
       request.header(HttpHeaders.COOKIE, cookieHeader(token));
     }
+    headers.forEach(request::header);
+    return send(request.build());
+  }
+
+  /** 发一个带会话 Cookie 的 JSON PUT（修改密码用）；token 为空时不带 Cookie。 */
+  public HttpResponse<String> putJson(String path, String token, String jsonBody)
+      throws IOException, InterruptedException {
+    return put(path, token, jsonBody, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+  }
+
+  /** 发一个带会话 Cookie 的 PUT，请求头由用例指定；token 为空时不带 Cookie。 */
+  public HttpResponse<String> put(
+      String path, String token, String body, Map<String, String> headers)
+      throws IOException, InterruptedException {
+    HttpRequest.Builder request = builder(path).PUT(HttpRequest.BodyPublishers.ofString(body));
+    if (token != null) {
+      request.header(HttpHeaders.COOKIE, cookieHeader(token));
+    }
+    headers.forEach(request::header);
+    return send(request.build());
+  }
+
+  /** 发一个带会话 Cookie 的 DELETE，没有正文，请求头由用例指定（结束会话用）；token 为空时不带 Cookie。 */
+  public HttpResponse<String> deleteNoBody(String path, String token, Map<String, String> headers)
+      throws IOException, InterruptedException {
+    HttpRequest.Builder request = builder(path).DELETE();
+    if (token != null) {
+      request.header(HttpHeaders.COOKIE, cookieHeader(token));
+    }
+    headers.forEach(request::header);
     return send(request.build());
   }
 
