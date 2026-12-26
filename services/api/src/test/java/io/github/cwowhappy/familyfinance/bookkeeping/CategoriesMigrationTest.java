@@ -139,6 +139,18 @@ class CategoriesMigrationTest extends AbstractIntegrationTest {
 
     // 有会话的用户删不掉（不级联删除）
     TestAccounts.TestAccount account = testAccounts.create("del" + randomSuffix());
+    // Task 9 起 TestAccounts 会给账号顺带建个人账本（含启用的币种和复制的预置分类）；先删掉这些，
+    // 用户删除时剩下的引用里只有会话这一条外键，断言才落在它上面
+    jdbcTemplate.update(
+        "DELETE FROM categories WHERE ledger_id IN"
+            + " (SELECT id FROM ledgers WHERE owner_user_id = ?::uuid)",
+        account.userId().toString());
+    jdbcTemplate.update(
+        "DELETE FROM ledger_currencies WHERE ledger_id IN"
+            + " (SELECT id FROM ledgers WHERE owner_user_id = ?::uuid)",
+        account.userId().toString());
+    jdbcTemplate.update(
+        "DELETE FROM ledgers WHERE owner_user_id = ?::uuid", account.userId().toString());
     assertThatThrownBy(() ->
             jdbcTemplate.update(
                 "DELETE FROM users WHERE id = ?::uuid", account.userId().toString()))

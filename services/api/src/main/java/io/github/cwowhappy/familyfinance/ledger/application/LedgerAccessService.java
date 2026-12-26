@@ -1,0 +1,83 @@
+package io.github.cwowhappy.familyfinance.ledger.application;
+
+import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerPermission;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRole;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerType;
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerAccessDeniedException;
+import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 账本访问权限的判定（GR-02、GR-03；安全设计 4.1，决策 12）：每个涉及账本的请求都经过这里的统一校验， 是判定的唯一入口（设计 1.3 节）。
+ *
+ * <p>账本不存在、这个用户没有角色、角色不够，三种情况抛同一个 {@link LedgerAccessDeniedException}（接口设计 4.3 节）——
+ * 不区分原因，也不泄露账本是否存在。
+ */
+@Service
+public class LedgerAccessService {
+
+  private final LedgerRepository ledgers;
+
+  private final PermissionMatrixDomainService permissionMatrix;
+
+  public LedgerAccessService(
+      LedgerRepository ledgers, PermissionMatrixDomainService permissionMatrix) {
+    this.ledgers = ledgers;
+    this.permissionMatrix = permissionMatrix;
+  }
+
+  /**
+   * 要求对这个账本有给定的权限（GR-05）：不允许就抛 {@link LedgerAccessDeniedException}， 403，响应里不带任何数据。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   * @param permission 这次操作需要的权限
+   */
+  @Transactional(readOnly = true)
+  public void requireAccess(UUID userId, UUID ledgerId, LedgerPermission permission) {
+    Ledger ledger = ledgers.findById(ledgerId).orElseThrow(LedgerAccessDeniedException::new);
+    LedgerRole role = roleOf(userId, ledgerId).orElse(null);
+    if (!permissionMatrix.allows(ledger.getType(), role, permission)) {
+      throw new LedgerAccessDeniedException();
+    }
+  }
+
+  /**
+   * 要求对账本有读取权限（READ）：接口层用的便捷入口。权限的取值是领域层的枚举，接口层不引用领域类型 （代码规范 3.6，由架构规则强制），所以读取这一档在应用层固定下来。
+   *
+   * <p>判定和 {@link #requireAccess} 完全一样。这里是事务的入口，事务注解写在它上面；自己调用 requireAccess 不经过代理，那上面的注解在这条路径上不生效，
+   * 语义并不受影响（两者都是只读）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireRead(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.READ);
+  }
+
+  /**
+   * 这个用户在这个账本上的角色（GR-05）：个人账本和示例账本的所有者是 {@code OWNER}， 其余的（家庭账本、别人的账本、不存在的账本）这次都没有角色。家庭账本的成员角色等
+   * family 模块（F-004）提供。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public Optional<LedgerRole> roleOf(UUID userId, UUID ledgerId) {
+    return ledgers.findById(ledgerId).flatMap(ledger -> roleIn(ledger, userId));
+  }
+
+  /** 个人账本和示例账本：归属用户是本人的时候角色是 OWNER，其余没有角色。 */
+  private static Optional<LedgerRole> roleIn(Ledger ledger, UUID userId) {
+    if (ledger.getType() == LedgerType.FAMILY) {
+      return Optional.empty();
+    }
+    return ledger.getOwnerUserId().filter(userId::equals).map(owner -> LedgerRole.OWNER);
+  }
+}

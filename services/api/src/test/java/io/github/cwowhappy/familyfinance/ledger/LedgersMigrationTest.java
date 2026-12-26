@@ -68,6 +68,7 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
   void oneActivePersonalLedgerPerUser() {
     // LGR-D03（BR-02；设计 3.2 节的 ux_ledgers_owner_user_id_active）
     TestAccounts.TestAccount account = testAccounts.create("lgp" + randomSuffix());
+    dropTestAccountsLedger(account.userId());
     UUID firstLedgerId = UUID.randomUUID();
 
     assertThatCode(() -> insertLedger(firstLedgerId, "PERSONAL", null, account.userId()))
@@ -118,6 +119,7 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
   void duplicateEnabledCurrencyIsRejected() {
     // LGR-D08（设计 3.2 节的 ux_ledger_currencies_ledger_id_currency_code）
     TestAccounts.TestAccount account = testAccounts.create("lgc" + randomSuffix());
+    dropTestAccountsLedger(account.userId());
     UUID ledgerId = UUID.randomUUID();
     assertThatCode(
             () -> {
@@ -173,6 +175,7 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
   void repositoryRoundTripsLedger() {
     // ACC-D11、ACC-D12 的账本部分（数据库规范 6.1；数据模型 3.7 第 1 条）
     TestAccounts.TestAccount account = testAccounts.create("lgd" + randomSuffix());
+    dropTestAccountsLedger(account.userId());
     Instant now = Instant.now(clock);
     Ledger ledger =
         Ledger.createPersonal(
@@ -200,6 +203,7 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
 
     // 别人的账本查不到；状态改成已删除的也不算（只取 ACTIVE）
     TestAccounts.TestAccount other = testAccounts.create("lgo" + randomSuffix());
+    dropTestAccountsLedger(other.userId());
     assertThat(ledgerRepository.findByOwnerUserId(other.userId())).isEmpty();
     UUID deletedLedgerId = UUID.randomUUID();
     insertLedger(deletedLedgerId, "PERSONAL", null, other.userId());
@@ -237,6 +241,16 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
         currencyCode,
         OffsetDateTime.now(ZoneOffset.UTC),
         OffsetDateTime.now(ZoneOffset.UTC));
+  }
+
+  /**
+   * Task 9 起 {@code TestAccounts} 造账号时会顺带建一本状态正常的个人账本；把它标记成已删除， 本用例的名额和按归属用户的查询就只看自己造的账本 （BR-02
+   * 的唯一索引和仓储的查询都只算状态正常的）。
+   */
+  private void dropTestAccountsLedger(UUID userId) {
+    jdbcTemplate.update(
+        "UPDATE ledgers SET status = 'DELETED' WHERE owner_user_id = ?::uuid AND type = 'PERSONAL'",
+        userId.toString());
   }
 
   /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */

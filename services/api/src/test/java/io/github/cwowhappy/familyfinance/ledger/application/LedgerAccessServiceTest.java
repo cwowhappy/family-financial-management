@@ -1,0 +1,131 @@
+package io.github.cwowhappy.familyfinance.ledger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerPermission;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRole;
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerAccessDeniedException;
+import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 账本访问权限的判定。用例是 LGR-U05（设计 1.3；接口设计 4.3、4.4），见 test-cases/个人账本.md。
+ *
+ * <p>仓储用替身，不连数据库：P 属于 zhang，Q 属于 li，R 不存在。
+ */
+class LedgerAccessServiceTest {
+
+  /** 用例里的 T0。 */
+  private static final Instant T0 = Instant.parse("2026-06-01T00:00:00Z");
+
+  private static final UUID ZHANG = UUID.randomUUID();
+
+  private static final UUID LI = UUID.randomUUID();
+
+  /** zhang 的个人账本 P。 */
+  private UUID p;
+
+  /** li 的个人账本 Q。 */
+  private UUID q;
+
+  /** 不存在的账本 R。 */
+  private UUID r;
+
+  private LedgerAccessService service;
+
+  private StubLedgerRepository ledgers;
+
+  @BeforeEach
+  void setUp() {
+    ledgers = new StubLedgerRepository();
+    p = ledgers.putPersonal(UUID.randomUUID(), ZHANG);
+    q = ledgers.putPersonal(UUID.randomUUID(), LI);
+    r = UUID.randomUUID();
+    service = new LedgerAccessService(ledgers, new PermissionMatrixDomainService());
+  }
+
+  @Test
+  @DisplayName("所有者访问自己的账本通过（GR-02）")
+  void ownerPasses() {
+    // LGR-U05：(zhang, P, READ)、(li, Q, READ)、(zhang, P, MANAGE_CATEGORY) 都是通过
+    assertThatCode(() -> service.requireAccess(ZHANG, p, LedgerPermission.READ))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> service.requireAccess(LI, q, LedgerPermission.READ))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> service.requireAccess(ZHANG, p, LedgerPermission.MANAGE_CATEGORY))
+        .doesNotThrowAnyException();
+    // 角色的来源：个人账本的所有者是 OWNER
+    assertThat(service.roleOf(ZHANG, p)).contains(LedgerRole.OWNER);
+  }
+
+  @Test
+  @DisplayName("别人的账本和不存在的账本抛同一个异常，说明也一样，不泄露账本是否存在（GR-03）")
+  void othersLedgerAndUnknownLedgerRaiseTheSameException() {
+    // LGR-U05：(zhang, Q, READ) 和 (zhang, R, READ) 都抛 LedgerAccessDeniedException，
+    // 说明都是同一句“没有权限做这个操作”，从响应上看不出账本是否存在
+    assertThatThrownBy(() -> service.requireAccess(ZHANG, q, LedgerPermission.READ))
+        .isInstanceOf(LedgerAccessDeniedException.class)
+        .hasMessage("没有权限做这个操作");
+    assertThatThrownBy(() -> service.requireAccess(ZHANG, r, LedgerPermission.READ))
+        .isInstanceOf(LedgerAccessDeniedException.class)
+        .hasMessage("没有权限做这个操作");
+  }
+
+  @Test
+  @DisplayName("角色不够抛异常：个人账本的所有者也没有成员档案的权限（GR-05）")
+  void insufficientPermissionRaises() {
+    assertThatThrownBy(
+            () -> service.requireAccess(ZHANG, p, LedgerPermission.MANAGE_MEMBER_PROFILE))
+        .isInstanceOf(LedgerAccessDeniedException.class)
+        .hasMessage("没有权限做这个操作");
+  }
+
+  @Test
+  @DisplayName("不存在的账本没有角色，别人的账本也没有")
+  void unknownLedgerHasNoRole() {
+    assertThat(service.roleOf(ZHANG, r)).isEmpty();
+    assertThat(service.roleOf(ZHANG, q)).isEmpty();
+  }
+
+  /** 账本仓储的替身：账本放在内存的表里。 */
+  private static final class StubLedgerRepository implements LedgerRepository {
+
+    private final Map<UUID, Ledger> rows = new HashMap<>();
+
+    /** 造一本个人账本放进表里（归属用户就是创建人），返回标识。 */
+    UUID putPersonal(UUID id, UUID ownerUserId) {
+      rows.put(id, Ledger.createPersonal(id, UUID.randomUUID(), ownerUserId, ownerUserId, T0));
+      return id;
+    }
+
+    @Override
+    public Ledger save(Ledger ledger) {
+      rows.put(ledger.getId(), ledger);
+      return ledger;
+    }
+
+    @Override
+    public Optional<Ledger> findById(UUID id) {
+      return Optional.ofNullable(rows.get(id));
+    }
+
+    @Override
+    public List<Ledger> findByOwnerUserId(UUID ownerUserId) {
+      return rows.values().stream()
+          .filter(ledger -> ledger.getOwnerUserId().map(ownerUserId::equals).orElse(false))
+          .toList();
+    }
+  }
+}

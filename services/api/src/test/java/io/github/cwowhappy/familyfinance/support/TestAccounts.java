@@ -7,6 +7,7 @@ import io.github.cwowhappy.familyfinance.account.domain.SessionToken;
 import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
+import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -20,6 +21,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>接口测试用它准备已登录的状态：拿 {@link TestAccount#token()} 设 {@code ffm_session} 的 Cookie，拿 {@link
  * TestAccount#password()} 做登录之外的操作（改密码之类的）。口令的散列用测试配置下很便宜的 {@code PasswordHashGateway}。
+ *
+ * <p>造账号时也把注册的其余产物建好：个人账本和账本里的预置分类 （FS-ACC-02 第 1 步；由 {@code LedgerService.createPersonalLedger}
+ * 在它自己的事务里完成）， 账本的标识在 {@link TestAccount#ledgerId()} 里。
  */
 @Component
 public class TestAccounts {
@@ -30,6 +34,8 @@ public class TestAccounts {
 
   private final PasswordHashGateway passwordHashGateway;
 
+  private final LedgerService ledgerService;
+
   private final UuidV7Generator idGenerator;
 
   private final Clock clock;
@@ -38,11 +44,13 @@ public class TestAccounts {
       UserRepository users,
       SessionRepository sessions,
       PasswordHashGateway passwordHashGateway,
+      LedgerService ledgerService,
       UuidV7Generator idGenerator,
       Clock clock) {
     this.users = users;
     this.sessions = sessions;
     this.passwordHashGateway = passwordHashGateway;
+    this.ledgerService = ledgerService;
     this.idGenerator = idGenerator;
     this.clock = clock;
   }
@@ -69,10 +77,34 @@ public class TestAccounts {
         Session.issue(
             idGenerator.next(), user.getId(), token.hash(), TestClients.clientIp(), null, now);
     sessions.save(session);
-    return new TestAccount(user.getId(), username, password, token.value(), session.getId());
+    UUID ledgerId = ledgerService.createPersonalLedger(user.getId(), now).id();
+    return new TestAccount(
+        user.getId(), username, password, token.value(), session.getId(), ledgerId);
   }
 
-  /** 造好的账号：登录要用的几样东西都在。 */
+  /** 给已有的用户再开一个会话：令牌和会话是新的，其余的资料不变。 这时还没有登录的接口，用例里的“换新会话”（换设备再登录）就是它。 */
+  public TestAccount newSession(TestAccount existing) {
+    Objects.requireNonNull(existing, "已有的账号不能为空");
+    SessionToken token = SessionToken.generate(new SecureRandom());
+    Session session =
+        Session.issue(
+            idGenerator.next(),
+            existing.userId(),
+            token.hash(),
+            TestClients.clientIp(),
+            null,
+            Instant.now(clock));
+    sessions.save(session);
+    return new TestAccount(
+        existing.userId(),
+        existing.username(),
+        existing.password(),
+        token.value(),
+        session.getId(),
+        existing.ledgerId());
+  }
+
+  /** 造好的账号：登录要用的几样东西都在，账本的标识也在。 */
   public record TestAccount(
-      UUID userId, String username, String password, String token, UUID sessionId) {}
+      UUID userId, String username, String password, String token, UUID sessionId, UUID ledgerId) {}
 }
