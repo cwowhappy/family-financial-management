@@ -128,7 +128,7 @@ describe("注册表单（WEB-U04 到 WEB-U07）", () => {
     expect(screen.getByRole("button", { name: "注册" })).toBeEnabled();
   });
 
-  it("两次密码不一致就提示，不发请求（WEB-U07）", async () => {
+  it("两次密码不一致就提示在确认密码的输入框下，不发请求（WEB-U07）", async () => {
     renderForm(<RegisterForm />);
     const user = userEvent.setup();
     await user.type(
@@ -140,9 +140,48 @@ describe("注册表单（WEB-U04 到 WEB-U07）", () => {
     await user.type(screen.getByLabelText("确认密码"), "different-horse");
     await user.click(screen.getByRole("button", { name: "注册" }));
 
-    expect(await screen.findByText("两次输入的密码不一致")).toBeInTheDocument();
+    const mismatchError = await screen.findByText("两次输入的密码不一致");
+    // 提示落在确认密码的输入框所在的表单项里，不是表单上方的说明
+    expect(mismatchError.closest(".ant-form-item")).toContainElement(
+      screen.getByText("确认密码"),
+    );
+    expect(mismatchError.closest(".ant-alert")).not.toBeInTheDocument();
     expect(register).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("明细里对得上输入框的落在输入框下，对不上的显示在表单上方（设计 4.4）", async () => {
+    vi.mocked(register).mockRejectedValue(
+      new ApiError("VALIDATION_FAILED", "提交的内容有不符合要求的地方", {
+        details: [
+          {
+            field: "username",
+            code: "SIZE",
+            message: "用户名要 3 到 32 个字符",
+          },
+          {
+            // 注册表单上没有邮箱的输入框，这条明细对不上任何输入框
+            field: "email",
+            code: "PATTERN",
+            message: "邮箱里有不允许的字符",
+          },
+        ],
+      }),
+    );
+    renderForm(<RegisterForm />);
+    await fillAndSubmit();
+
+    // 对得上的落到对应的输入框下
+    const usernameError = await screen.findByText("用户名要 3 到 32 个字符");
+    expect(usernameError.closest(".ant-form-item")).toContainElement(
+      screen.getByLabelText("用户名"),
+    );
+    // 对不上的显示在表单上方，接口的整体说明不重复出现
+    const unmatchedError = screen.getByText("邮箱里有不允许的字符");
+    expect(unmatchedError.closest(".ant-alert")).toBeInTheDocument();
+    expect(
+      screen.queryByText("提交的内容有不符合要求的地方"),
+    ).not.toBeInTheDocument();
   });
 
   it("用户名不符合规则时提示，不发请求", async () => {
