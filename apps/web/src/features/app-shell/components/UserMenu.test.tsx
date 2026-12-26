@@ -44,7 +44,7 @@ describe("用户菜单", () => {
     replace.mockClear();
   });
 
-  it("点退出登录会调接口并回到登录页（logoutCallsApiAndGoesToLogin）", async () => {
+  it("点退出登录会调接口并回到登录页", async () => {
     vi.mocked(logout).mockResolvedValue(undefined);
     renderMenu(<UserMenu user={aUser()} />);
     const user = userEvent.setup();

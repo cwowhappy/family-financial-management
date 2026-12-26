@@ -49,7 +49,7 @@ function aLedger(): LedgerResponse {
 }
 
 describe("应用外壳", () => {
-  it("页头有产品名、首页、设置和账本的名称（showsProductMenuAndLedgerName）", () => {
+  it("页头有产品名、首页、设置和账本的名称", () => {
     renderShell(
       <AppShell user={aUser()} ledger={aLedger()}>
         <p>页面内容</p>
@@ -71,7 +71,7 @@ describe("应用外壳", () => {
     expect(screen.getByText("页面内容")).toBeInTheDocument();
   });
 
-  it("把当前账本交给子组件的客户端组件（providesLedgerToChildren）", () => {
+  it("把当前账本交给子组件的客户端组件", () => {
     function ShowLedgerId() {
       const ledger = useCurrentLedger();
       return <p>子组件读到的账本：{ledger.id}</p>;

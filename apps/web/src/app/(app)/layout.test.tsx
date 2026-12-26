@@ -117,7 +117,7 @@ describe("登录后的布局（WEB-U17、WEB-U18）", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("取账本被要求先改密码时重定向（redirectsWhenLedgersRequirePasswordChange）", async () => {
+  it("取账本被要求先改密码时重定向", async () => {
     requireUser.mockResolvedValue(aUser());
     serverRequest.mockRejectedValue(
       new ApiError("ACC_PASSWORD_CHANGE_REQUIRED", "请先修改密码"),
@@ -130,7 +130,7 @@ describe("登录后的布局（WEB-U17、WEB-U18）", () => {
     expect(redirect).toHaveBeenCalledWith("/change-password");
   });
 
-  it("其余情况把页面包进应用外壳（wrapsPagesInAppShellOtherwise）", async () => {
+  it("其余情况把页面包进应用外壳", async () => {
     requireUser.mockResolvedValue(aUser());
     serverRequest.mockResolvedValue(aLedgerList());
     await renderLayout();

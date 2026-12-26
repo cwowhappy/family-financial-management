@@ -55,7 +55,7 @@ describe("修改密码表单（WEB-U12、WEB-U13）", () => {
     refresh.mockClear();
   });
 
-  it("当前密码、新密码、确认密码都必填，没有发请求（requiresAllThreeFields）", async () => {
+  it("当前密码、新密码、确认密码都必填，没有发请求", async () => {
     renderForm(<ChangePasswordForm next="/" />);
     const user = userEvent.setup();
 
