@@ -49,6 +49,10 @@ jobs:
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
+      - name: 生成的类型没有变化
+        # 从接口服务导出的 openapi.json 重新生成类型，和仓库里的比对（设计 5.4 节）：
+        # 接口变了没有重新导出时，这里失败，提示在本地跑 pnpm gen:api
+        run: pnpm gen:api:check
       - name: 格式
         run: pnpm format:check
       - name: 静态检查
