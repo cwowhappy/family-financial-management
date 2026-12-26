@@ -47,7 +47,19 @@ public class PasswordChangeRequiredFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-    if (isBlocked(request)) {
+    // 判定包在 try 里：解析路由用的路径对畸形的百分号编码会抛 IllegalArgumentException（Tomcat 在进过滤链之前
+    // 就把这类请求回成 400，实际到不了这里），过滤器又排在 ExceptionTranslationFilter 的上游，抛出的异常没有人接；
+    // 在这里按统一的错误结构写出 500（口径和 GlobalExceptionHandler 的未知异常一致）。
+    // filterChain 里的异常不属于这里，放在 try 外面照常上抛。
+    boolean blocked;
+    try {
+      blocked = isBlocked(request);
+    } catch (RuntimeException ex) {
+      log.error("必须先改密码的过滤器出了预料之外的错", ex);
+      errorWriter.writeInternalError(response);
+      return;
+    }
+    if (blocked) {
       log.warn("必须先改密码：{} {}", request.getMethod(), request.getRequestURI());
       errorWriter.write(
           response,
