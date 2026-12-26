@@ -11,7 +11,7 @@ public final class TempPasswordGenerator {
 
   /** 生成用的字符集：大写字母去掉 O 和 I，小写字母去掉 l，数字去掉 0 和 1，共 57 个。 */
   static final String ALPHABET =
-      "ABCDEFGHJKLMNPQRSTUVWXYZ" + "abcdefghijkmnpqrstuvwxyz" + "23456789";
+      "ABCDEFGHJKLMNPQRSTUVWXYZ" + "abcdefghijkmnopqrstuvwxyz" + "23456789";
 
   /** 临时密码的长度（设计 5.2 节）。 */
   private static final int LENGTH = 16;

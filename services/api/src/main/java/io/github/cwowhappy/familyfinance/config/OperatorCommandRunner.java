@@ -63,15 +63,17 @@ public class OperatorCommandRunner implements ApplicationRunner, ExitCodeGenerat
     if (!RESET_PASSWORD.equals(command)) {
       throw new IllegalArgumentException("不支持的运维命令：" + command);
     }
+    String tempPassword;
     try {
-      String tempPassword = passwordResetService.reset(username);
-      System.out.println(USERNAME_LINE_PREFIX + username);
-      System.out.println(TEMP_PASSWORD_LINE_PREFIX + tempPassword);
+      tempPassword = passwordResetService.reset(username);
     } catch (IllegalArgumentException e) {
       // 用户名不存在或格式不合法：说明打到标准错误，退出码非 0（ACC-I53）
       System.err.println(e.getMessage());
       exitCode = EXIT_FAILURE;
+      return;
     }
+    System.out.println(USERNAME_LINE_PREFIX + username);
+    System.out.println(TEMP_PASSWORD_LINE_PREFIX + tempPassword);
   }
 
   @Override

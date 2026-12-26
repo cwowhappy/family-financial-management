@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.account.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.security.SecureRandom;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,26 @@ class TempPasswordGeneratorTest {
       String password = generator.generate(random);
       assertThat(password).hasSize(16).matches(ALLOWED_CHARS + "{16}");
     }
+  }
+
+  @Test
+  @DisplayName("字符集恰好是“大小写字母去掉 O、I、l，数字去掉 0、1”的那一组：57 个、没有重复（设计 5.2 节）")
+  void alphabetIsExactlyTheAllowedSet() {
+    // 正则只查“生成的字符都在允许的集合里”，查不出集合本身多一个或少一个：这里直接比对集合
+    String allLettersAndDigits =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "abcdefghijklmnopqrstuvwxyz" + "0123456789";
+    String expected = sorted(allLettersAndDigits.chars().filter(c -> "OI0l1".indexOf(c) < 0));
+    assertThat(TempPasswordGenerator.ALPHABET).hasSize(57);
+    assertThat(TempPasswordGenerator.ALPHABET.chars().boxed().toList()).doesNotHaveDuplicates();
+    assertThat(sorted(TempPasswordGenerator.ALPHABET.chars())).isEqualTo(expected);
+  }
+
+  /** 把字符流拼成按码点排序的字符串：两个集合相等时排序后的字符串相等。 */
+  private static String sorted(IntStream chars) {
+    return chars
+        .sorted()
+        .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+        .toString();
   }
 
   @Test
