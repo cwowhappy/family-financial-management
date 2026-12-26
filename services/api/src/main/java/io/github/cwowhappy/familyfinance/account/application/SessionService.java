@@ -77,6 +77,18 @@ public class SessionService {
   }
 
   /**
+   * 撤销用户的全部会话（安全设计 3.1 第 4 条）：运维命令重置密码之后所有会话失效，用户要用临时密码重新登录。
+   *
+   * <p>这是一条更新语句：调用方在同一个事务里不要在撤销之后再读会话——持久化上下文里还是旧的快照。
+   *
+   * @return 这次新撤销的行数（已经撤销的保持原来的撤销时间）
+   */
+  @Transactional
+  public int revokeAll(UUID userId, Instant now) {
+    return sessions.revokeAllByUserId(userId, now);
+  }
+
+  /**
    * 用户当前可用的会话（设计 2.2 节的会话列表）：没撤销且没过期，按最近使用时间倒序， 标出哪一个是发这次请求的会话。
    *
    * @param userId 当前的用户

@@ -160,6 +160,27 @@ public class UserService {
     return toResponse(saved);
   }
 
+  /**
+   * 运维命令重置密码（FS-ACC-01 找回密码第 11 步）：换成临时密码的散列值并标记必须先改密码， 撤销用户的全部会话（安全设计 3.1 第 4
+   * 条），审计“运维命令重置密码”。三步在同一个事务里。
+   *
+   * <p>临时密码的生成和散列在 {@code PasswordResetService} 里、事务之外做完，这里只接收结果（设计 1.2 节）。 审计的地址为空：命令不是从 HTTP
+   * 请求发起的（设计 3.2 节）。
+   *
+   * @param userId 重置密码的用户
+   * @param tempPasswordHash 临时密码的散列值
+   * @param now 重置的时刻
+   */
+  @Transactional
+  public void applyOperatorReset(UUID userId, String tempPasswordHash, Instant now) {
+    User user =
+        users.findById(userId).orElseThrow(() -> new IllegalStateException("重置密码的用户不存在：" + userId));
+    user.resetPasswordByOperator(tempPasswordHash);
+    User saved = users.save(user);
+    sessionService.revokeAll(userId, now);
+    auditLogs.recordPasswordResetByOperator(userId, saved.getUsername().value(), now);
+  }
+
   /** 从聚合抄出字段（代码规范 3.6）：接口层不碰领域对象。 */
   private static UserResponse toResponse(User user) {
     return new UserResponse(
