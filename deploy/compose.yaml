@@ -65,6 +65,9 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-test}
       # 注册要邀请码（安全设计第 9 章），没有配置接口服务起不来；生成办法见 .env.example
       REGISTRATION_INVITE_CODE: ${REGISTRATION_INVITE_CODE:?请在 .env 里设置 REGISTRATION_INVITE_CODE}
+      # 注册的限流（次/分钟）：默认 5 和接口服务自己的默认一致（Spring 宽松绑定到
+      # app.security.rate-limit.register-per-minute），生产不受影响；整套环境跑端到端测试时调大
+      APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE: ${APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE:-5}
       # 账号和密码跟 PostgreSQL 的一致，所以不单独配置
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?请在 .env 里设置 POSTGRES_DB}
       DB_USERNAME: ${POSTGRES_USER:?请在 .env 里设置 POSTGRES_USER}
