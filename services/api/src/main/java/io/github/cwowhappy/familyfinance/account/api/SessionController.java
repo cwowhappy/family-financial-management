@@ -5,6 +5,7 @@ import io.github.cwowhappy.familyfinance.account.application.dto.SessionListResp
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.time.Instant;
@@ -61,6 +62,8 @@ public class SessionController {
    * @param response 结束的是当前会话时把 Cookie 清掉
    * @return 204，没有正文
    */
+  // springdoc 从 ResponseEntity.noContent() 推断不出状态码，默认写成 200，这里显式声明（API-C01）
+  @ApiResponse(responseCode = "204", description = "会话已结束，没有返回的内容")
   @DeleteMapping(PATH_SESSION)
   public ResponseEntity<Void> revoke(
       @PathVariable UUID sessionId, CurrentUser current, HttpServletResponse response) {

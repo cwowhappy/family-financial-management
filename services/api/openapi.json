@@ -297,7 +297,7 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -305,7 +305,7 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "注册成功，返回新建的用户"
           }
         },
         "tags" : [ "auth-controller" ]
@@ -357,8 +357,8 @@
           }
         } ],
         "responses" : {
-          "200" : {
-            "description" : "OK"
+          "204" : {
+            "description" : "会话已结束，没有返回的内容"
           }
         },
         "tags" : [ "session-controller" ]

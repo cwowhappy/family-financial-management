@@ -8,6 +8,7 @@ import io.github.cwowhappy.familyfinance.account.application.dto.LoginResult;
 import io.github.cwowhappy.familyfinance.account.application.dto.RegisterRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -48,6 +49,8 @@ public class AuthController {
    * @param request 注册的内容（邀请码、用户名、口令、可选的昵称）
    * @return 新注册的用户
    */
+  // springdoc 从 ResponseEntity.status(CREATED) 推断不出状态码，默认写成 200，这里显式声明（API-C01）
+  @ApiResponse(responseCode = "201", description = "注册成功，返回新建的用户")
   @PostMapping(value = PATH_REGISTER, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<UserResponse> register(
       @Valid @RequestBody RegisterRequest request,
