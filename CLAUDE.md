@@ -119,7 +119,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 业务模块接上来就会经过它们，不用各写一套：
 
 - **请求标识**：`RequestIdFilter` 给每个请求一个 `X-Request-Id`，写进这条请求的每一条日志，也写进错误响应。请求日志只记方法、路径、状态码和耗时。
-- **默认拒绝**：`SecurityConfig` 里除了健康检查（以及 `local` 配置下公开的接口文档），所有接口都要认证，没有登录返回 401。
+- **默认拒绝**：`SecurityConfig` 里除了公开的路径（健康检查、注册、登录、退出登录，以及 `local` 配置下公开的接口文档），所有接口都要认证，没有登录返回 401。
 - **统一的错误响应**：领域的规则不满足时抛出 `DomainException` 的子类（定义在模块的 `domain/exception` 下，带错误码），由 `GlobalExceptionHandler` 转换成 `{ code, message, details, requestId }`。业务规则的错误码一律是 422。参数校验失败是 `VALIDATION_FAILED`，`details` 里每一项的 `code` 由 Bean Validation 的约束名转来，例如 `NotBlank` 变成 `NOT_BLANK`。`message` 是给人看的中文，可以直接展示给用户。
 - **JSON**：`JsonConfig` 把所有 `BigDecimal` 在响应里输出成十进制的字符串，例如 `"1234.56"`，DTO 里不用逐个字段加注解。请求里字符串和数字都接受。
 - **表结构**：只由 Flyway 的迁移创建（`src/main/resources/db/migration`，文件名 `V<四位序号>__<英文描述>.sql`），Hibernate 只做核对（`ddl-auto: validate`）。只在测试里用的迁移放在 `db/migration/test`。已经合并进 `main` 的迁移只追加、不修改，并且要向前兼容，因为应用回滚之后还要能运行。
