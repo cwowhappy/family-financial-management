@@ -10,31 +10,31 @@ export type ChangePasswordRequest = {
 };
 
 export type CurrentLedgerResponse = {
-    currentLedgerId?: string;
+    currentLedgerId: string;
 };
 
 export type EmptyResponse = unknown;
 
 export type HealthResponse = {
-    service?: string;
-    status?: string;
-    version?: string;
+    service: string;
+    status: string;
+    version: string;
 };
 
 export type LedgerListResponse = {
-    currentLedgerId?: string;
-    items?: Array<LedgerResponse>;
+    currentLedgerId: string;
+    items: Array<LedgerResponse>;
 };
 
 export type LedgerResponse = {
-    baseCurrency?: string;
-    createdAt?: string;
-    enabledCurrencies?: Array<string>;
-    icon?: string;
-    id?: string;
-    name?: string;
-    status?: 'ACTIVE' | 'DELETED';
-    type?: 'PERSONAL' | 'FAMILY' | 'SAMPLE';
+    baseCurrency: string;
+    createdAt: string;
+    enabledCurrencies: Array<string>;
+    icon: string;
+    id: string;
+    name: string;
+    status: 'ACTIVE' | 'DELETED';
+    type: 'PERSONAL' | 'FAMILY' | 'SAMPLE';
 };
 
 export type LoginRequest = {
@@ -54,25 +54,25 @@ export type SelectCurrentLedgerRequest = {
 };
 
 export type SessionListResponse = {
-    items?: Array<SessionResponse>;
+    items: Array<SessionResponse>;
 };
 
 export type SessionResponse = {
-    createdAt?: string;
-    expiresAt?: string;
-    id?: string;
-    ipAddress?: string;
-    isCurrent?: boolean;
-    lastUsedAt?: string;
-    userAgent?: string;
+    createdAt: string;
+    expiresAt: string;
+    id: string;
+    ipAddress: string | null;
+    isCurrent: boolean;
+    lastUsedAt: string;
+    userAgent: string | null;
 };
 
 export type UserResponse = {
-    createdAt?: string;
-    id?: string;
-    mustChangePassword?: boolean;
-    nickname?: string;
-    username?: string;
+    createdAt: string;
+    id: string;
+    mustChangePassword: boolean;
+    nickname: string;
+    username: string;
 };
 
 export type LoginData = {
