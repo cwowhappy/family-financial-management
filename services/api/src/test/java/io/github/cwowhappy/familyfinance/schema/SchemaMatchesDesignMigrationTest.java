@@ -89,7 +89,8 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
                 + TABLE_LIST
                 + ") ORDER BY table_name, ordinal_position");
     Map<String, List<String>> actual = groupActualColumns(rows);
-    Map<String, List<String>> expected = readExpectedRows("expected-columns.csv", 3);
+    Map<String, List<String>> expected =
+        readExpectedRows("expected-columns.csv", "table,column,type,nullable", 3);
 
     // 每张表的列逐行相等：列名、类型（变长的带长度）、可空性，顺序就是表里的列序
     for (String table : BUSINESS_TABLES) {
@@ -115,7 +116,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           .computeIfAbsent(String.valueOf(row.get("tablename")), key -> new HashSet<>())
           .add(String.valueOf(row.get("indexname")));
     }
-    Map<String, List<String>> expected = readExpectedRows("expected-indexes.csv", 1);
+    Map<String, List<String>> expected = readExpectedRows("expected-indexes.csv", "table,index", 1);
 
     for (String table : BUSINESS_TABLES) {
       assertThat(actual.get(table))
@@ -197,10 +198,11 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   }
 
   /**
-   * 读入期望的行，跳过井号开头的注释行和第一行的列名；按表归组，保持文件里的行序。 表名是第一列，键是其后 {@code keyColumns} 列并成的
-   * “列名,类型,可空性”（columns）或索引名（indexes）。
+   * 读入期望的行：井号开头是注释，跳过；第一行是表头（{@code expectedHeader}），先校验它的内容，不对就断言失败， 之后的行全部当数据。按表归组，保持文件里的行序。
+   * 表名是第一列，键是其后 {@code keyColumns} 列并成的 “列名,类型,可空性”（columns）或索引名（indexes）。
    */
-  private static Map<String, List<String>> readExpectedRows(String resource, int keyColumns) {
+  private static Map<String, List<String>> readExpectedRows(
+      String resource, String expectedHeader, int keyColumns) {
     var source =
         new InputStreamReader(
             Objects.requireNonNull(
@@ -209,9 +211,14 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
             StandardCharsets.UTF_8);
     try (BufferedReader reader = new BufferedReader(source)) {
       Map<String, List<String>> grouped = new TreeMap<>();
-      reader
-          .lines()
-          .filter(line -> !line.isBlank() && !line.startsWith("#") && !line.startsWith("table,"))
+      List<String> lines =
+          reader.lines().filter(line -> !line.isBlank() && !line.startsWith("#")).toList();
+      assertThat(lines)
+          .as("期望清单 %s 的第一行要是表头 %s", resource, expectedHeader)
+          .first()
+          .isEqualTo(expectedHeader);
+      lines.stream()
+          .skip(1)
           .map(line -> line.split(",", -1))
           .forEach(fields -> {
             String table = fields[0];

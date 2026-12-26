@@ -86,7 +86,10 @@ class CategoryTemplateSeedTest extends AbstractIntegrationTest {
     return values;
   }
 
-  /** 读入期望的种子行，跳过井号开头的注释行和第一行的列名。 */
+  /** 期望清单的表头：先校验第一行就是它，之后的行全部当数据。 */
+  private static final String EXPECTED_HEADER = "type,name,passive,principal";
+
+  /** 读入期望的种子行：井号开头是注释，跳过；第一行是表头，校验它的内容，不对就断言失败。 */
   private static List<String[]> readExpectedRows() {
     var source =
         new InputStreamReader(
@@ -96,11 +99,10 @@ class CategoryTemplateSeedTest extends AbstractIntegrationTest {
                 "预置分类的期望清单缺失"),
             StandardCharsets.UTF_8);
     try (BufferedReader reader = new BufferedReader(source)) {
-      return reader
-          .lines()
-          .filter(line -> !line.isBlank() && !line.startsWith("#") && !line.startsWith("type,"))
-          .map(line -> line.split(","))
-          .toList();
+      List<String> lines =
+          reader.lines().filter(line -> !line.isBlank() && !line.startsWith("#")).toList();
+      assertThat(lines).as("期望清单的第一行要是表头 %s", EXPECTED_HEADER).first().isEqualTo(EXPECTED_HEADER);
+      return lines.stream().skip(1).map(line -> line.split(",")).toList();
     } catch (IOException e) {
       throw new IllegalStateException("预置分类的期望清单读取失败", e);
     }
