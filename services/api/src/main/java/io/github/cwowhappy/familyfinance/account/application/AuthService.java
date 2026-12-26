@@ -49,8 +49,6 @@ public class AuthService {
 
   private final UserService userService;
 
-  private final SessionService sessionService;
-
   private final AuditLogService auditLogs;
 
   private final LoginFailureGateway loginFailures;
@@ -67,7 +65,6 @@ public class AuthService {
       PasswordHashGateway passwordHash,
       UserRepository users,
       UserService userService,
-      SessionService sessionService,
       AuditLogService auditLogs,
       LoginFailureGateway loginFailures,
       Clock clock) {
@@ -76,7 +73,6 @@ public class AuthService {
     this.passwordHash = passwordHash;
     this.users = users;
     this.userService = userService;
-    this.sessionService = sessionService;
     this.auditLogs = auditLogs;
     this.loginFailures = loginFailures;
     this.clock = clock;
@@ -106,7 +102,10 @@ public class AuthService {
     try {
       return userService.register(username, passwordHash, request.nickname(), client, now);
     } catch (DataIntegrityViolationException e) {
-      // 唯一约束兜底：并发注册同一个用户名，恰好一个成功，另一个走到这里（ACC-I58）
+      // 唯一约束兜底：并发注册同一个用户名，恰好一个成功，另一个走到这里（ACC-I58）。
+      // 已知的取舍（评审记录的遗留问题）：不在应用层按约束名甄别——那要引用 Hibernate 或驱动的
+      // 类型，违反分层规则；同一事务里其它插入若因程序缺陷撞了别的约束，也会被翻成
+      // “用户名已占用”，但那些插入没有用户可控的输入，触发只可能是缺陷本身。
       throw new UsernameTakenException();
     }
   }
@@ -163,20 +162,13 @@ public class AuthService {
   }
 
   /**
-   * 退出登录（安全设计 3.1 第 4 条，设计 2.1 节）：结束会话并记审计。没带或 Cookie 已失效的请求 由 Controller 直接返回 200，不会走到这里。
+   * 退出登录（安全设计 3.1 第 4 条，设计 2.1 节）：结束会话并记审计，两步在 {@link UserService#logout} 的同一个事务里。 没带或 Cookie
+   * 已失效的请求由 Controller 直接返回 200，不会走到这里。
    *
    * <p>用户和会话的标识由 Controller 从认证结果里拆出来传进来（设计 2.4 节）；应用服务不碰 {@code SecurityContextHolder} 和 {@code
    * HttpServletRequest}（代码规范 3.8）。
    */
   public void logout(UUID userId, UUID sessionId, ClientInfo client) {
-    Instant now = Instant.now(clock);
-    String username =
-        users
-            .findById(userId)
-            .map(user -> user.getUsername().value())
-            // 会话带着指向 users 的外键，这个分支正常走不到；审计的对象不能为空，兜底用标识
-            .orElse(userId.toString());
-    sessionService.revoke(sessionId, userId, now);
-    auditLogs.recordLogout(userId, username, client, now);
+    userService.logout(userId, sessionId, client, Instant.now(clock));
   }
 }

@@ -423,7 +423,8 @@ class LoginIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("格式不合法的用户名当作不存在：统一 422、ACC_INVALID_CREDENTIALS，不报校验错也不报 500（ACC-I63）")
   void invalidUsernameFormatIsGenericError() throws Exception {
     address = TestClients.clientIp();
-    List<String> usernames = List.of(" zhang", "1abc", "a".repeat(200));
+    // 请求上没有用户名的长度上限：超过 200 个字符的也走同一个口径（服务端的 Username 拒绝它），不报校验错也不报 500
+    List<String> usernames = List.of(" zhang", "1abc", "a".repeat(200), "a".repeat(300));
 
     for (String username : usernames) {
       HttpResponse<String> response = login(username, "whatever-1");

@@ -64,9 +64,26 @@ public class UserService {
     User user = User.register(idGenerator.next(), username, passwordHash, nickname, now);
     users.save(user);
     ledgerService.createPersonalLedger(user.getId(), now);
-    SessionToken token = sessionService.issue(user.getId(), false, client, now);
+    SessionToken token = sessionService.issue(user.getId(), client, now);
     auditLogs.recordLoginSuccess(user.getId(), username.value(), client, now);
     return new LoginResult(toResponse(user), token.value());
+  }
+
+  /**
+   * 退出登录（安全设计 3.1 第 4 条）：结束会话并写“退出登录”的审计。两步在同一个事务里， 审计和会话的撤销同生共死（审计日志的口径：由用例在同一个事务里调用）。
+   *
+   * <p>没带或 Cookie 已失效的请求由 Controller 直接返回 200，不会走到这里。
+   */
+  @Transactional
+  public void logout(UUID userId, UUID sessionId, ClientInfo client, Instant now) {
+    String username =
+        users
+            .findById(userId)
+            .map(user -> user.getUsername().value())
+            // 会话带着指向 users 的外键，这个分支正常走不到；审计的对象不能为空，兜底用标识
+            .orElse(userId.toString());
+    sessionService.revoke(sessionId, userId, now);
+    auditLogs.recordLogout(userId, username, client, now);
   }
 
   /**
@@ -100,8 +117,7 @@ public class UserService {
             .orElseThrow(() -> new IllegalStateException("刚刚通过口令校验的用户不存在：" + userId));
     user.recordLoginSuccess();
     User saved = users.save(user);
-    SessionToken token =
-        sessionService.issue(userId, saved.isPasswordChangeRequired(), client, now);
+    SessionToken token = sessionService.issue(userId, client, now);
     auditLogs.recordLoginSuccess(userId, saved.getUsername().value(), client, now);
     return new LoginResult(toResponse(saved), token.value());
   }

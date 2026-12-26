@@ -33,17 +33,13 @@ public class SessionService {
   /**
    * 签发会话（安全设计 3.1）：生成 32 字节的令牌，记下散列值、登录的地址和客户端，有效期 30 天。
    *
-   * <p>{@code passwordChangeRequired} 记录签发那一刻用户是否处在“必须先改密码”的状态；会话本身不保存这个状态， 是否放行由每次请求按用户的当前状态判定（设计
-   * 2.4 节）。
-   *
    * @param userId 登录的用户
    * @param client 登录的客户端，地址和客户端标识都可空
    * @param now 签发的时刻
    * @return 新令牌：值进 Cookie，散列值已随聚合落库
    */
   @Transactional
-  public SessionToken issue(
-      UUID userId, boolean passwordChangeRequired, ClientInfo client, Instant now) {
+  public SessionToken issue(UUID userId, ClientInfo client, Instant now) {
     SessionToken token = SessionToken.generate(random);
     Session session =
         Session.issue(

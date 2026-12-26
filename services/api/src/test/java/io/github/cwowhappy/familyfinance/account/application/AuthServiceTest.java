@@ -76,7 +76,6 @@ class AuthServiceTest {
             hashGateway,
             users,
             userService,
-            null,
             auditLogs,
             loginFailures,
             Clock.fixed(T0, ZoneOffset.UTC));
