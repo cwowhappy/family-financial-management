@@ -130,7 +130,8 @@ describe("修改密码表单（WEB-U12、WEB-U13）", () => {
     expect(changePassword).not.toHaveBeenCalled();
   });
 
-  it("传入成功回调时不跳转，清空表单，改由调用方处理成功的结果（Task 19 的设置页用）", async () => {
+  // Task 19 的设置页用这个扩展点：成功后留在本页，由调用方提示结果
+  it("传入成功回调时不跳转，清空表单，改由调用方处理成功的结果", async () => {
     const onSuccess = vi.fn();
     vi.mocked(changePassword).mockResolvedValue(aUser());
     renderForm(<ChangePasswordForm next="/" onSuccess={onSuccess} />);

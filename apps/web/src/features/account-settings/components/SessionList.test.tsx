@@ -132,7 +132,8 @@ describe("会话列表（WEB-U10、WEB-U11）", () => {
     expect(screen.getByText("客户端：—")).toBeInTheDocument();
   });
 
-  it("取数失败时显示接口返回的说明（Task 19 评审轻微 2）", async () => {
+  // Task 19 评审轻微 2：取数失败的提示分支此前零覆盖
+  it("取数失败时显示接口返回的说明", async () => {
     vi.mocked(fetchSessions).mockRejectedValue(
       new ApiError("NETWORK_ERROR", "连接不上服务，请检查网络后重试"),
     );

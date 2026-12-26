@@ -8,7 +8,8 @@ describe("会话时间的显示格式", () => {
     expect(formatDateTime(iso)).toBe("2026年1月5日 08:30");
   });
 
-  it("解析不出的字符串显示占位符（Task 19 评审轻微 5）", () => {
+  // Task 19 评审轻微 5：坏数据不能把整个列表拖崩
+  it("解析不出的字符串显示占位符", () => {
     expect(formatDateTime("不是时间")).toBe("—");
   });
 });
