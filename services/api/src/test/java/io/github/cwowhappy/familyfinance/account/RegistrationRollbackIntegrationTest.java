@@ -6,23 +6,20 @@ import static org.mockito.Mockito.doThrow;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.application.CategorySetupService;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.ErrorResponseAssert;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestClients;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
+import io.github.cwowhappy.familyfinance.support.TestNames;
+import io.github.cwowhappy.familyfinance.support.TestRequests;
 import java.net.http.HttpResponse;
-import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -47,7 +44,12 @@ class RegistrationRollbackIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  private TestRequests requests;
+
+  @BeforeEach
+  void setUpRequests() {
+    requests = new TestRequests(port, objectMapper);
+  }
 
   @Test
   @DisplayName("复制预置分类失败时注册整体回滚：500 且正文没有内部细节，四张表里都没有这个用户（ACC-I57）")
@@ -55,41 +57,26 @@ class RegistrationRollbackIntegrationTest extends AbstractIntegrationTest {
     doThrow(new IllegalStateException("复制预置分类失败"))
         .when(categorySetupService)
         .copyPresetCategories(any());
-    String username = "rollback" + UUID.randomUUID().toString().substring(0, 8);
+    String username = "rollback" + TestNames.randomSuffix();
     Map<String, Object> body =
         Map.of("inviteCode", INVITE_CODE, "username", username, "password", PASSWORD);
     int categoriesBefore = categoryCount();
 
     HttpResponse<String> response =
-        postJson("/api/v1/auth/register", objectMapper.writeValueAsString(body));
+        requests.postJson(
+            TestClients.clientIp(), "/api/v1/auth/register", objectMapper.writeValueAsString(body));
 
     // 500、INTERNAL_ERROR，正文没有内部的细节（接口设计 5.2 节）
     assertThat(response.statusCode()).isEqualTo(500);
-    Map<String, Object> error =
-        objectMapper.readValue(response.body(), new TypeReference<Map<String, Object>>() {});
-    assertThat(error.get("code")).isEqualTo("INTERNAL_ERROR");
-    assertThat(error.get("message")).isEqualTo("服务端出了问题，请稍后再试");
-    assertThat((List<?>) error.get("details")).isEmpty();
+    ErrorResponseAssert error = new ErrorResponseAssert(response, objectMapper);
+    assertThat(error.code()).isEqualTo("INTERNAL_ERROR");
+    assertThat(error.message()).isEqualTo("服务端出了问题，请稍后再试");
+    assertThat(error.details()).isEqualTo("[]");
     // 整体回滚：这个用户的行一张表里都没有（users、sessions、ledgers、categories）
     assertThat(userCount(username)).isZero();
     assertThat(relatedCount("sessions", username)).isZero();
     assertThat(relatedCount("ledgers", username)).isZero();
     assertThat(categoryCount()).isEqualTo(categoriesBefore);
-  }
-
-  /** 从这条用例自己的地址发一个 JSON 的 POST（限流按地址计数，用例之间不串）。 */
-  private HttpResponse<String> postJson(String path, String jsonBody) throws Exception {
-    HttpRequest request =
-        HttpRequest.newBuilder(uri(path))
-            .header("X-Forwarded-For", TestClients.clientIp())
-            .header(HttpHeaders.CONTENT_TYPE, "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
-            .build();
-    return client.send(request, HttpResponse.BodyHandlers.ofString());
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
   }
 
   /** 某个用户名的用户行数。 */

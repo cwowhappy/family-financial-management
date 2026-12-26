@@ -2,23 +2,20 @@ package io.github.cwowhappy.familyfinance.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.classic.spi.IThrowableProxy;
-import ch.qos.logback.core.read.ListAppender;
 import io.github.cwowhappy.familyfinance.account.api.SessionCookies;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.ErrorResponseAssert;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClients;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
+import io.github.cwowhappy.familyfinance.support.TestLogs;
+import io.github.cwowhappy.familyfinance.support.TestNames;
+import io.github.cwowhappy.familyfinance.support.TestRequests;
 import java.net.http.HttpResponse;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,15 +27,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -67,10 +63,15 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  private TestRequests requests;
 
   /** 这条用例自己的客户端地址：限流的计数不会在用例之间串。 */
   private String address;
+
+  @BeforeEach
+  void setUpRequests() {
+    requests = new TestRequests(port, objectMapper);
+  }
 
   @AfterEach
   void resetClock() {
@@ -81,10 +82,13 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("注册成功：201、用户对象、Cookie、数据库里只有散列值和 32 字节的令牌散列，有一条登录成功的审计（ACC-I01）")
   void registerCreatesUserSessionLedgerAndCookie() throws Exception {
     address = TestClients.clientIp();
-    String username = "Zhang" + suffix();
+    String username = "Zhang" + TestNames.randomSuffix();
 
     HttpResponse<String> response =
-        postJson("/api/v1/auth/register", registerBody(INVITE_CODE, username, PASSWORD, null));
+        requests.postJson(
+            address,
+            "/api/v1/auth/register",
+            requests.registerBody(INVITE_CODE, username, PASSWORD, null));
 
     assertThat(response.statusCode()).isEqualTo(201);
     UserResponse user = objectMapper.readValue(response.body(), UserResponse.class);
@@ -124,11 +128,14 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("邀请码错了是 422、ACC_INVITE_CODE_INVALID，什么都没留下；改对了重发就成功（ACC-I02）")
   void wrongInviteCodeIsRejectedAndRetryable() throws Exception {
     address = TestClients.clientIp();
-    String username = "retry" + suffix();
+    String username = "retry" + TestNames.randomSuffix();
     List<Integer> countsBefore = tableCounts();
 
     HttpResponse<String> rejected =
-        postJson("/api/v1/auth/register", registerBody("wrong-code", username, PASSWORD, null));
+        requests.postJson(
+            address,
+            "/api/v1/auth/register",
+            requests.registerBody("wrong-code", username, PASSWORD, null));
 
     assertThat(rejected.statusCode()).isEqualTo(422);
     ErrorResponseAssert error = new ErrorResponseAssert(rejected, objectMapper);
@@ -137,7 +144,10 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     assertThat(tableCounts()).isEqualTo(countsBefore);
 
     HttpResponse<String> retried =
-        postJson("/api/v1/auth/register", registerBody(INVITE_CODE, username, PASSWORD, null));
+        requests.postJson(
+            address,
+            "/api/v1/auth/register",
+            requests.registerBody(INVITE_CODE, username, PASSWORD, null));
 
     assertThat(retried.statusCode()).isEqualTo(201);
     assertThat(tableCounts())
@@ -149,13 +159,14 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("用户名不分大小写：已有之后再注册大写的同一个名字是 422、ACC_USERNAME_TAKEN（ACC-I03）")
   void usernameIsTakenIgnoringCase() throws Exception {
     address = TestClients.clientIp();
-    String username = "taken" + suffix();
+    String username = "taken" + TestNames.randomSuffix();
     testAccounts.create(username);
 
     HttpResponse<String> response =
-        postJson(
+        requests.postJson(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, username.toUpperCase(), PASSWORD, null));
+            requests.registerBody(INVITE_CODE, username.toUpperCase(), PASSWORD, null));
 
     assertThat(response.statusCode()).isEqualTo(422);
     assertThat(new ErrorResponseAssert(response, objectMapper).code())
@@ -182,15 +193,17 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
       // 六次请求各自用自己的地址：注册限到每个地址每分钟 5 次，这条用例和限流无关
       address = TestClients.clientIp();
       HttpResponse<String> response =
-          postJson(
-              "/api/v1/auth/register", registerBody(INVITE_CODE, c.username(), PASSWORD, null));
+          requests.postJson(
+              address,
+              "/api/v1/auth/register",
+              requests.registerBody(INVITE_CODE, c.username(), PASSWORD, null));
 
-      assertThat(response.statusCode()).as("用户名 %s", describe(c.username())).isEqualTo(422);
+      assertThat(response.statusCode()).as("用户名「%s」", c.username()).isEqualTo(422);
       ErrorResponseAssert error = new ErrorResponseAssert(response, objectMapper);
-      assertThat(error.code()).as("用户名 %s", describe(c.username())).isEqualTo("VALIDATION_FAILED");
-      assertThat(error.fields()).as("用户名 %s", describe(c.username())).containsOnly("username");
+      assertThat(error.code()).as("用户名「%s」", c.username()).isEqualTo("VALIDATION_FAILED");
+      assertThat(error.fields()).as("用户名「%s」", c.username()).containsOnly("username");
       assertThat(error.codes())
-          .as("用户名 %s", describe(c.username()))
+          .as("用户名「%s」", c.username())
           .containsExactlyInAnyOrder(c.expectedCodes().split(","));
     }
   }
@@ -208,17 +221,22 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
 
     for (Case c : cases) {
       HttpResponse<String> response =
-          postJson(
+          requests.postJson(
+              address,
               "/api/v1/auth/register",
-              registerBody(INVITE_CODE, "pw" + suffix(), c.password(), null));
+              requests.registerBody(
+                  INVITE_CODE, "pw" + TestNames.randomSuffix(), c.password(), null));
 
-      assertThat(response.statusCode()).as("口令 %s", describe(c.password())).isEqualTo(422);
+      // 断言消息里只说长度，不说口令的内容（口令不进任何输出）
+      String label =
+          c.password() == null
+              ? "缺失"
+              : "长度 " + c.password().codePointCount(0, c.password().length());
+      assertThat(response.statusCode()).as("口令%s", label).isEqualTo(422);
       ErrorResponseAssert error = new ErrorResponseAssert(response, objectMapper);
-      assertThat(error.code()).as("口令 %s", describe(c.password())).isEqualTo("VALIDATION_FAILED");
-      assertThat(error.fields()).as("口令 %s", describe(c.password())).containsOnly("password");
-      assertThat(error.codes())
-          .as("口令 %s", describe(c.password()))
-          .containsExactly(c.expectedCode());
+      assertThat(error.code()).as("口令%s", label).isEqualTo("VALIDATION_FAILED");
+      assertThat(error.fields()).as("口令%s", label).containsOnly("password");
+      assertThat(error.codes()).as("口令%s", label).containsExactly(c.expectedCode());
     }
   }
 
@@ -228,9 +246,11 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     address = TestClients.clientIp();
 
     HttpResponse<String> response =
-        postJson(
+        requests.postJson(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, "weak" + suffix(), "password", null));
+            requests.registerBody(
+                INVITE_CODE, "weak" + TestNames.randomSuffix(), "password", null));
 
     assertThat(response.statusCode()).isEqualTo(422);
     ErrorResponseAssert error = new ErrorResponseAssert(response, objectMapper);
@@ -242,12 +262,13 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("口令和用户名相同（不分大小写）是 422、ACC_PASSWORD_EQUALS_USERNAME（ACC-I07）")
   void passwordEqualToUsernameIsRejected() throws Exception {
     address = TestClients.clientIp();
-    String username = "self" + suffix();
+    String username = "self" + TestNames.randomSuffix();
 
     HttpResponse<String> response =
-        postJson(
+        requests.postJson(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, username, username.toUpperCase(), null));
+            requests.registerBody(INVITE_CODE, username, username.toUpperCase(), null));
 
     assertThat(response.statusCode()).isEqualTo(422);
     assertThat(new ErrorResponseAssert(response, objectMapper).code())
@@ -260,8 +281,10 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     address = TestClients.clientIp();
 
     HttpResponse<String> tooShort =
-        postJson(
-            "/api/v1/auth/register", registerBody(INVITE_CODE, "len" + suffix(), "abc1234", null));
+        requests.postJson(
+            address,
+            "/api/v1/auth/register",
+            requests.registerBody(INVITE_CODE, "len" + TestNames.randomSuffix(), "abc1234", null));
     assertThat(tooShort.statusCode()).isEqualTo(422);
     ErrorResponseAssert shortError = new ErrorResponseAssert(tooShort, objectMapper);
     assertThat(shortError.code()).isEqualTo("VALIDATION_FAILED");
@@ -269,16 +292,20 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     assertThat(shortError.codes()).containsExactly("SIZE");
 
     HttpResponse<String> tooLong =
-        postJson(
+        requests.postJson(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, "lon" + suffix(), "x".repeat(65), null));
+            requests.registerBody(
+                INVITE_CODE, "lon" + TestNames.randomSuffix(), "x".repeat(65), null));
     assertThat(tooLong.statusCode()).isEqualTo(422);
     assertThat(new ErrorResponseAssert(tooLong, objectMapper).fields()).containsOnly("password");
 
     HttpResponse<String> emojis =
-        postJson(
+        requests.postJson(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, "emo" + suffix(), "😀".repeat(32), null));
+            requests.registerBody(
+                INVITE_CODE, "emo" + TestNames.randomSuffix(), "😀".repeat(32), null));
     assertThat(emojis.statusCode()).isEqualTo(201);
   }
 
@@ -288,9 +315,11 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     address = TestClients.clientIp();
 
     HttpResponse<String> response =
-        postJson(
+        requests.postJson(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, "nick" + suffix(), PASSWORD, "昵".repeat(21)));
+            requests.registerBody(
+                INVITE_CODE, "nick" + TestNames.randomSuffix(), PASSWORD, "昵".repeat(21)));
 
     assertThat(response.statusCode()).isEqualTo(422);
     ErrorResponseAssert error = new ErrorResponseAssert(response, objectMapper);
@@ -307,9 +336,11 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     // 前 5 次：邀请码错的 422，说明都过了限流这一关（也不往数据库里写东西）
     for (int i = 0; i < 5; i++) {
       HttpResponse<String> response =
-          postJson(
+          requests.postJson(
+              address,
               "/api/v1/auth/register",
-              registerBody("wrong-code", "lim" + suffix(), PASSWORD, null));
+              requests.registerBody(
+                  "wrong-code", "lim" + TestNames.randomSuffix(), PASSWORD, null));
       assertThat(response.statusCode()).as("第 %d 次", i + 1).isEqualTo(422);
       assertThat(new ErrorResponseAssert(response, objectMapper).code())
           .as("第 %d 次", i + 1)
@@ -317,8 +348,10 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     }
 
     HttpResponse<String> limited =
-        postJson(
-            "/api/v1/auth/register", registerBody("wrong-code", "lim" + suffix(), PASSWORD, null));
+        requests.postJson(
+            address,
+            "/api/v1/auth/register",
+            requests.registerBody("wrong-code", "lim" + TestNames.randomSuffix(), PASSWORD, null));
 
     assertThat(limited.statusCode()).isEqualTo(429);
     assertThat(new ErrorResponseAssert(limited, objectMapper).code()).isEqualTo("RATE_LIMITED");
@@ -330,12 +363,13 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("同源但内容类型不是 JSON 的注册是 403、FORBIDDEN，没有创建用户（ACC-I11）")
   void nonJsonRegisterIs403() throws Exception {
     address = TestClients.clientIp();
-    String username = "form" + suffix();
+    String username = "form" + TestNames.randomSuffix();
 
     HttpResponse<String> response =
-        post(
+        requests.post(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, username, PASSWORD, null),
+            requests.registerBody(INVITE_CODE, username, PASSWORD, null),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/x-www-form-urlencoded"));
 
     assertThat(response.statusCode()).isEqualTo(403);
@@ -347,12 +381,13 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("带 Sec-Fetch-Site: cross-site 的注册是 403、FORBIDDEN，没有创建用户（ACC-I12）")
   void crossSiteRegisterIs403() throws Exception {
     address = TestClients.clientIp();
-    String username = "cross" + suffix();
+    String username = "cross" + TestNames.randomSuffix();
 
     HttpResponse<String> response =
-        post(
+        requests.post(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, username, PASSWORD, null),
+            requests.registerBody(INVITE_CODE, username, PASSWORD, null),
             Map.of("Sec-Fetch-Site", "cross-site", HttpHeaders.CONTENT_TYPE, "application/json"));
 
     assertThat(response.statusCode()).isEqualTo(403);
@@ -365,7 +400,8 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   void unreadableBodyIs400() throws Exception {
     address = TestClients.clientIp();
 
-    HttpResponse<String> response = postJson("/api/v1/auth/register", "{not json");
+    HttpResponse<String> response =
+        requests.postJson(address, "/api/v1/auth/register", "{not json");
 
     assertThat(response.statusCode()).isEqualTo(400);
     assertThat(new ErrorResponseAssert(response, objectMapper).code()).isEqualTo("BAD_REQUEST");
@@ -375,7 +411,7 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("300 个字符的客户端截断到 255，IPv6 的地址原样存进 sessions（ACC-I56）")
   void longUserAgentIsTruncatedAndIpv6IsStored() throws Exception {
     String userAgent = "U".repeat(300);
-    TestAccounts.TestAccount account = testAccounts.create("agent" + suffix());
+    TestAccounts.TestAccount account = testAccounts.create("agent" + TestNames.randomSuffix());
 
     HttpResponse<String> response =
         login(account.username(), account.password(), userAgent, "2001:db8::1");
@@ -393,18 +429,17 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("两个请求并发注册同一个用户名：恰好一个 201，另一个 422、ACC_USERNAME_TAKEN，只有一个用户（ACC-I58）")
   void concurrentRegistrationsYieldOneCreated() throws Exception {
-    String username = "race" + suffix();
+    String username = "race" + TestNames.randomSuffix();
     CyclicBarrier barrier = new CyclicBarrier(2);
     Callable<HttpResponse<String>> register =
         () -> {
           // 两个并发的请求各用自己的地址，避免限流的计数互相干扰
           barrier.await(5, TimeUnit.SECONDS);
           HttpResponse<String> response =
-              postFrom(
+              requests.postJson(
                   TestClients.clientIp(),
                   "/api/v1/auth/register",
-                  registerBody(INVITE_CODE, username, PASSWORD, null),
-                  Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+                  requests.registerBody(INVITE_CODE, username, PASSWORD, null));
           barrier.await(5, TimeUnit.SECONDS);
           return response;
         };
@@ -432,25 +467,22 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     address = TestClients.clientIp();
     String registerPassword = "Reg-Password-1";
     String wrongPassword = "Login-Password-2";
-    List<ILoggingEvent> logs = new ArrayList<>();
-    Logger rootLogger = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
-    ListAppender<ILoggingEvent> appender = new ListAppender<>();
-    appender.list = logs;
-    appender.start();
-    rootLogger.addAppender(appender);
     HttpResponse<String> registered;
     HttpResponse<String> failedLogin;
-    try {
+    List<ILoggingEvent> logs;
+    try (TestLogs captured = TestLogs.capturing()) {
       registered =
-          postJson(
+          requests.postJson(
+              address,
               "/api/v1/auth/register",
-              registerBody(INVITE_CODE, "log" + suffix(), registerPassword, null));
+              requests.registerBody(
+                  INVITE_CODE, "log" + TestNames.randomSuffix(), registerPassword, null));
       // 再来一次登录失败：错误的口令也不进日志
       String username = objectMapper.readValue(registered.body(), UserResponse.class).username();
-      failedLogin = postJson("/api/v1/auth/login", loginBody(username, wrongPassword));
-    } finally {
-      rootLogger.detachAppender(appender);
-      appender.stop();
+      failedLogin =
+          requests.postJson(
+              address, "/api/v1/auth/login", requests.loginBody(username, wrongPassword));
+      logs = captured.events();
     }
 
     assertThat(registered.statusCode()).isEqualTo(201);
@@ -459,7 +491,7 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     for (String secret : List.of(registerPassword, wrongPassword, "$argon2")) {
       assertThat(logs)
           .as("日志里没有 %s", secret)
-          .allSatisfy(event -> assertThat(textOf(event)).doesNotContain(secret));
+          .allSatisfy(event -> assertThat(TestLogs.textOf(event)).doesNotContain(secret));
     }
   }
 
@@ -469,9 +501,11 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     address = TestClients.clientIp();
 
     HttpResponse<String> response =
-        postJson(
+        requests.postJson(
+            address,
             "/api/v1/auth/register",
-            registerBody(INVITE_CODE, "ledger" + suffix(), PASSWORD, null));
+            requests.registerBody(
+                INVITE_CODE, "ledger" + TestNames.randomSuffix(), PASSWORD, null));
 
     assertThat(response.statusCode()).isEqualTo(201);
     UUID userId = objectMapper.readValue(response.body(), UserResponse.class).id();
@@ -506,69 +540,8 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     if (userAgent != null) {
       headers.put(HttpHeaders.USER_AGENT, userAgent);
     }
-    return postFrom(fromAddress, "/api/v1/auth/login", loginBody(username, password), headers);
-  }
-
-  /** 发一个 JSON 的 POST，从这条用例自己的地址（限流按地址计数，用例之间不串）。 */
-  private HttpResponse<String> postJson(String path, String jsonBody) throws Exception {
-    return post(path, jsonBody, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
-  }
-
-  /** 发一个 POST，请求头由用例指定，从这条用例自己的地址。 */
-  private HttpResponse<String> post(String path, String body, Map<String, String> headers)
-      throws Exception {
-    return postFrom(address, path, body, headers);
-  }
-
-  /** 从给定的客户端地址发一个 POST（地址进 X-Forwarded-For，接口服务还原成客户端地址）。 */
-  private HttpResponse<String> postFrom(
-      String fromAddress, String path, String body, Map<String, String> headers) throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(path))
-            .header("X-Forwarded-For", fromAddress)
-            .POST(HttpRequest.BodyPublishers.ofString(body));
-    headers.forEach(builder::header);
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  /** 组注册的请求体：传 null 的字段不出现在 JSON 里（等价于字段缺失）。 */
-  private String registerBody(
-      String inviteCode, String username, String password, String nickname) {
-    Map<String, Object> body = new LinkedHashMap<>();
-    if (inviteCode != null) {
-      body.put("inviteCode", inviteCode);
-    }
-    if (username != null) {
-      body.put("username", username);
-    }
-    if (password != null) {
-      body.put("password", password);
-    }
-    if (nickname != null) {
-      body.put("nickname", nickname);
-    }
-    return objectMapper.writeValueAsString(body);
-  }
-
-  /** 组登录的请求体。 */
-  private String loginBody(String username, String password) {
-    Map<String, Object> body = new LinkedHashMap<>();
-    body.put("username", username);
-    body.put("password", password);
-    return objectMapper.writeValueAsString(body);
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
-  }
-
-  /** 全库 users、sessions、ledgers 三张表的行数（ACC-I02 用）。 */
-  private List<Integer> tableCounts() {
-    Integer users = jdbcTemplate.queryForObject("SELECT count(*) FROM users", Integer.class);
-    Integer sessions = jdbcTemplate.queryForObject("SELECT count(*) FROM sessions", Integer.class);
-    Integer ledgers = jdbcTemplate.queryForObject("SELECT count(*) FROM ledgers", Integer.class);
-    return List.of(
-        users == null ? 0 : users, sessions == null ? 0 : sessions, ledgers == null ? 0 : ledgers);
+    return requests.post(
+        fromAddress, "/api/v1/auth/login", requests.loginBody(username, password), headers);
   }
 
   /** 某个用户名的用户行数。 */
@@ -579,81 +552,12 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
     return count == null ? 0 : count;
   }
 
-  /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */
-  private static String suffix() {
-    return UUID.randomUUID().toString().substring(0, 8);
-  }
-
-  /** 断言消息里用的值描述：null 显示成“缺失”，长的截短。 */
-  private static String describe(String value) {
-    if (value == null) {
-      return "缺失";
-    }
-    return value.length() > 12 ? value.substring(0, 12) + "…" : value;
-  }
-
-  /** 日志事件的内容：消息和异常的文字。 */
-  private static String textOf(ILoggingEvent event) {
-    StringBuilder text = new StringBuilder(event.getFormattedMessage());
-    IThrowableProxy throwable = event.getThrowableProxy();
-    if (throwable != null) {
-      text.append(throwable.getClassName()).append(throwable.getMessage());
-    }
-    return text.toString();
-  }
-
-  /** 错误响应的断言辅助：解析正文，读出码、说明和明细里的字段名与校验码。 */
-  private static final class ErrorResponseAssert {
-
-    private final String code;
-
-    private final String message;
-
-    private final List<String> codes;
-
-    private final List<String> fields;
-
-    ErrorResponseAssert(HttpResponse<String> response, ObjectMapper objectMapper) {
-      Map<String, Object> body =
-          objectMapper.readValue(response.body(), new TypeReference<Map<String, Object>>() {});
-      Object codeValue = body.get("code");
-      this.code = codeValue == null ? null : codeValue.toString();
-      Object messageValue = body.get("message");
-      this.message = messageValue == null ? null : messageValue.toString();
-      List<String> detailCodes = new ArrayList<>();
-      List<String> detailFields = new ArrayList<>();
-      if (body.get("details") instanceof List<?> details) {
-        for (Object detail : details) {
-          if (detail instanceof Map<?, ?> item) {
-            Object itemCode = item.get("code");
-            if (itemCode != null) {
-              detailCodes.add(itemCode.toString());
-            }
-            Object itemField = item.get("field");
-            if (itemField != null) {
-              detailFields.add(itemField.toString());
-            }
-          }
-        }
-      }
-      this.codes = List.copyOf(detailCodes);
-      this.fields = List.copyOf(detailFields);
-    }
-
-    String code() {
-      return code;
-    }
-
-    String message() {
-      return message;
-    }
-
-    List<String> codes() {
-      return codes;
-    }
-
-    List<String> fields() {
-      return fields;
-    }
+  /** 全库 users、sessions、ledgers 三张表的行数（ACC-I02 用）。 */
+  private List<Integer> tableCounts() {
+    Integer users = jdbcTemplate.queryForObject("SELECT count(*) FROM users", Integer.class);
+    Integer sessions = jdbcTemplate.queryForObject("SELECT count(*) FROM sessions", Integer.class);
+    Integer ledgers = jdbcTemplate.queryForObject("SELECT count(*) FROM ledgers", Integer.class);
+    return List.of(
+        users == null ? 0 : users, sessions == null ? 0 : sessions, ledgers == null ? 0 : ledgers);
   }
 }

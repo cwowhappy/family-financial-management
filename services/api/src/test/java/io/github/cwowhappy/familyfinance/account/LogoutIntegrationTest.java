@@ -8,18 +8,21 @@ import io.github.cwowhappy.familyfinance.account.domain.SessionRepository;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
+import io.github.cwowhappy.familyfinance.support.TestNames;
+import io.github.cwowhappy.familyfinance.support.TestRequests;
 import java.net.http.HttpResponse;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 退出登录的接口。用例是 ACC-I27 到 ACC-I29 和 ACC-I60（安全设计 3.1 第 4 条、补充说明第 3 条），见 test-cases/账号安全.md。
@@ -42,14 +45,21 @@ class LogoutIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private Clock clock;
 
+  @Autowired private ObjectMapper objectMapper;
+
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  private TestRequests requests;
+
+  @BeforeEach
+  void setUpRequests() {
+    requests = new TestRequests(port, objectMapper);
+  }
 
   @Test
   @DisplayName("退出登录：200、空对象，Cookie 清掉，sessions 的撤销时间有值，有一条退出登录的审计，原来的 Cookie 变成 401（ACC-I27）")
   void logoutRevokesSessionClearsCookieAndAudits() throws Exception {
-    TestAccounts.TestAccount account = testAccounts.create("out" + suffix());
+    TestAccounts.TestAccount account = testAccounts.create("out" + TestNames.randomSuffix());
     assertThat(actionCount(account.userId(), "LOGOUT")).isZero();
 
     HttpResponse<String> response = logout(account.token());
@@ -65,7 +75,7 @@ class LogoutIntegrationTest extends AbstractIntegrationTest {
     // 有一条“退出登录”的审计日志
     assertThat(actionCount(account.userId(), "LOGOUT")).isEqualTo(1);
     // 再用原来的 Cookie 请求要登录的接口是 401
-    HttpResponse<String> afterLogout = getWithCookie(PROTECTED_PATH, account.token());
+    HttpResponse<String> afterLogout = requests.getWithCookie(PROTECTED_PATH, account.token());
     assertThat(afterLogout.statusCode()).isEqualTo(401);
     assertThat(afterLogout.body()).contains("\"code\":\"UNAUTHORIZED\"");
   }
@@ -82,10 +92,10 @@ class LogoutIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("Cookie 里是已撤销的会话：也是 200、空对象，不写审计（ACC-I29）")
   void logoutWithRevokedCookieIs200() throws Exception {
-    TestAccounts.TestAccount account = testAccounts.create("revk" + suffix());
+    TestAccounts.TestAccount account = testAccounts.create("revk" + TestNames.randomSuffix());
     Session session =
         sessionRepository.findByIdAndUserId(account.sessionId(), account.userId()).orElseThrow();
-    session.revoke(java.time.Instant.now(clock));
+    session.revoke(Instant.now(clock));
     sessionRepository.save(session);
 
     HttpResponse<String> response = logout(account.token());
@@ -99,7 +109,7 @@ class LogoutIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("必须先改密码的用户也能退出登录：200、Cookie 清掉、会话撤销，原来的 Cookie 变成 401（ACC-I60）")
   void mustChangePasswordUserCanStillLogOut() throws Exception {
-    TestAccounts.TestAccount account = testAccounts.create("pend" + suffix(), true);
+    TestAccounts.TestAccount account = testAccounts.create("pend" + TestNames.randomSuffix(), true);
 
     HttpResponse<String> response = logout(account.token());
 
@@ -109,44 +119,24 @@ class LogoutIntegrationTest extends AbstractIntegrationTest {
         .startsWith(SessionCookies.NAME + "=;")
         .contains("Max-Age=0");
     assertThat(revokedAt(account.sessionId())).isNotNull();
-    HttpResponse<String> afterLogout = getWithCookie(PROTECTED_PATH, account.token());
+    HttpResponse<String> afterLogout = requests.getWithCookie(PROTECTED_PATH, account.token());
     assertThat(afterLogout.statusCode()).isEqualTo(401);
     assertThat(afterLogout.body()).contains("\"code\":\"UNAUTHORIZED\"");
   }
 
-  /** 发一个退出登录的请求：没有正文，也不带 Content-Type（同源的检查对没有正文的请求放行）。token 为空时不带 Cookie。 */
+  /** 发一个退出登录的请求；token 为空时不带 Cookie。 */
   private HttpResponse<String> logout(String token) throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri("/api/v1/auth/logout"))
-            .POST(HttpRequest.BodyPublishers.noBody());
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  /** 发一个带会话 Cookie 的 GET。 */
-  private HttpResponse<String> getWithCookie(String path, String token) throws Exception {
-    HttpRequest request =
-        HttpRequest.newBuilder(uri(path))
-            .header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token)
-            .GET()
-            .build();
-    return client.send(request, HttpResponse.BodyHandlers.ofString());
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
+    return requests.postNoBody("/api/v1/auth/logout", token);
   }
 
   /** 会话的撤销时间，没撤销时为 null。 */
-  private java.time.Instant revokedAt(UUID sessionId) {
+  private Instant revokedAt(UUID sessionId) {
     return jdbcTemplate.queryForObject(
         "SELECT revoked_at FROM sessions WHERE id = ?::uuid",
         (rs, rowNum) ->
-            rs.getObject("revoked_at", java.time.OffsetDateTime.class) == null
+            rs.getObject("revoked_at", OffsetDateTime.class) == null
                 ? null
-                : rs.getObject("revoked_at", java.time.OffsetDateTime.class).toInstant(),
+                : rs.getObject("revoked_at", OffsetDateTime.class).toInstant(),
         sessionId.toString());
   }
 
@@ -159,10 +149,5 @@ class LogoutIntegrationTest extends AbstractIntegrationTest {
             userId.toString(),
             action);
     return count == null ? 0 : count;
-  }
-
-  /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */
-  private static String suffix() {
-    return UUID.randomUUID().toString().substring(0, 8);
   }
 }
