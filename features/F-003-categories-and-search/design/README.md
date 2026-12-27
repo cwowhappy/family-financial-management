@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.5 |
+| 版本 | v0.6 |
 | 日期 | 2026-12-28 |
 | 状态 | 已通过（2026-12-27） |
 
@@ -153,7 +153,7 @@ boolean existsByCategory(UUID ledgerId, UUID categoryId);
 - `api/`：`CategoryController` 补写接口，`TagController`。
 - `infrastructure/persistence/`：`TagRepositoryImpl`、`JpaTags`；`CategoryRepositoryImpl`、`TransactionRepositoryImpl` 补方法。
 
-前端新增：`src/features/categories/`（`api.ts`、`components/`、`category-icons.tsx`、`category-tree.ts`、`test-fixtures.ts`）、`src/features/tags/`（`api.ts`、`components/`、`test-fixtures.ts`）、`src/lib/use-form-submit.ts`、`src/lib/query-params.ts`；`src/features/transactions/components/` 加 `TransactionFilters.tsx`。
+前端新增：`src/features/categories/`（`api.ts`——分类和标签的接口都在这一处、`components/`、`category-icons.tsx`、`category-tree.ts`、`test-fixtures.ts`）、`src/features/tags/`（`components/`、`test-fixtures.ts`）、`src/lib/use-form-submit.ts`、`src/lib/query-params.ts`、`src/lib/use-item-action.ts`；`src/features/transactions/components/` 加 `TransactionFilters.tsx`、`TransactionTotals.tsx`。
 
 ## 2. 接口
 
