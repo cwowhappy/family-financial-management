@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 1 个，共 17 个 |
+| 整体进度 | 已完成 2 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-002-accounts-and-entries`，从 `main` 的 `0fe7fd7` 之后起 |
 | PR | 还没有，开发完成后开 |
 
@@ -72,3 +72,20 @@
   5. 计划写的是 `AccountTest` 覆盖 ACT-U01 到 ACT-U13，其中 U12、U13 测的是 `AccountBalanceDomainService`，计划 Task 3 里另有它的测试类。实际覆盖 U01 到 U11a，计划已更正
   6. 条款缺项的明细（每项 `REQUIRED`）由 `CreditTerms.of` 抛出，`Account.create`、`updateDetails` 在条款整个没传时抛同样的三项；计划写的是由 `Account.create` 判。另外“不是信用卡却带了条款”的明细码 `UNEXPECTED` 是实现者定的（用例只要求带对应的字段），评审认为可以接受
 - **遗留的问题**：评审搁置的 3 条轻微的。`UNEXPECTED` 这个明细码在接口契约的明细码里还没有登记，Task 5 做账户接口时一并处理
+
+### Task 2
+
+- **执行人**：实现由一个子代理完成，评审由另一个子代理完成
+- **时间**：2026-12-27 11:50 到 12:25（实现到 12:07，评审到 12:14，修复到 12:17，复核到 12:21）
+- **提交**：`e99e12d`（实现）；评审后的修复 `fb1a9d2`、`598cf0e`、`d0b1c48`，格式化 `142e36d`
+- **测试的命令和结果**：`./gradlew test --tests '*bookkeeping*' --tests '*currency*'` 通过（五个新测试类 59 个用例）；`./gradlew spotlessApply check` 通过。评审前后控制者各用 `./gradlew cleanTest check` 重跑了一遍：实现之后 565 个，修复之后 570 个，都是 0 失败、0 跳过，覆盖率的底线检查通过
+- **评审结果**：修复后通过，修复一轮之后复核通过。评审者对照任务说明核对了文件清单、每个签名、迁移的 19 列和约束、测试和用例编号的对应，也对着规格核了来源九个取值的含义。重要 1 条：`TransactionPolicyDomainService` 在交易带着转入账户或分类、而调用方传的快照是空的时候，把这个引用的检查整段跳过（账本归属、能不能用、币种、期初日期都不查），调用方漏取快照不会有任何信号。修成四个方向的判空（缺了或传多了都抛 `NullPointerException`，两个入口都受保护），加了四个用例。轻微 2 条，都已修：`change` 对已删除的交易照样生效，加了守卫（抛 `IllegalStateException`）；`CategorySetupServiceTest` 的替身用全限定的类名，改成 import。实现者自己定的几处评审都认可：来源的九个枚举名；编辑时“带了不该带的字段”在聚合里拦（`VALIDATION_FAILED`，明细码 `UNEXPECTED`）；工厂方法收到不合适的类型时抛 `IllegalArgumentException`（调用方的程序错误）；`Currency` 只映射四个列；`delete` 幂等
+- **和计划不一致的地方及原因**：
+  1. `Transaction.change` 多一个参数 `TransactionType type`，和原来的类型相同才继续，不同抛 `TXN_TYPE_IMMUTABLE`。计划原来的签名没有它，而 TXN-U07、TXN-I44 要求类型变了要拦，接口上 `PUT` 的请求体带 `type`。计划和设计已跟着改
+  2. 用例 TXN-U03 最后一行的期望值原来写 16.44，按 `HALF_UP` 算是 16.45（12.34 × 1.333 = 16.44922），用例已更正
+  3. “有没有交易”（`existsByAccount`）和“最早的一笔”（`findEarliestTransactionDate`）都是转出或转入都算。计划没有写明；需求规格对期初日期的口径是“记到这个账户的交易（转账是两个账户）”，币种的锁定同理。计划的注释已补上
+  4. 领域服务抛的是六个错误码，`TransactionErrorCode` 按设计 2.3 节列全八个。计划注释里写的“七个”已更正
+  5. 来源的九个取值规格里只有中文名，枚举名是实现者定的，评审逐个对过规格：手动 `MANUAL`、周期账单 `RECURRING_BILL`、收益入账 `INVESTMENT_INCOME`、保费入账 `INSURANCE_PREMIUM`、贷款登记 `LOAN_REGISTRATION`、借款登记 `BORROWING_REGISTRATION`、导入 `IMPORT`、跨账本往来 `CROSS_LEDGER`、对冲还贷 `LOAN_REPAYMENT_OFFSET`。这些名字是接口里 `source` 的值和数据库检查约束里的值，Task 16 同步文档时写进技术设计
+  6. 计划只列了 `CategoryRepository` 和它的实现；测试 `CategorySetupServiceTest` 里实现这个接口的替身也要补新方法，一并改了
+  7. 数据层用例 TXN-D03 里 `type` 是 `REFUND` 的一行必然同时违反两条检查约束（`ck_transactions_type` 和 `ck_transactions_by_type`），数据库先报哪条没有保证，测试断言的是这两条里的任意一条
+- **遗留的问题**：没有。账户、分类、交易三个迁移测试类里造数的辅助方法是各自类内私有的复写，Task 4、Task 8 还要连库造数，到时候再看要不要抽到测试的公共支撑里

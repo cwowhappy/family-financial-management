@@ -193,8 +193,8 @@ public final class TransactionPolicyDomainService {      // 纯函数，不依�
 public interface TransactionRepository {
   Transaction save(Transaction transaction);
   Optional<Transaction> findByLedgerIdAndId(UUID ledgerId, UUID transactionId);     // 含已删除的
-  boolean existsByAccount(UUID ledgerId, UUID accountId);                           // 含已删除但没清除的
-  Optional<LocalDate> findEarliestTransactionDate(UUID ledgerId, UUID accountId);   // 不含已删除的
+  boolean existsByAccount(UUID ledgerId, UUID accountId);                           // 转出或转入都算；含已删除但没清除的
+  Optional<LocalDate> findEarliestTransactionDate(UUID ledgerId, UUID accountId);   // 转出或转入都算；不含已删除的
 }
 // currency 模块（只读，决策 12）：
 public class Currency { public String getCode(); public String getName(); public int getDecimals(); }  // 只读的实体，映射 currencies
