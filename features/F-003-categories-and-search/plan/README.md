@@ -403,11 +403,12 @@ TransactionListResponse list(UUID userId, UUID ledgerId, TransactionFilter filte
   - [ ] 写 `TransactionSearchIntegrationTest`、`TransactionSearchQueryTest`，跑到通过
   - [ ] 跑 `./gradlew spotlessApply check`
   - [ ] 提交：`feat(api): 加上流水列表的筛选条件和收支合计`
+  （执行时的调整，2026-12-28：① 这个任务的接口让控制器调用领域值对象 `TransactionFilter.of(...)`、查询参数 `type` 用领域的枚举，和 ArchUnit 的规则“接口层不碰领域模型”（接口层不依赖任何领域类，只豁免 shared 的异常）冲突，计划评审时漏对了。实现者先把规则放宽成“放行全部领域的 record 和枚举”，修复轮改成放行范围最小的暂定形态：领域的枚举放行，值对象只放行一张写死的名单（现在只有 `TransactionFilter`），实体、仓储接口、领域服务、领域异常和名单之外的 record（包括包着实体的 `TransactionPage`、`TransactionSearchPage`）照旧拦，规则测试里把这条边界钉住。这个口径等用户确认；确认之后《代码规范》3.6 第 2 条、3.5 第 5 条（用例的入参是 `XxxRequest`）要不要补一句，放在文档同步的任务里提案。② `TransactionEndpointsIntegrationTest` 没有改：决策 08 让只传一个 `accountId=` 的调用照旧可用，TXN-I05 到 I09 的断言不变。③ 用例表升到 v0.7：补 SRCH-I29（关键词超过 200 字的切片用例），SRCH-D02 的样本改成两位小数下就不相等的值。）
 
 ### Task 9：接口服务的收尾
 
 - **改哪些文件**：`services/api/openapi.json`（重新导出）、`src/test/java/…/shared/api/OpenApiContractTest.java`（`FEATURE_ENDPOINTS` 加 10 个端点，`@DisplayName` 里写死的数量跟着改）。
-  （执行时的调整，2026-12-28：契约测试比的是导出文件和接口服务现生成的文档是否一致，所以接口一变、导出文件没变，全量检查就是红的。原计划把导出和加清单都留到 Task 9，Task 6 到 Task 8 的“`spotlessApply check` 通过”就做不到。改成 Task 6、7、8 每个接口任务收尾时各自重新导出、把自己新增的端点加进清单（Task 6 加分类的六个写接口，Task 7 加标签的四个，Task 8 重新导出流水列表的参数和响应字段），这个任务只做最后的核对。）
+  （执行时的调整，2026-12-28：契约测试比的是导出文件和接口服务现生成的文档是否一致，所以接口一变、导出文件没变，全量检查就是红的。原计划把导出和加清单都留到 Task 9，Task 6 到 Task 8 的“`spotlessApply check` 通过”就做不到。改成 Task 6、7、8 每个接口任务收尾时各自重新导出、把自己新增的端点加进清单（Task 6 加分类的六个写接口，Task 7 加标签的四个，Task 8 重新导出流水列表的参数和响应字段），这个任务只做最后的核对：导出的文件没有变化、33 个端点对着设计第 2 章逐个核、全量检查和领域层的覆盖率。）
 - **做什么**：`./gradlew exportOpenApi`；`FEATURE_ENDPOINTS` 加 `/categories` 的 `post`，`/categories/{categoryId}` 的 `put`、`delete`，`/categories/{categoryId}/hide`、`unhide`、`merge` 的 `post`，`/tags` 的 `get`、`post`，`/tags/{tagId}` 的 `put`、`delete`。
 - **要写的测试**：`OpenApiContractTest` 原有的三条（API-C01、API-C02）照旧通过。
 - **怎么验证**：`./gradlew cleanTest spotlessCheck check jacocoTestReport`，先导出 Docker 的两个环境变量（值在 F-001 计划第 1 节）；全部通过，领域层有分支的类每个不低于 90%；看结果文件的时间戳确认测试真的执行了。`git diff services/api/openapi.json` 里只有新增的端点、`listCategories` 的 `includeHidden` 和两个响应字段、`listTransactions` 的参数和两个字段。
