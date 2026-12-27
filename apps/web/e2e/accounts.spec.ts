@@ -18,12 +18,14 @@ import {
  * 这个文件每条用例自己注册一个账号，共 4 次，互不共用，也不在用例里
  * 为了取数据反复注册。注册次数的预算（口径见 playwright.config.ts、
  * global-setup.ts、auth.spec.ts 和 .github/workflows/ci.yml）：
- * - 本机一整套 8 次（auth.spec.ts 的 4 次 + 这里的 4 次；globalSetup
- *   的 1 次算在 auth 的 4 次里），本机不重试；
+ * - 本机一整套 9 次（auth.spec.ts 的 4 次 + 这里的 4 次 +
+ *   categories-and-search.spec.ts 的 1 次；globalSetup 的 1 次算在 auth
+ *   的 4 次里），本机不重试；
  * - 持续集成设了 E2E_BASE_URL，globalSetup 注册两个账号（共用、接口用
- *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 7 次，带重试
- *   最坏 11 次；合并后的全量是 10 次，带重试最坏 17 次，都在 20 以内
- *   （重试只加倍会注册的用例：E2E-02 加 1、E2E-03 加 2、本文件加 4）。
+ *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 8 次，带重试
+ *   最坏 13 次；合并后的全量是 11 次，带重试最坏 19 次，都在 20 以内
+ *   （重试只加倍会注册的用例：E2E-02 加 1、E2E-03 加 2、本文件加 4、
+ *   categories-and-search.spec.ts 的串行组整组重试加 1）。
  *
  * E2E-11 照操作流程 F-01 从注册页走起；E2E-12 到 E2E-14 经接口注册并
  * 造数（registerThroughApi、createAccountThroughApi），页面上再登录
