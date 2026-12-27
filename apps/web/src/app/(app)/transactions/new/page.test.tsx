@@ -196,14 +196,25 @@ describe("记一笔页", () => {
     expect(screen.queryByText("A")).not.toBeInTheDocument();
   });
 
-  it("accountId 是数组时当没传（照 pageOf 对参数类型的处理）", async () => {
+  it("type 重复出现时取第一个：?type=income&type=expense 按 income", async () => {
     requireUser.mockResolvedValue(aUser());
     mockFetches();
 
-    await renderPage({ accountId: [ACCOUNT_A_ID] });
+    await renderPage({ type: ["income", "expense"] });
 
-    expect(screen.getByText("B")).toBeInTheDocument();
-    expect(screen.queryByText("A")).not.toBeInTheDocument();
+    expect(
+      (screen.getByRole("radio", { name: "收入" }) as HTMLInputElement).checked,
+    ).toBe(true);
+  });
+
+  it("accountId 是数组时取第一个", async () => {
+    requireUser.mockResolvedValue(aUser());
+    mockFetches();
+
+    await renderPage({ accountId: [ACCOUNT_A_ID, ACCOUNT_B_ID] });
+
+    expect(screen.getByText("A")).toBeInTheDocument();
+    expect(screen.queryByText("B")).not.toBeInTheDocument();
   });
 
   it("next 从查询参数里读，提交成功后回到那里并刷新", async () => {
@@ -221,7 +232,7 @@ describe("记一笔页", () => {
     expect(recordTransaction).toHaveBeenCalledTimes(1);
   });
 
-  it("next 是数组（?next=%2Ftransactions&next=%2F）时当没传，提交成功后回到首页（W12）", async () => {
+  it("next 重复出现时取第一个（?next=%2Ftransactions&next=%2F），提交成功后回到 /transactions", async () => {
     requireUser.mockResolvedValue(aUser());
     mockFetches();
     recordTransaction.mockResolvedValue(aTransaction());
@@ -231,7 +242,7 @@ describe("记一笔页", () => {
     await user.type(screen.getByLabelText("金额"), "12.50");
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
     expect(recordTransaction).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,15 +3,16 @@ import { TransactionList } from "@/features/transactions/components/TransactionL
 import { currentLedgerId } from "@/features/ledger/server-api";
 import { requireUser } from "@/lib/auth";
 import type { TransactionListResponse } from "@/lib/api/types.gen";
+import { firstParam, type Param } from "@/lib/query-params";
 import { serverRequest } from "@/lib/server-request";
 
 export const metadata: Metadata = {
   title: "流水",
 };
 
-/** `?page=` 不是正整数时按第一页处理（设计 4.2）。 */
-function pageOf(value: string | string[] | undefined): number {
-  const first = Array.isArray(value) ? value[0] : value;
+/** `?page=` 不是正整数时按第一页处理（设计 4.2）；取值用公共的读法。 */
+function pageOf(value: Param): number {
+  const first = firstParam(value);
   return first && /^\d+$/.test(first) && Number(first) > 0 ? Number(first) : 1;
 }
 
@@ -28,7 +29,7 @@ export default async function TransactionsPage({
   await requireUser();
   const { page, accountId } = await searchParams;
   const pageNumber = pageOf(page);
-  const accountIdFilter = Array.isArray(accountId) ? accountId[0] : accountId;
+  const accountIdFilter = firstParam(accountId);
   const ledgerId = await currentLedgerId();
   const query = new URLSearchParams({
     page: String(pageNumber),

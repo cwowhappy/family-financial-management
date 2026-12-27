@@ -52,10 +52,12 @@ export type CategoryResponse = {
     icon: string | null;
     id: string;
     isPassiveIncome: boolean;
+    isPreset: boolean;
     isPrincipalFlow: boolean;
     name: string;
     parentId: string | null;
     sortOrder: number;
+    status: 'ACTIVE' | 'HIDDEN';
     type: 'INCOME' | 'EXPENSE';
 };
 
@@ -75,6 +77,19 @@ export type CreateAccountRequest = {
     openingDate?: string;
     statementDay?: number;
     type?: 'CASH' | 'DEBIT_CARD' | 'THIRD_PARTY' | 'STORED_VALUE' | 'CREDIT_CARD';
+};
+
+export type CreateCategoryRequest = {
+    icon?: string;
+    name: string;
+    parentId?: string;
+    passiveIncome?: boolean;
+    principalFlow?: boolean;
+    type: 'INCOME' | 'EXPENSE';
+};
+
+export type CreateTagRequest = {
+    name: string;
 };
 
 export type CurrentLedgerResponse = {
@@ -108,6 +123,10 @@ export type LedgerResponse = {
 export type LoginRequest = {
     password: string;
     username: string;
+};
+
+export type MergeCategoryRequest = {
+    targetId: string;
 };
 
 export type RecordTransactionRequest = {
@@ -146,6 +165,17 @@ export type SessionResponse = {
     userAgent: string | null;
 };
 
+export type TagListResponse = {
+    items: Array<TagResponse>;
+};
+
+export type TagResponse = {
+    createdAt: string;
+    id: string;
+    name: string;
+    updatedAt: string;
+};
+
 export type TransactionDefaultsResponse = {
     expense: CategoryDefaults;
     income: CategoryDefaults;
@@ -153,6 +183,8 @@ export type TransactionDefaultsResponse = {
 };
 
 export type TransactionListResponse = {
+    expenseTotal: string;
+    incomeTotal: string;
     items: Array<TransactionResponse>;
     page: number;
     pageSize: number;
@@ -198,6 +230,18 @@ export type UpdateAccountRequest = {
     sortOrder: number;
     statementDay?: number;
     type: 'CASH' | 'DEBIT_CARD' | 'THIRD_PARTY' | 'STORED_VALUE' | 'CREDIT_CARD';
+};
+
+export type UpdateCategoryRequest = {
+    icon?: string;
+    name: string;
+    parentId?: string;
+    passiveIncome?: boolean;
+    principalFlow?: boolean;
+};
+
+export type UpdateTagRequest = {
+    name: string;
 };
 
 export type UserResponse = {
@@ -459,7 +503,9 @@ export type ListCategoriesData = {
     path: {
         ledgerId: string;
     };
-    query?: never;
+    query?: {
+        includeHidden?: boolean;
+    };
     url: '/api/v1/ledgers/{ledgerId}/categories';
 };
 
@@ -471,6 +517,193 @@ export type ListCategoriesResponses = {
 };
 
 export type ListCategoriesResponse = ListCategoriesResponses[keyof ListCategoriesResponses];
+
+export type CreateCategoryData = {
+    body: CreateCategoryRequest;
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/categories';
+};
+
+export type CreateCategoryResponses = {
+    /**
+     * 建好的分类
+     */
+    201: CategoryResponse;
+};
+
+export type CreateCategoryResponse = CreateCategoryResponses[keyof CreateCategoryResponses];
+
+export type DeleteCategoryData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        categoryId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/categories/{categoryId}';
+};
+
+export type DeleteCategoryResponses = {
+    /**
+     * 分类已删除，没有返回的内容
+     */
+    204: void;
+};
+
+export type DeleteCategoryResponse = DeleteCategoryResponses[keyof DeleteCategoryResponses];
+
+export type UpdateCategoryData = {
+    body: UpdateCategoryRequest;
+    path: {
+        ledgerId: string;
+        categoryId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/categories/{categoryId}';
+};
+
+export type UpdateCategoryResponses = {
+    /**
+     * OK
+     */
+    200: CategoryResponse;
+};
+
+export type UpdateCategoryResponse = UpdateCategoryResponses[keyof UpdateCategoryResponses];
+
+export type HideCategoryData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        categoryId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/categories/{categoryId}/hide';
+};
+
+export type HideCategoryResponses = {
+    /**
+     * OK
+     */
+    200: CategoryResponse;
+};
+
+export type HideCategoryResponse = HideCategoryResponses[keyof HideCategoryResponses];
+
+export type MergeCategoryData = {
+    body: MergeCategoryRequest;
+    path: {
+        ledgerId: string;
+        categoryId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/categories/{categoryId}/merge';
+};
+
+export type MergeCategoryResponses = {
+    /**
+     * OK
+     */
+    200: CategoryResponse;
+};
+
+export type MergeCategoryResponse = MergeCategoryResponses[keyof MergeCategoryResponses];
+
+export type UnhideCategoryData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        categoryId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/categories/{categoryId}/unhide';
+};
+
+export type UnhideCategoryResponses = {
+    /**
+     * OK
+     */
+    200: CategoryResponse;
+};
+
+export type UnhideCategoryResponse = UnhideCategoryResponses[keyof UnhideCategoryResponses];
+
+export type ListTagsData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/tags';
+};
+
+export type ListTagsResponses = {
+    /**
+     * OK
+     */
+    200: TagListResponse;
+};
+
+export type ListTagsResponse = ListTagsResponses[keyof ListTagsResponses];
+
+export type CreateTagData = {
+    body: CreateTagRequest;
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/tags';
+};
+
+export type CreateTagResponses = {
+    /**
+     * 建好的标签
+     */
+    201: TagResponse;
+};
+
+export type CreateTagResponse = CreateTagResponses[keyof CreateTagResponses];
+
+export type DeleteTagData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        tagId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/tags/{tagId}';
+};
+
+export type DeleteTagResponses = {
+    /**
+     * 标签已删除，没有返回的内容
+     */
+    204: void;
+};
+
+export type DeleteTagResponse = DeleteTagResponses[keyof DeleteTagResponses];
+
+export type UpdateTagData = {
+    body: UpdateTagRequest;
+    path: {
+        ledgerId: string;
+        tagId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/tags/{tagId}';
+};
+
+export type UpdateTagResponses = {
+    /**
+     * OK
+     */
+    200: TagResponse;
+};
+
+export type UpdateTagResponse = UpdateTagResponses[keyof UpdateTagResponses];
 
 export type GetTransactionDefaultsData = {
     body?: never;
@@ -496,7 +729,15 @@ export type ListTransactionsData = {
         ledgerId: string;
     };
     query?: {
-        accountId?: string;
+        accountId?: Array<string>;
+        categoryId?: Array<string>;
+        type?: Array<'INCOME' | 'EXPENSE' | 'TRANSFER'>;
+        keyword?: string;
+        dateFrom?: string;
+        dateTo?: string;
+        amountMin?: string;
+        amountMax?: string;
+        principal?: boolean;
         page?: number;
         pageSize?: number;
     };
