@@ -1,3 +1,11 @@
+/**
+ * 只能从客户端的模块树里引入：本模块引了 `@ant-design/icons`，它的入口在
+ * 模块顶层调用 `createContext`、整个包没有 `"use client"` 的标记，被服务端
+ * 组件直接引入会在构建时出错（首页、账户管理页都是服务端取数的页面）。
+ * 要在服务端组件里用图标时改成导出组件引用，不导出元素；不要给本文件加
+ * `"use client"`（加了之后 `ACCOUNT_ICONS`、`defaultIconFor` 在服务端就成了
+ * 客户端引用，类型也对不上）。
+ */
 import {
   AccountBookOutlined,
   AlipayCircleOutlined,
