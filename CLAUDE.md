@@ -124,7 +124,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **JSON**：`JsonConfig` 把所有 `BigDecimal` 在响应里输出成十进制的字符串，例如 `"1234.56"`，DTO 里不用逐个字段加注解。请求里字符串和数字都接受。
 - **表结构**：只由 Flyway 的迁移创建（`src/main/resources/db/migration`，文件名 `V<四位序号>__<英文描述>.sql`），Hibernate 只做核对（`ddl-auto: validate`）。只在测试里用的迁移放在 `db/migration/test`。已经合并进 `main` 的迁移只追加、不修改，并且要向前兼容，因为应用回滚之后还要能运行。
 - **定时任务**：`@Scheduled` 的支持和调度线程池（2 个线程）在 `config/SchedulingConfig`；任务的方法随 feature 写在自己的业务模块里（F-001 的两个清理任务、F-002 清除已删除交易和过期幂等键的任务），周期和时区登记在[总体架构](docs/technical/总体架构.md)第 5 章。
-- **幂等和行锁**（F-002 起）：要求幂等键的接口（记一笔、转账）在应用服务的事务里先把键存进 `idempotency_keys` 表，重复的请求返回第一次的结果；改账户资金的写操作先按标识从小到大锁涉及的账户的行，账户和交易不加乐观锁的 `version` 列（F-002 的决策 04 至 06）。
+- **幂等和行锁**（F-002 起）：要求幂等键的接口（记一笔、转账）在应用服务的事务里先把键存进 `idempotency_keys` 表，重复的请求返回第一次的结果；改账户资金的写操作先按标识从小到大锁涉及的账户的行，账户和交易不加乐观锁的 `version` 列（F-002 的决策 04 至 06）；改分类的写操作和记账、编辑流水引用分类时也先锁分类的行（F-003 的决策 04）。
 
 ### 账本是数据隔离的锚点
 
@@ -149,6 +149,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/features/<功能>/` 一个功能一个目录，组件、hooks、接口调用都放在里面；多个功能共用的组件才提升到 `src/components/`。
 - `src/lib/` 是基础设施。页面里一律通过 `api-client.ts` 的 `apiClient` 发请求：同源的 `/api/v1`、Cookie、超时、错误的转换都在那里，接口返回的错误转换成 `ApiError`，它的 `message` 可以直接展示。服务端组件取数用 `server-request.ts`，它走内部的 `API_INTERNAL_URL` 并带上用户的 Cookie。
 - 金额的输入和显示、业务日期的“今天”用 `src/lib/` 里的公共实现，不要各写一份：金额是 `amount-rules.ts`（文本框加共用的校验规则）和 `format-amount.ts`（显示的格式化函数），“今天”是 `ledger-date.ts`（按账本的时区 Asia/Shanghai 算，不用浏览器本机的日期）。
+- 地址栏的参数统一用 `src/lib/query-params.ts` 读（`firstParam`、`listParam`）；表单提交用 `src/lib/use-form-submit.ts` 的 `useFormSubmit`，列表上单项动作的失败状态用 `src/lib/use-item-action.ts` 的 `useItemAction`，不要各写一份。
 - 默认是服务端组件。需要状态、事件或浏览器的接口时才写 `'use client'`，并尽量放在组件树的叶子节点上。
 - `next.config.ts` 里特意关闭了 Cache Components：这是登录后使用的应用，页面以客户端渲染为主，数据按请求实时取，不预渲染也不缓存。
 

@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.4 |
-| 日期 | 2026-12-27 |
+| 版本 | v0.5 |
+| 日期 | 2026-12-28 |
 | 状态 | 已通过（2026-12-27） |
 
 只写这个 feature 范围内的设计，全局的设计引用技术文档。做设计时比较过的做法和取舍记在[技术决策记录](../adr/README.md)里，这里不重复。
@@ -266,7 +266,7 @@ boolean existsByCategory(UUID ledgerId, UUID categoryId);
 | `/settings/categories` | 分类与标签（管理页） | `GET /categories?includeHidden=true`、`GET /tags` |
 | `/settings/categories/new` | 新增分类；`?type=` 指定类型，默认支出 | `GET /categories`（父分类的选项） |
 | `/settings/categories/[categoryId]/edit` | 编辑分类 | `GET /categories?includeHidden=true`（自己和父分类的选项，已隐藏的也能编辑） |
-| `/settings/categories/[categoryId]/merge` | 合并分类 | `GET /categories`（目标的选项） |
+| `/settings/categories/[categoryId]/merge` | 合并分类 | `GET /categories?includeHidden=true`（目标的选项） |
 | `/transactions` | 流水（加筛选栏和合计） | `GET /transactions?…`、`GET /categories?includeHidden=true`（分类的选项）、`GET /accounts?includeArchived=true`（账户的选项） |
 
 导航在“账户”后面加一项“分类与标签”，指向 `/settings/categories`。记账的分类选择里不提供新建（需求补充说明第 11 条）。
