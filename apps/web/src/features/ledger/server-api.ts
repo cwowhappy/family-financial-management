@@ -1,10 +1,12 @@
+import "server-only";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
 import { serverRequest } from "@/lib/server-request";
 
 /**
  * **只在服务端组件里用**：本模块引了 `server-request`，它读请求的 Cookie
- * （`next/headers`），客户端组件把它引进来会在构建时出错。服务端页面
- * （首页、账户管理、流水等）都从这里取当前账本的标识。
+ * （`next/headers`）。开头的 `import "server-only"`（照 `lib/auth.ts` 的写法）
+ * 让客户端模块引入它在构建期就报错，不靠注释守。服务端页面（首页、账户管理、
+ * 流水等）都从这里取当前账本的标识。
  */
 
 /**
