@@ -1,36 +1,30 @@
 package io.github.cwowhappy.familyfinance.bookkeeping;
 
+import static io.github.cwowhappy.familyfinance.support.IntegrationHttp.suffix;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.cwowhappy.familyfinance.account.api.SessionCookies;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CategoryListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CategoryResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
-import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.IntegrationHttp;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
-import io.github.cwowhappy.familyfinance.support.TestNames;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -56,7 +50,12 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private ObjectMapper objectMapper;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  private IntegrationHttp http;
+
+  @BeforeEach
+  void setUpHttp() {
+    http = IntegrationHttp.create(port, objectMapper);
+  }
 
   @AfterEach
   void resetClock() {
@@ -66,11 +65,11 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("没有登录时分类和默认值都是 401（TXN-I51）")
   void bothEndpointsRequireLogin() throws Exception {
-    HttpResponse<String> categories = get(categoriesPath(UUID.randomUUID()), null);
-    HttpResponse<String> defaults = get(defaultsPath(UUID.randomUUID()), null);
+    HttpResponse<String> categories = http.get(categoriesPath(UUID.randomUUID()), null);
+    HttpResponse<String> defaults = http.get(defaultsPath(UUID.randomUUID()), null);
 
-    assertError(categories, 401, "UNAUTHORIZED");
-    assertError(defaults, 401, "UNAUTHORIZED");
+    http.assertError(categories, 401, "UNAUTHORIZED");
+    http.assertError(defaults, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -78,11 +77,11 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
   void mustChangePasswordBlocksBoth() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("txnc" + suffix(), true);
 
-    HttpResponse<String> categories = get(categoriesPath(account.ledgerId()), account.token());
-    HttpResponse<String> defaults = get(defaultsPath(account.ledgerId()), account.token());
+    HttpResponse<String> categories = http.get(categoriesPath(account.ledgerId()), account.token());
+    HttpResponse<String> defaults = http.get(defaultsPath(account.ledgerId()), account.token());
 
-    assertError(categories, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
-    assertError(defaults, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(categories, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(defaults, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -91,16 +90,16 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount zhang = testAccounts.create("txnc" + suffix());
     TestAccounts.TestAccount li = testAccounts.create("txnc" + suffix());
 
-    HttpResponse<String> categories = get(categoriesPath(li.ledgerId()), zhang.token());
-    HttpResponse<String> defaults = get(defaultsPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> categories = http.get(categoriesPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> defaults = http.get(defaultsPath(li.ledgerId()), zhang.token());
 
-    ErrorResponse categoriesBody = assertError(categories, 403, "FORBIDDEN");
+    ErrorResponse categoriesBody = http.assertError(categories, 403, "FORBIDDEN");
     assertThat(categoriesBody.message()).isEqualTo("没有权限做这个操作");
-    ErrorResponse defaultsBody = assertError(defaults, 403, "FORBIDDEN");
+    ErrorResponse defaultsBody = http.assertError(defaults, 403, "FORBIDDEN");
     assertThat(defaultsBody.message()).isEqualTo("没有权限做这个操作");
-    assertThat(bodyKeys(categories))
+    assertThat(http.bodyKeys(categories))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
-    assertThat(bodyKeys(defaults))
+    assertThat(http.bodyKeys(defaults))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
   }
 
@@ -154,9 +153,9 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   /** 读自己的分类列表并断言是 200。 */
   private CategoryListResponse listCategories(TestAccounts.TestAccount owner) throws Exception {
-    HttpResponse<String> response = get(categoriesPath(owner.ledgerId()), owner.token());
+    HttpResponse<String> response = http.get(categoriesPath(owner.ledgerId()), owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), CategoryListResponse.class);
+    return http.read(response, CategoryListResponse.class);
   }
 
   /** 列表里第一个指定名称的分类。 */
@@ -170,45 +169,5 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   private String defaultsPath(UUID ledgerId) {
     return "/api/v1/ledgers/" + ledgerId + "/transaction-defaults";
-  }
-
-  /** 发一个带会话 Cookie 的 GET 请求；token 为空时不带。 */
-  private HttpResponse<String> get(String path, String token) throws Exception {
-    HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).GET();
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
-  }
-
-  /** 断言这是一个统一的错误响应，返回解析后的内容。 */
-  private ErrorResponse assertError(HttpResponse<String> response, int status, String code)
-      throws Exception {
-    assertThat(response.statusCode()).isEqualTo(status);
-    assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE))
-        .hasValueSatisfying(contentType -> assertThat(contentType).startsWith("application/json"));
-    ErrorResponse body = objectMapper.readValue(response.body(), ErrorResponse.class);
-    assertThat(body.code()).isEqualTo(code);
-    assertThat(body.message()).isNotBlank();
-    assertThat(body.details()).isNotNull();
-    assertThat(body.requestId())
-        .isEqualTo(response.headers().firstValue(RequestIdFilter.HEADER).orElse(null));
-    return body;
-  }
-
-  /** 把错误响应的正文解析成键的集合（“没有任何数据”的断言用）。 */
-  private Set<String> bodyKeys(HttpResponse<String> response) throws Exception {
-    return objectMapper
-        .readValue(response.body(), new TypeReference<java.util.Map<String, Object>>() {})
-        .keySet();
-  }
-
-  /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */
-  private static String suffix() {
-    return TestNames.randomSuffix();
   }
 }

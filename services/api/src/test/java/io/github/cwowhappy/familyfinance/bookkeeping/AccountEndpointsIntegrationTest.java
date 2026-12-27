@@ -1,8 +1,8 @@
 package io.github.cwowhappy.familyfinance.bookkeeping;
 
+import static io.github.cwowhappy.familyfinance.support.IntegrationHttp.suffix;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.cwowhappy.familyfinance.account.api.SessionCookies;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.AccountListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.AccountResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
@@ -17,19 +17,15 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
-import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
 import io.github.cwowhappy.familyfinance.shared.domain.model.Money;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.IntegrationHttp;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
-import io.github.cwowhappy.familyfinance.support.TestNames;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
@@ -38,11 +34,11 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,7 +46,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -87,7 +82,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private Clock clock;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  private IntegrationHttp http;
+
+  @BeforeEach
+  void setUpHttp() {
+    http = IntegrationHttp.create(port, objectMapper);
+  }
 
   @AfterEach
   void resetClock() {
@@ -99,9 +99,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("没有登录时账户列表是 401（ACT-I01）")
   void listRequiresLogin() throws Exception {
-    HttpResponse<String> response = get(accountsPath(UUID.randomUUID()), null);
+    HttpResponse<String> response = http.get(accountsPath(UUID.randomUUID()), null);
 
-    assertError(response, 401, "UNAUTHORIZED");
+    http.assertError(response, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -109,9 +109,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   void mustChangePasswordBlocksList() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("actp" + suffix(), true);
 
-    HttpResponse<String> response = get(accountsPath(account.ledgerId()), account.token());
+    HttpResponse<String> response = http.get(accountsPath(account.ledgerId()), account.token());
 
-    assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -122,11 +122,11 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     createAccount(li, "工资卡", AccountType.DEBIT_CARD, "100");
     createAccount(li, "现金", AccountType.CASH, "0");
 
-    HttpResponse<String> response = get(accountsPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> response = http.get(accountsPath(li.ledgerId()), zhang.token());
 
-    ErrorResponse body = assertError(response, 403, "FORBIDDEN");
+    ErrorResponse body = http.assertError(response, 403, "FORBIDDEN");
     assertThat(body.message()).isEqualTo("没有权限做这个操作");
-    assertThat(bodyKeys(response))
+    assertThat(http.bodyKeys(response))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(accountRows(li.ledgerId())).isEqualTo(2);
   }
@@ -137,11 +137,11 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount zhang = testAccounts.create("actz" + suffix());
     TestAccounts.TestAccount li = testAccounts.create("actl" + suffix());
 
-    HttpResponse<String> forOthers = get(accountsPath(li.ledgerId()), zhang.token());
-    HttpResponse<String> forUnknown = get(accountsPath(UUID.randomUUID()), zhang.token());
+    HttpResponse<String> forOthers = http.get(accountsPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> forUnknown = http.get(accountsPath(UUID.randomUUID()), zhang.token());
 
-    ErrorResponse othersBody = assertError(forOthers, 403, "FORBIDDEN");
-    ErrorResponse unknownBody = assertError(forUnknown, 403, "FORBIDDEN");
+    ErrorResponse othersBody = http.assertError(forOthers, 403, "FORBIDDEN");
+    ErrorResponse unknownBody = http.assertError(forUnknown, 403, "FORBIDDEN");
     assertThat(unknownBody.code()).isEqualTo(othersBody.code());
     assertThat(unknownBody.message()).isEqualTo(othersBody.message());
     assertThat(unknownBody.details()).isEqualTo(othersBody.details());
@@ -266,9 +266,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("没有登录时新建账户是 401（ACT-I08）")
   void createRequiresLogin() throws Exception {
     HttpResponse<String> response =
-        postJson(accountsPath(UUID.randomUUID()), null, Map.of("name", "现金"));
+        http.postJson(accountsPath(UUID.randomUUID()), null, Map.of("name", "现金"));
 
-    assertError(response, 401, "UNAUTHORIZED");
+    http.assertError(response, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -277,9 +277,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actp" + suffix(), true);
 
     HttpResponse<String> response =
-        postJson(accountsPath(account.ledgerId()), account.token(), Map.of("name", "现金"));
+        http.postJson(accountsPath(account.ledgerId()), account.token(), Map.of("name", "现金"));
 
-    assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
     assertThat(accountRows(account.ledgerId())).isZero();
   }
 
@@ -290,11 +290,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount li = testAccounts.create("actl" + suffix());
 
     HttpResponse<String> response =
-        postJson(accountsPath(li.ledgerId()), zhang.token(), Map.of("name", "现金", "type", "CASH"));
+        http.postJson(
+            accountsPath(li.ledgerId()), zhang.token(), Map.of("name", "现金", "type", "CASH"));
 
-    ErrorResponse body = assertError(response, 403, "FORBIDDEN");
+    ErrorResponse body = http.assertError(response, 403, "FORBIDDEN");
     assertThat(body.message()).isEqualTo("没有权限做这个操作");
-    assertThat(bodyKeys(response))
+    assertThat(http.bodyKeys(response))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(accountRows(li.ledgerId())).isZero();
   }
@@ -306,13 +307,13 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actc" + suffix());
 
     HttpResponse<String> response =
-        postJson(
+        http.postJson(
             accountsPath(account.ledgerId()),
             account.token(),
             Map.of("name", "现金", "type", "CASH"));
 
     assertThat(response.statusCode()).isEqualTo(201);
-    AccountResponse body = objectMapper.readValue(response.body(), AccountResponse.class);
+    AccountResponse body = http.read(response, AccountResponse.class);
     assertThat(body.id()).isNotNull();
     assertThat(body.ledgerId()).isEqualTo(account.ledgerId());
     assertThat(body.type()).isEqualTo(AccountType.CASH);
@@ -336,10 +337,10 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actd" + suffix());
 
     HttpResponse<String> response =
-        postJson(accountsPath(account.ledgerId()), account.token(), Map.of("name", "工资卡"));
+        http.postJson(accountsPath(account.ledgerId()), account.token(), Map.of("name", "工资卡"));
 
     assertThat(response.statusCode()).isEqualTo(201);
-    AccountResponse body = objectMapper.readValue(response.body(), AccountResponse.class);
+    AccountResponse body = http.read(response, AccountResponse.class);
     assertThat(body.type()).isEqualTo(AccountType.DEBIT_CARD);
     assertThat(body.category()).isEqualTo(AccountCategory.CASH);
   }
@@ -350,7 +351,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actk" + suffix());
 
     HttpResponse<String> response =
-        postJson(
+        http.postJson(
             accountsPath(account.ledgerId()),
             account.token(),
             Map.of(
@@ -361,7 +362,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "dueDay", 25));
 
     assertThat(response.statusCode()).isEqualTo(201);
-    AccountResponse body = objectMapper.readValue(response.body(), AccountResponse.class);
+    AccountResponse body = http.read(response, AccountResponse.class);
     assertThat(body.category()).isEqualTo(AccountCategory.CREDIT);
     assertThat(body.creditLimit()).isEqualByComparingTo("10000");
     assertThat(body.statementDay()).isEqualTo(5);
@@ -378,14 +379,14 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   void duplicateNameOnlyWithinLedger() throws Exception {
     TestAccounts.TestAccount zhang = testAccounts.create("actz" + suffix());
     TestAccounts.TestAccount li = testAccounts.create("actl" + suffix());
-    postJson(accountsPath(zhang.ledgerId()), zhang.token(), Map.of("name", "工资卡"));
+    http.postJson(accountsPath(zhang.ledgerId()), zhang.token(), Map.of("name", "工资卡"));
 
     HttpResponse<String> duplicate =
-        postJson(accountsPath(zhang.ledgerId()), zhang.token(), Map.of("name", "工资卡"));
+        http.postJson(accountsPath(zhang.ledgerId()), zhang.token(), Map.of("name", "工资卡"));
     HttpResponse<String> otherLedger =
-        postJson(accountsPath(li.ledgerId()), li.token(), Map.of("name", "工资卡"));
+        http.postJson(accountsPath(li.ledgerId()), li.token(), Map.of("name", "工资卡"));
 
-    assertError(duplicate, 422, "ACT_NAME_DUPLICATE");
+    http.assertError(duplicate, 422, "ACT_NAME_DUPLICATE");
     assertThat(otherLedger.statusCode()).isEqualTo(201);
   }
 
@@ -403,7 +404,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             try {
               start.await();
               results.add(
-                  postWithHeaders(
+                  http.postRaw(
                       accountsPath(account.ledgerId()),
                       account.token(),
                       body,
@@ -428,7 +429,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
           .containsExactlyInAnyOrder(201, 422);
       for (HttpResponse<String> response : results) {
         if (response.statusCode() == 422) {
-          assertThat(objectMapper.readValue(response.body(), ErrorResponse.class).code())
+          assertThat(http.read(response, ErrorResponse.class).code())
               .isEqualTo("ACT_NAME_DUPLICATE");
         }
       }
@@ -442,12 +443,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actu" + suffix());
 
     HttpResponse<String> response =
-        postJson(
+        http.postJson(
             accountsPath(account.ledgerId()),
             account.token(),
             Map.of("name", "美元卡", "currency", "USD"));
 
-    assertError(response, 422, "ACT_CURRENCY_NOT_ENABLED");
+    http.assertError(response, 422, "ACT_CURRENCY_NOT_ENABLED");
   }
 
   @Test
@@ -456,12 +457,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actm" + suffix());
 
     HttpResponse<String> response =
-        postJson(
+        http.postJson(
             accountsPath(account.ledgerId()),
             account.token(),
             Map.of("name", "招行", "type", "CREDIT_CARD"));
 
-    ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+    ErrorResponse body = http.assertError(response, 422, "VALIDATION_FAILED");
     assertThat(body.details())
         .extracting(ErrorDetail::field)
         .containsExactly("creditLimit", "statementDay", "dueDay");
@@ -475,12 +476,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actf" + suffix());
 
     HttpResponse<String> response =
-        postJson(
+        http.postJson(
             accountsPath(account.ledgerId()),
             account.token(),
             Map.of("name", "现金", "openingDate", "2026-12-28"));
 
-    assertError(response, 422, "ACT_OPENING_DATE_IN_FUTURE");
+    http.assertError(response, 422, "ACT_OPENING_DATE_IN_FUTURE");
   }
 
   @Test
@@ -490,20 +491,20 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     String body = "{\"name\":\"现金\",\"type\":\"CASH\"}";
 
     HttpResponse<String> crossSite =
-        postWithHeaders(
+        http.postRaw(
             accountsPath(account.ledgerId()),
             account.token(),
             body,
             Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
     HttpResponse<String> nonJson =
-        postWithHeaders(
+        http.postRaw(
             accountsPath(account.ledgerId()),
             account.token(),
             body,
             Map.of("Sec-Fetch-Site", "same-origin", HttpHeaders.CONTENT_TYPE, "text/plain"));
 
-    assertError(crossSite, 403, "FORBIDDEN");
-    assertError(nonJson, 403, "FORBIDDEN");
+    http.assertError(crossSite, 403, "FORBIDDEN");
+    http.assertError(nonJson, 403, "FORBIDDEN");
     assertThat(accountRows(account.ledgerId())).isZero();
   }
 
@@ -514,7 +515,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("actg" + suffix());
 
     HttpResponse<String> response =
-        postJson(
+        http.postJson(
             accountsPath(account.ledgerId()),
             account.token(),
             Map.of(
@@ -524,7 +525,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate", "2026-12-01"));
 
     assertThat(response.statusCode()).isEqualTo(201);
-    AccountResponse body = objectMapper.readValue(response.body(), AccountResponse.class);
+    AccountResponse body = http.read(response, AccountResponse.class);
     assertThat(body.openingBalance()).isEqualByComparingTo("-50.25");
     assertThat(body.openingDate()).isEqualTo(LocalDate.of(2026, 12, 1));
     assertThat(body.balance()).isEqualByComparingTo("-50.25");
@@ -562,8 +563,8 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     for (int i = 0; i < bodies.size(); i++) {
       ErrorResponse body =
-          assertError(
-              postJson(accountsPath(account.ledgerId()), account.token(), bodies.get(i)),
+          http.assertError(
+              http.postJson(accountsPath(account.ledgerId()), account.token(), bodies.get(i)),
               422,
               "VALIDATION_FAILED");
       assertThat(body.details()).as("第 %d 行", i + 1).hasSize(1);
@@ -578,9 +579,10 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("没有登录时账户详情是 401（ACT-I21）")
   void detailRequiresLogin() throws Exception {
-    HttpResponse<String> response = get(accountPath(UUID.randomUUID(), UUID.randomUUID()), null);
+    HttpResponse<String> response =
+        http.get(accountPath(UUID.randomUUID(), UUID.randomUUID()), null);
 
-    assertError(response, 401, "UNAUTHORIZED");
+    http.assertError(response, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -590,9 +592,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        get(accountPath(account.ledgerId(), a.getId()), account.token());
+        http.get(accountPath(account.ledgerId(), a.getId()), account.token());
 
-    assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -602,10 +604,10 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount li = testAccounts.create("actl" + suffix());
     Account a = createAccount(li, "工资卡", AccountType.DEBIT_CARD, "100");
 
-    HttpResponse<String> response = get(accountPath(li.ledgerId(), a.getId()), zhang.token());
+    HttpResponse<String> response = http.get(accountPath(li.ledgerId(), a.getId()), zhang.token());
 
-    ErrorResponse body = assertError(response, 403, "FORBIDDEN");
-    assertThat(bodyKeys(response))
+    ErrorResponse body = http.assertError(response, 403, "FORBIDDEN");
+    assertThat(http.bodyKeys(response))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
   }
 
@@ -617,9 +619,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     AccountListResponse list = listAccounts(account, false);
     HttpResponse<String> response =
-        get(accountPath(account.ledgerId(), a.getId()), account.token());
+        http.get(accountPath(account.ledgerId(), a.getId()), account.token());
 
-    AccountResponse detail = objectMapper.readValue(response.body(), AccountResponse.class);
+    AccountResponse detail = http.read(response, AccountResponse.class);
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(detail).isEqualTo(list.items().get(0));
   }
@@ -632,13 +634,13 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(li, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> inWrongLedger =
-        get(accountPath(zhang.ledgerId(), a.getId()), zhang.token());
+        http.get(accountPath(zhang.ledgerId(), a.getId()), zhang.token());
     HttpResponse<String> missing =
-        get(accountPath(zhang.ledgerId(), UUID.randomUUID()), zhang.token());
+        http.get(accountPath(zhang.ledgerId(), UUID.randomUUID()), zhang.token());
 
-    assertError(inWrongLedger, 404, "NOT_FOUND");
-    assertError(missing, 404, "NOT_FOUND");
-    assertThat(bodyKeys(inWrongLedger))
+    http.assertError(inWrongLedger, 404, "NOT_FOUND");
+    http.assertError(missing, 404, "NOT_FOUND");
+    assertThat(http.bodyKeys(inWrongLedger))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
   }
 
@@ -648,9 +650,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("没有登录时编辑账户是 401（ACT-I26）")
   void updateRequiresLogin() throws Exception {
     HttpResponse<String> response =
-        putJson(accountPath(UUID.randomUUID(), UUID.randomUUID()), null, Map.of("name", "x"));
+        http.putJson(accountPath(UUID.randomUUID(), UUID.randomUUID()), null, Map.of("name", "x"));
 
-    assertError(response, 401, "UNAUTHORIZED");
+    http.assertError(response, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -660,7 +662,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -677,7 +679,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
 
-    assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -688,7 +690,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(li, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(li.ledgerId(), a.getId()),
             zhang.token(),
             Map.of(
@@ -705,12 +707,11 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
 
-    ErrorResponse body = assertError(response, 403, "FORBIDDEN");
-    assertThat(bodyKeys(response))
+    ErrorResponse body = http.assertError(response, 403, "FORBIDDEN");
+    assertThat(http.bodyKeys(response))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
-    HttpResponse<String> asOwner = get(accountPath(li.ledgerId(), a.getId()), li.token());
-    assertThat(objectMapper.readValue(asOwner.body(), AccountResponse.class).name())
-        .isEqualTo("工资卡");
+    HttpResponse<String> asOwner = http.get(accountPath(li.ledgerId(), a.getId()), li.token());
+    assertThat(http.read(asOwner, AccountResponse.class).name()).isEqualTo("工资卡");
   }
 
   @Test
@@ -722,7 +723,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestClock.advance(Duration.ofHours(1));
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -735,7 +736,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate", "2026-12-01"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    AccountResponse body = objectMapper.readValue(response.body(), AccountResponse.class);
+    AccountResponse body = http.read(response, AccountResponse.class);
     assertThat(body.name()).isEqualTo("新版工资卡");
     assertThat(body.icon()).isEqualTo("wallet");
     assertThat(body.sortOrder()).isEqualTo(2);
@@ -754,7 +755,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "0");
 
     HttpResponse<String> toThirdParty =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -771,7 +772,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
     HttpResponse<String> toCreditCard =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -795,10 +796,10 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 25));
 
     assertThat(toThirdParty.statusCode()).isEqualTo(200);
-    assertThat(objectMapper.readValue(toThirdParty.body(), AccountResponse.class).type())
+    assertThat(http.read(toThirdParty, AccountResponse.class).type())
         .isEqualTo(AccountType.THIRD_PARTY);
     assertThat(toCreditCard.statusCode()).isEqualTo(200);
-    AccountResponse body = objectMapper.readValue(toCreditCard.body(), AccountResponse.class);
+    AccountResponse body = http.read(toCreditCard, AccountResponse.class);
     assertThat(body.category()).isEqualTo(AccountCategory.CREDIT);
     assertThat(body.creditLimit()).isEqualByComparingTo("10000");
     assertThat(body.statementDay()).isEqualTo(5);
@@ -812,7 +813,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -829,7 +830,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
 
-    assertError(response, 422, "ACT_CURRENCY_NOT_ENABLED");
+    http.assertError(response, 422, "ACT_CURRENCY_NOT_ENABLED");
     assertThat(getAccount(account, a.getId()).currency()).isEqualTo("CNY");
   }
 
@@ -850,7 +851,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
         account, "100", TransactionType.INCOME, LocalDate.of(2026, 12, 11), credit.getId(), null);
 
     HttpResponse<String> currencyChanged =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -867,7 +868,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
     HttpResponse<String> toCreditCard =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -890,7 +891,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "dueDay",
                 25));
     HttpResponse<String> creditToDebit =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), credit.getId()),
             account.token(),
             Map.of(
@@ -907,7 +908,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
     HttpResponse<String> cashToCash =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -924,14 +925,14 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
 
-    assertError(currencyChanged, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
-    assertError(toCreditCard, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
-    assertError(creditToDebit, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
+    http.assertError(currencyChanged, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
+    http.assertError(toCreditCard, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
+    http.assertError(creditToDebit, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
     assertThat(cashToCash.statusCode()).isEqualTo(200);
     // 唯一的一笔交易删掉（逻辑删除，还没有清除）之后：币种还是不能改（M5 恢复之后币种要对得上）
     deleteOnlyExpense(account, a.getId());
     HttpResponse<String> afterDelete =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -947,7 +948,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "100",
                 "openingDate",
                 "2026-01-01"));
-    assertError(afterDelete, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
+    http.assertError(afterDelete, 422, "ACT_TYPE_OR_CURRENCY_LOCKED");
     // 账户没有变：类型和币种还是原值
     AccountResponse body = getAccount(account, a.getId());
     assertThat(body.type()).isEqualTo(AccountType.THIRD_PARTY);
@@ -962,7 +963,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     record(account, "30", TransactionType.EXPENSE, LocalDate.of(2026, 12, 10), a.getId(), null);
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -980,8 +981,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "2026-01-01"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(objectMapper.readValue(response.body(), AccountResponse.class).balance())
-        .isEqualByComparingTo("470");
+    assertThat(http.read(response, AccountResponse.class).balance()).isEqualByComparingTo("470");
   }
 
   @Test
@@ -1003,7 +1003,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     }
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -1021,7 +1021,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "2026-12-12"));
 
     // 受影响的 = 交易日期早于新期初日期的（它们会违反“交易日期不能早于期初日期”）
-    ErrorResponse body = assertError(response, 422, "ACT_OPENING_DATE_AFTER_TRANSACTIONS");
+    ErrorResponse body = http.assertError(response, 422, "ACT_OPENING_DATE_AFTER_TRANSACTIONS");
     assertThat(body.message()).isEqualTo("期初日期不能晚于已有的交易，一共 2 笔");
     assertThat(body.details()).hasSize(2);
     for (int i = 0; i < 2; i++) {
@@ -1058,7 +1058,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     }
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -1076,7 +1076,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "2026-12-12"));
 
     // 受影响的一共 6 笔（12-02 到 12-07 全部早于 12-12），明细只列最早的 5 笔
-    ErrorResponse body = assertError(response, 422, "ACT_OPENING_DATE_AFTER_TRANSACTIONS");
+    ErrorResponse body = http.assertError(response, 422, "ACT_OPENING_DATE_AFTER_TRANSACTIONS");
     assertThat(body.message()).isEqualTo("期初日期不能晚于已有的交易，一共 6 笔，列出最早的 5 笔");
     assertThat(body.details()).hasSize(5);
     assertThat(body.details())
@@ -1107,7 +1107,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount renewed = testAccounts.newSession(account);
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             renewed.token(),
             Map.of(
@@ -1125,7 +1125,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "2026-12-05"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(objectMapper.readValue(response.body(), AccountResponse.class).openingDate())
+    assertThat(http.read(response, AccountResponse.class).openingDate())
         .isEqualTo(LocalDate.of(2026, 12, 5));
   }
 
@@ -1137,7 +1137,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -1154,7 +1154,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-12-28"));
 
-    assertError(response, 422, "ACT_OPENING_DATE_IN_FUTURE");
+    http.assertError(response, 422, "ACT_OPENING_DATE_IN_FUTURE");
   }
 
   @Test
@@ -1165,7 +1165,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account b = createAccount(account, "奖金卡", AccountType.CASH, "0");
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(
@@ -1182,7 +1182,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
 
-    assertError(response, 422, "ACT_NAME_DUPLICATE");
+    http.assertError(response, 422, "ACT_NAME_DUPLICATE");
     assertThat(getAccount(account, a.getId()).name()).isEqualTo("工资卡");
   }
 
@@ -1193,7 +1193,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account d = createArchivedAccount(account, "旧卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), d.getId()),
             account.token(),
             Map.of(
@@ -1213,7 +1213,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "2026-01-01"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    AccountResponse body = objectMapper.readValue(response.body(), AccountResponse.class);
+    AccountResponse body = http.read(response, AccountResponse.class);
     assertThat(body.name()).isEqualTo("新卡");
     assertThat(body.icon()).isEqualTo("wallet");
     assertThat(body.status()).isEqualTo(AccountStatus.ARCHIVED);
@@ -1226,7 +1226,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account d = createArchivedAccount(account, "旧卡", AccountType.CASH, "100");
 
     HttpResponse<String> response =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), d.getId()),
             account.token(),
             Map.of(
@@ -1243,7 +1243,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-01-01"));
 
-    assertError(response, 422, "ACT_ARCHIVED");
+    http.assertError(response, 422, "ACT_ARCHIVED");
     AccountListResponse list = listAccounts(account, true);
     assertThat(list.items())
         .extracting(AccountResponse::openingBalance)
@@ -1297,8 +1297,8 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     for (int i = 0; i < bodies.size(); i++) {
       HttpResponse<String> response =
-          putJson(accountPath(account.ledgerId(), a.getId()), account.token(), bodies.get(i));
-      ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+          http.putJson(accountPath(account.ledgerId(), a.getId()), account.token(), bodies.get(i));
+      ErrorResponse body = http.assertError(response, 422, "VALIDATION_FAILED");
       assertThat(body.details()).as("第 %d 行", i + 1).hasSize(1);
       assertThat(body.details().get(0).field()).as("第 %d 行", i + 1).isEqualTo(fields.get(i));
       assertThat(body.details().get(0).code()).as("第 %d 行", i + 1).isEqualTo("DIGITS");
@@ -1320,20 +1320,20 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             + "\"openingBalance\":\"100\",\"openingDate\":\"2026-01-01\"}";
 
     HttpResponse<String> crossSite =
-        putWithHeaders(
+        http.putRaw(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             body,
             Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
     HttpResponse<String> nonJson =
-        putWithHeaders(
+        http.putRaw(
             accountPath(account.ledgerId(), a.getId()),
             account.token(),
             body,
             Map.of("Sec-Fetch-Site", "same-origin", HttpHeaders.CONTENT_TYPE, "text/plain"));
 
-    assertError(crossSite, 403, "FORBIDDEN");
-    assertError(nonJson, 403, "FORBIDDEN");
+    http.assertError(crossSite, 403, "FORBIDDEN");
+    http.assertError(nonJson, 403, "FORBIDDEN");
     assertThat(getAccount(account, a.getId()).name()).isEqualTo("工资卡");
   }
 
@@ -1343,12 +1343,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("没有登录时归档和取消归档都是 401（ACT-I39）")
   void archiveActionsRequireLogin() throws Exception {
     HttpResponse<String> archived =
-        postNoBody(archivePath(UUID.randomUUID(), UUID.randomUUID()), null, Map.of());
+        http.postNoBody(archivePath(UUID.randomUUID(), UUID.randomUUID()), null, Map.of());
     HttpResponse<String> unarchived =
-        postNoBody(unarchivePath(UUID.randomUUID(), UUID.randomUUID()), null, Map.of());
+        http.postNoBody(unarchivePath(UUID.randomUUID(), UUID.randomUUID()), null, Map.of());
 
-    assertError(archived, 401, "UNAUTHORIZED");
-    assertError(unarchived, 401, "UNAUTHORIZED");
+    http.assertError(archived, 401, "UNAUTHORIZED");
+    http.assertError(unarchived, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -1358,12 +1358,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> archived =
-        postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
+        http.postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
     HttpResponse<String> unarchived =
-        postNoBody(unarchivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
+        http.postNoBody(unarchivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
 
-    assertError(archived, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
-    assertError(unarchived, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(archived, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(unarchived, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -1374,13 +1374,13 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(li, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> archived =
-        postNoBody(archivePath(li.ledgerId(), a.getId()), zhang.token(), Map.of());
+        http.postNoBody(archivePath(li.ledgerId(), a.getId()), zhang.token(), Map.of());
     HttpResponse<String> unarchived =
-        postNoBody(unarchivePath(li.ledgerId(), a.getId()), zhang.token(), Map.of());
+        http.postNoBody(unarchivePath(li.ledgerId(), a.getId()), zhang.token(), Map.of());
 
-    assertError(archived, 403, "FORBIDDEN");
-    assertError(unarchived, 403, "FORBIDDEN");
-    assertThat(bodyKeys(archived))
+    http.assertError(archived, 403, "FORBIDDEN");
+    http.assertError(unarchived, 403, "FORBIDDEN");
+    assertThat(http.bodyKeys(archived))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(getAccount(li, a.getId()).status()).isEqualTo(AccountStatus.ACTIVE);
   }
@@ -1393,7 +1393,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     record(account, "30", TransactionType.EXPENSE, LocalDate.of(2026, 12, 10), a.getId(), null);
 
     HttpResponse<String> archived =
-        postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
+        http.postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
 
     assertThat(archived.statusCode()).isEqualTo(204);
     assertThat(archived.body()).isEmpty();
@@ -1420,9 +1420,9 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             "200");
 
     HttpResponse<String> response =
-        postNoBody(archivePath(account.ledgerId(), c.getId()), account.token(), Map.of());
+        http.postNoBody(archivePath(account.ledgerId(), c.getId()), account.token(), Map.of());
 
-    assertError(response, 422, "ACT_CREDIT_OUTSTANDING");
+    http.assertError(response, 422, "ACT_CREDIT_OUTSTANDING");
     assertThat(getAccount(account, c.getId()).status()).isEqualTo(AccountStatus.ACTIVE);
   }
 
@@ -1439,7 +1439,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             CreditTerms.of(new BigDecimal("10000"), 5, 25, null),
             "200");
     HttpResponse<String> cleared =
-        putJson(
+        http.putJson(
             accountPath(account.ledgerId(), c.getId()),
             account.token(),
             Map.of(
@@ -1464,7 +1464,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(cleared.statusCode()).isEqualTo(200);
 
     HttpResponse<String> response =
-        postNoBody(archivePath(account.ledgerId(), c.getId()), account.token(), Map.of());
+        http.postNoBody(archivePath(account.ledgerId(), c.getId()), account.token(), Map.of());
 
     assertThat(response.statusCode()).isEqualTo(204);
     assertThat(getAccount(account, c.getId()).status()).isEqualTo(AccountStatus.ARCHIVED);
@@ -1476,12 +1476,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("acti" + suffix());
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
     assertThat(
-            postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of())
+            http.postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of())
                 .statusCode())
         .isEqualTo(204);
 
     HttpResponse<String> again =
-        postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
+        http.postNoBody(archivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
 
     assertThat(again.statusCode()).isEqualTo(204);
     assertThat(getAccount(account, a.getId()).status()).isEqualTo(AccountStatus.ARCHIVED);
@@ -1494,7 +1494,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createArchivedAccount(account, "旧卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        postNoBody(unarchivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
+        http.postNoBody(unarchivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
 
     assertThat(response.statusCode()).isEqualTo(204);
     AccountListResponse list = listAccounts(account, false);
@@ -1509,7 +1509,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> response =
-        postNoBody(unarchivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
+        http.postNoBody(unarchivePath(account.ledgerId(), a.getId()), account.token(), Map.of());
 
     assertThat(response.statusCode()).isEqualTo(204);
     assertThat(getAccount(account, a.getId()).status()).isEqualTo(AccountStatus.ACTIVE);
@@ -1523,12 +1523,13 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(li, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> inWrongLedger =
-        postNoBody(archivePath(zhang.ledgerId(), a.getId()), zhang.token(), Map.of());
+        http.postNoBody(archivePath(zhang.ledgerId(), a.getId()), zhang.token(), Map.of());
     HttpResponse<String> missing =
-        postNoBody(unarchivePath(zhang.ledgerId(), UUID.randomUUID()), zhang.token(), Map.of());
+        http.postNoBody(
+            unarchivePath(zhang.ledgerId(), UUID.randomUUID()), zhang.token(), Map.of());
 
-    assertError(inWrongLedger, 404, "NOT_FOUND");
-    assertError(missing, 404, "NOT_FOUND");
+    http.assertError(inWrongLedger, 404, "NOT_FOUND");
+    http.assertError(missing, 404, "NOT_FOUND");
   }
 
   @Test
@@ -1538,18 +1539,18 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
 
     HttpResponse<String> archived =
-        postNoBody(
+        http.postNoBody(
             archivePath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
     HttpResponse<String> unarchived =
-        postNoBody(
+        http.postNoBody(
             unarchivePath(account.ledgerId(), a.getId()),
             account.token(),
             Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
 
-    assertError(archived, 403, "FORBIDDEN");
-    assertError(unarchived, 403, "FORBIDDEN");
+    http.assertError(archived, 403, "FORBIDDEN");
+    http.assertError(unarchived, 403, "FORBIDDEN");
     assertThat(getAccount(account, a.getId()).status()).isEqualTo(AccountStatus.ACTIVE);
   }
 
@@ -1678,20 +1679,21 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 读账户的详情并断言是 200。 */
   private AccountResponse getAccount(TestAccounts.TestAccount owner, UUID accountId)
       throws Exception {
-    HttpResponse<String> response = get(accountPath(owner.ledgerId(), accountId), owner.token());
+    HttpResponse<String> response =
+        http.get(accountPath(owner.ledgerId(), accountId), owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), AccountResponse.class);
+    return http.read(response, AccountResponse.class);
   }
 
   /** 读账户的列表并断言是 200。 */
   private AccountListResponse listAccounts(TestAccounts.TestAccount owner, boolean includeArchived)
       throws Exception {
     HttpResponse<String> response =
-        get(
+        http.get(
             accountsPath(owner.ledgerId()) + (includeArchived ? "?includeArchived=true" : ""),
             owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), AccountListResponse.class);
+    return http.read(response, AccountListResponse.class);
   }
 
   private String accountsPath(UUID ledgerId) {
@@ -1708,103 +1710,5 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   private String unarchivePath(UUID ledgerId, UUID accountId) {
     return accountPath(ledgerId, accountId) + "/unarchive";
-  }
-
-  /** 发一个带会话 Cookie 的 GET 请求；token 为空时不带。 */
-  private HttpResponse<String> get(String path, String token) throws Exception {
-    HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).GET();
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  /** 发一个带会话 Cookie 的 JSON POST 请求，正文由 Map 序列化。 */
-  private HttpResponse<String> postJson(String path, String token, Map<String, Object> body)
-      throws Exception {
-    return postWithHeaders(
-        path,
-        token,
-        objectMapper.writeValueAsString(body),
-        Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
-  }
-
-  /** 发一个带会话 Cookie 的 JSON PUT 请求，正文由 Map 序列化。 */
-  private HttpResponse<String> putJson(String path, String token, Map<String, Object> body)
-      throws Exception {
-    return putWithHeaders(
-        path,
-        token,
-        objectMapper.writeValueAsString(body),
-        Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
-  }
-
-  /** 发一个 POST，请求头由用例指定；token 为空时不带 Cookie。 */
-  private HttpResponse<String> postWithHeaders(
-      String path, String token, String body, Map<String, String> headers) throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.ofString(body));
-    headers.forEach(builder::header);
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  /** 发一个 PUT，请求头由用例指定；token 为空时不带 Cookie。 */
-  private HttpResponse<String> putWithHeaders(
-      String path, String token, String body, Map<String, String> headers) throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(path)).PUT(HttpRequest.BodyPublishers.ofString(body));
-    headers.forEach(builder::header);
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  /** 发一个没有正文的 POST，请求头由用例指定（同源的检查对没有正文的请求放行）。 */
-  private HttpResponse<String> postNoBody(String path, String token, Map<String, String> headers)
-      throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.noBody());
-    headers.forEach(builder::header);
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
-  }
-
-  /** 断言这是一个统一的错误响应，返回解析后的内容。 */
-  private ErrorResponse assertError(HttpResponse<String> response, int status, String code)
-      throws Exception {
-    assertThat(response.statusCode()).isEqualTo(status);
-    assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE))
-        .hasValueSatisfying(contentType -> assertThat(contentType).startsWith("application/json"));
-    ErrorResponse body = objectMapper.readValue(response.body(), ErrorResponse.class);
-    assertThat(body.code()).isEqualTo(code);
-    assertThat(body.message()).isNotBlank();
-    assertThat(body.details()).isNotNull();
-    assertThat(body.requestId())
-        .isEqualTo(response.headers().firstValue(RequestIdFilter.HEADER).orElse(null));
-    return body;
-  }
-
-  /** 把错误响应的正文解析成键的集合（“没有任何数据”的断言用）。 */
-  private java.util.Set<String> bodyKeys(HttpResponse<String> response) throws Exception {
-    Set<String> keys =
-        objectMapper
-            .readValue(response.body(), new TypeReference<Map<String, Object>>() {})
-            .keySet();
-    return keys;
-  }
-
-  /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */
-  private static String suffix() {
-    return TestNames.randomSuffix();
   }
 }

@@ -1,9 +1,10 @@
 package io.github.cwowhappy.familyfinance.bookkeeping;
 
+import static io.github.cwowhappy.familyfinance.support.IntegrationHttp.json;
+import static io.github.cwowhappy.familyfinance.support.IntegrationHttp.suffix;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
-import io.github.cwowhappy.familyfinance.account.api.SessionCookies;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
@@ -13,18 +14,14 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
-import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.IntegrationHttp;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
-import io.github.cwowhappy.familyfinance.support.TestNames;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -41,6 +38,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,7 +79,12 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  private IntegrationHttp http;
+
+  @BeforeEach
+  void setUpHttp() {
+    http = IntegrationHttp.create(port, objectMapper);
+  }
 
   @AfterEach
   void resetClockAndCleanUp() {
@@ -96,9 +99,9 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("没有登录时流水列表是 401（TXN-I01）")
   void listRequiresLogin() throws Exception {
-    HttpResponse<String> response = get(txPath(UUID.randomUUID()), null);
+    HttpResponse<String> response = http.get(txPath(UUID.randomUUID()), null);
 
-    assertError(response, 401, "UNAUTHORIZED");
+    http.assertError(response, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -106,9 +109,9 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   void mustChangePasswordBlocksList() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("txnp" + suffix(), true);
 
-    HttpResponse<String> response = get(txPath(account.ledgerId()), account.token());
+    HttpResponse<String> response = http.get(txPath(account.ledgerId()), account.token());
 
-    assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -120,11 +123,11 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createCash(li, "现金A", "100");
     recordExpense(li, "12.50", a.getId(), "餐饮", LocalDate.of(2026, 12, 26));
 
-    HttpResponse<String> response = get(txPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> response = http.get(txPath(li.ledgerId()), zhang.token());
 
-    ErrorResponse body = assertError(response, 403, "FORBIDDEN");
+    ErrorResponse body = http.assertError(response, 403, "FORBIDDEN");
     assertThat(body.message()).isEqualTo("没有权限做这个操作");
-    assertThat(bodyKeys(response))
+    assertThat(http.bodyKeys(response))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(listTransactions(li, null).total()).isEqualTo(1);
   }
@@ -135,11 +138,11 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount zhang = testAccounts.create("txnz" + suffix());
     TestAccounts.TestAccount li = testAccounts.create("txnl" + suffix());
 
-    HttpResponse<String> forOthers = get(txPath(li.ledgerId()), zhang.token());
-    HttpResponse<String> forUnknown = get(txPath(UUID.randomUUID()), zhang.token());
+    HttpResponse<String> forOthers = http.get(txPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> forUnknown = http.get(txPath(UUID.randomUUID()), zhang.token());
 
-    ErrorResponse othersBody = assertError(forOthers, 403, "FORBIDDEN");
-    ErrorResponse unknownBody = assertError(forUnknown, 403, "FORBIDDEN");
+    ErrorResponse othersBody = http.assertError(forOthers, 403, "FORBIDDEN");
+    ErrorResponse unknownBody = http.assertError(forUnknown, 403, "FORBIDDEN");
     assertThat(unknownBody.code()).isEqualTo(othersBody.code());
     assertThat(unknownBody.message()).isEqualTo(othersBody.message());
     assertThat(unknownBody.details()).isEqualTo(othersBody.details());
@@ -171,13 +174,13 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     UUID salary = categoryId(account.ledgerId(), "工资收入");
     UUID transport = categoryId(account.ledgerId(), "交通");
     TransactionResponse lunch =
-        read(
+        http.read(
             postTransaction(
                 account, expenseBody(a.getId(), dining, "12.50", "2026-12-20"), idempotencyKey()),
             TransactionResponse.class);
     TestClock.set(Instant.parse("2026-12-20T18:00:00Z"));
     TransactionResponse move =
-        read(
+        http.read(
             postTransaction(
                 account,
                 transferBody(a.getId(), b.getId(), "100", "2026-12-20", "搬家"),
@@ -185,14 +188,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
     TestClock.set(Instant.parse("2026-12-25T08:00:00Z"));
     TransactionResponse salaryIncome =
-        read(
+        http.read(
             postTransaction(
                 account, incomeBody(a.getId(), salary, "500", "2026-12-25"), idempotencyKey()),
             TransactionResponse.class);
     deleteTransaction(account, account.ledgerId(), salaryIncome.id());
     TestClock.set(Instant.parse("2026-12-26T10:00:00Z"));
     TransactionResponse bus =
-        read(
+        http.read(
             postTransaction(
                 account, expenseBody(b.getId(), transport, "8", "2026-12-26"), idempotencyKey()),
             TransactionResponse.class);
@@ -257,17 +260,18 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestClock.set(DECEMBER_26_EVENING);
     TestAccounts.TestAccount account = testAccounts.create("txni" + suffix());
 
-    HttpResponse<String> pageZero = get(txPath(account.ledgerId()) + "?page=0", account.token());
+    HttpResponse<String> pageZero =
+        http.get(txPath(account.ledgerId()) + "?page=0", account.token());
     HttpResponse<String> pageSizeTooBig =
-        get(txPath(account.ledgerId()) + "?pageSize=101", account.token());
+        http.get(txPath(account.ledgerId()) + "?pageSize=101", account.token());
     HttpResponse<String> pageNotANumber =
-        get(txPath(account.ledgerId()) + "?page=abc", account.token());
+        http.get(txPath(account.ledgerId()) + "?page=abc", account.token());
 
-    ErrorResponse zero = assertError(pageZero, 422, "VALIDATION_FAILED");
+    ErrorResponse zero = http.assertError(pageZero, 422, "VALIDATION_FAILED");
     assertThat(zero.details()).extracting(ErrorDetail::field).containsExactly("page");
-    ErrorResponse tooBig = assertError(pageSizeTooBig, 422, "VALIDATION_FAILED");
+    ErrorResponse tooBig = http.assertError(pageSizeTooBig, 422, "VALIDATION_FAILED");
     assertThat(tooBig.details()).extracting(ErrorDetail::field).containsExactly("pageSize");
-    ErrorResponse notANumber = assertError(pageNotANumber, 422, "VALIDATION_FAILED");
+    ErrorResponse notANumber = http.assertError(pageNotANumber, 422, "VALIDATION_FAILED");
     assertThat(notANumber.details()).extracting(ErrorDetail::field).containsExactly("page");
   }
 
@@ -282,13 +286,13 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     UUID dining = categoryId(account.ledgerId(), "餐饮");
     UUID transport = categoryId(account.ledgerId(), "交通");
     TransactionResponse lunch =
-        read(
+        http.read(
             postTransaction(
                 account, expenseBody(a.getId(), dining, "12.50", "2026-12-20"), idempotencyKey()),
             TransactionResponse.class);
     TestClock.set(Instant.parse("2026-12-20T18:00:00Z"));
     TransactionResponse move =
-        read(
+        http.read(
             postTransaction(
                 account,
                 transferBody(a.getId(), b.getId(), "100", "2026-12-20", null),
@@ -296,7 +300,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
     TestClock.set(Instant.parse("2026-12-26T10:00:00Z"));
     TransactionResponse bus =
-        read(
+        http.read(
             postTransaction(
                 account, expenseBody(b.getId(), transport, "8", "2026-12-26"), idempotencyKey()),
             TransactionResponse.class);
@@ -322,17 +326,17 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     UUID loan = categoryId(account.ledgerId(), "收回借款");
     UUID salary = categoryId(account.ledgerId(), "工资收入");
     TransactionResponse principal =
-        read(
+        http.read(
             postTransaction(
                 account, incomeBody(a.getId(), loan, "200", "2026-12-26"), idempotencyKey()),
             TransactionResponse.class);
     TransactionResponse salaryIncome =
-        read(
+        http.read(
             postTransaction(
                 account, incomeBody(a.getId(), salary, "500", "2026-12-26"), idempotencyKey()),
             TransactionResponse.class);
     TransactionResponse move =
-        read(
+        http.read(
             postTransaction(
                 account,
                 transferBody(a.getId(), b.getId(), "60", "2026-12-26", null),
@@ -358,14 +362,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("没有登录时记一笔是 401（TXN-I11）")
   void recordRequiresLogin() throws Exception {
     HttpResponse<String> response =
-        post(
+        http.postRaw(
             txPath(UUID.randomUUID()),
             null,
             expenseBody(UUID.randomUUID(), UUID.randomUUID(), "1", "2026-12-26"),
             Map.of(
                 HttpHeaders.CONTENT_TYPE, "application/json", "Idempotency-Key", idempotencyKey()));
 
-    assertError(response, 401, "UNAUTHORIZED");
+    http.assertError(response, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -380,7 +384,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
             idempotencyKey());
 
-    assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
     assertThat(transactionRows(account.ledgerId())).isZero();
   }
 
@@ -394,16 +398,16 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     String body = expenseBody(aInQ.getId(), categoryId(li.ledgerId(), "餐饮"), "12.50", "2026-12-26");
 
     HttpResponse<String> response =
-        post(
+        http.postRaw(
             txPath(li.ledgerId()),
             zhang.token(),
             body,
             Map.of(
                 HttpHeaders.CONTENT_TYPE, "application/json", "Idempotency-Key", idempotencyKey()));
 
-    ErrorResponse error = assertError(response, 403, "FORBIDDEN");
+    ErrorResponse error = http.assertError(response, 403, "FORBIDDEN");
     assertThat(error.message()).isEqualTo("没有权限做这个操作");
-    assertThat(bodyKeys(response))
+    assertThat(http.bodyKeys(response))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(transactionRows(li.ledgerId())).isZero();
   }
@@ -416,13 +420,13 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txnk" + suffix());
     Account a = createCash(account, "现金A", "100");
     HttpResponse<String> response =
-        post(
+        http.postRaw(
             txPath(account.ledgerId()),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
 
-    ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+    ErrorResponse body = http.assertError(response, 422, "VALIDATION_FAILED");
     assertThat(body.details()).hasSize(1);
     assertThat(body.details().get(0).field()).isEqualTo("Idempotency-Key");
     assertThat(body.details().get(0).code()).isEqualTo("REQUIRED");
@@ -450,7 +454,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
               expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
               key);
 
-      ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+      ErrorResponse body = http.assertError(response, 422, "VALIDATION_FAILED");
       assertThat(body.details()).hasSize(1);
       assertThat(body.details().get(0).field()).isEqualTo("Idempotency-Key");
       assertThat(body.details().get(0).code()).isEqualTo("INVALID_FORMAT");
@@ -471,7 +475,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             account, expenseBody(a.getId(), dining, "12.50", "2026-12-26"), idempotencyKey());
 
     assertThat(response.statusCode()).isEqualTo(201);
-    TransactionResponse body = read(response, TransactionResponse.class);
+    TransactionResponse body = http.read(response, TransactionResponse.class);
     assertThat(body.id()).isNotNull();
     assertThat(body.ledgerId()).isEqualTo(account.ledgerId());
     assertThat(body.type()).isEqualTo(TransactionType.EXPENSE);
@@ -505,7 +509,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             account, incomeBody(a.getId(), loan, "500", "2026-12-26"), idempotencyKey());
 
     assertThat(response.statusCode()).isEqualTo(201);
-    TransactionResponse body = read(response, TransactionResponse.class);
+    TransactionResponse body = http.read(response, TransactionResponse.class);
     assertThat(body.type()).isEqualTo(TransactionType.INCOME);
     assertThat(body.principalAmount()).isEqualByComparingTo("500");
     assertThat(body.isPrincipalFlow()).isTrue();
@@ -538,16 +542,16 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     noDate.put("categoryId", dining);
 
     ErrorResponse zeroResponse =
-        assertError(
+        http.assertError(
             postTransaction(account, json(zero), idempotencyKey()), 422, "VALIDATION_FAILED");
     ErrorResponse negativeResponse =
-        assertError(
+        http.assertError(
             postTransaction(account, json(negative), idempotencyKey()), 422, "VALIDATION_FAILED");
     ErrorResponse longNoteResponse =
-        assertError(
+        http.assertError(
             postTransaction(account, json(longNote), idempotencyKey()), 422, "VALIDATION_FAILED");
     ErrorResponse noDateResponse =
-        assertError(
+        http.assertError(
             postTransaction(account, json(noDate), idempotencyKey()), 422, "VALIDATION_FAILED");
 
     assertThat(zeroResponse.details())
@@ -601,7 +605,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
       bodyMap.put("categoryId", dining.toString());
       bodyMap.put("transactionDate", "2026-12-26");
       HttpResponse<String> response = postTransaction(account, json(bodyMap), idempotencyKey());
-      ErrorResponse error = assertError(response, 422, "TXN_ACCOUNT_NOT_USABLE");
+      ErrorResponse error = http.assertError(response, 422, "TXN_ACCOUNT_NOT_USABLE");
       messages.add(error.message());
     }
     assertThat(Set.copyOf(messages)).hasSize(1);
@@ -629,7 +633,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
       bodyMap.put("accountId", a.getId().toString());
       bodyMap.put("categoryId", categoryId);
       bodyMap.put("transactionDate", "2026-12-26");
-      assertError(
+      http.assertError(
           postTransaction(account, json(bodyMap), idempotencyKey()),
           422,
           "TXN_CATEGORY_NOT_USABLE");
@@ -641,7 +645,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     incomeWithExpenseCategory.put("accountId", a.getId().toString());
     incomeWithExpenseCategory.put("categoryId", dining.toString());
     incomeWithExpenseCategory.put("transactionDate", "2026-12-26");
-    assertError(
+    http.assertError(
         postTransaction(account, json(incomeWithExpenseCategory), idempotencyKey()),
         422,
         "TXN_CATEGORY_NOT_USABLE");
@@ -652,7 +656,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     noCategory.put("accountId", a.getId().toString());
     noCategory.put("transactionDate", "2026-12-26");
     ErrorResponse missing =
-        assertError(
+        http.assertError(
             postTransaction(account, json(noCategory), idempotencyKey()), 422, "VALIDATION_FAILED");
     assertThat(missing.details())
         .extracting(ErrorDetail::field, ErrorDetail::code)
@@ -673,7 +677,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-28"),
             idempotencyKey());
 
-    assertError(response, 422, "TXN_DATE_AFTER_TODAY");
+    http.assertError(response, 422, "TXN_DATE_AFTER_TODAY");
   }
 
   @Test
@@ -697,7 +701,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-09"),
             idempotencyKey());
 
-    assertError(response, 422, "TXN_DATE_BEFORE_OPENING");
+    http.assertError(response, 422, "TXN_DATE_BEFORE_OPENING");
   }
 
   @Test
@@ -713,7 +717,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "1.005", "2026-12-26"),
             idempotencyKey());
 
-    assertError(response, 422, "TXN_AMOUNT_SCALE_EXCEEDED");
+    http.assertError(response, 422, "TXN_AMOUNT_SCALE_EXCEEDED");
   }
 
   @Test
@@ -730,7 +734,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     bodyMap.put("transactionDate", "2026-12-26");
 
     ErrorResponse body =
-        assertError(
+        http.assertError(
             postTransaction(account, json(bodyMap), idempotencyKey()), 422, "VALIDATION_FAILED");
 
     assertThat(body.details())
@@ -754,7 +758,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "10.00001", "2026-12-26"),
             idempotencyKey());
 
-    assertError(response, 422, "TXN_AMOUNT_SCALE_EXCEEDED");
+    http.assertError(response, 422, "TXN_AMOUNT_SCALE_EXCEEDED");
     assertThat(totalTransactions(account)).isZero();
     assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("100");
   }
@@ -772,7 +776,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     bodyMap.put("transactionDate", "2026-12-26");
 
     ErrorResponse body =
-        assertError(
+        http.assertError(
             postTransaction(account, json(bodyMap), idempotencyKey()), 422, "VALIDATION_FAILED");
 
     assertThat(body.details())
@@ -792,7 +796,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     String key = idempotencyKey();
     HttpResponse<String> first = postTransaction(account, body, key);
     assertThat(first.statusCode()).isEqualTo(201);
-    TransactionResponse firstBody = read(first, TransactionResponse.class);
+    TransactionResponse firstBody = http.read(first, TransactionResponse.class);
 
     HttpResponse<String> second = postTransaction(account, body, key);
 
@@ -801,7 +805,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     // text/plain）
     assertThat(second.headers().firstValue(HttpHeaders.CONTENT_TYPE))
         .hasValueSatisfying(contentType -> assertThat(contentType).startsWith("application/json"));
-    TransactionResponse secondBody = read(second, TransactionResponse.class);
+    TransactionResponse secondBody = http.read(second, TransactionResponse.class);
     assertThat(secondBody.id()).isEqualTo(firstBody.id());
     assertThat(listTransactions(account, null).total()).isEqualTo(1);
     assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("87.50");
@@ -829,7 +833,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "20", "2026-12-26"),
             key);
 
-    assertError(response, 409, "IDEMPOTENCY_KEY_REUSED");
+    http.assertError(response, 409, "IDEMPOTENCY_KEY_REUSED");
     assertThat(listTransactions(account, null).total()).isEqualTo(1);
   }
 
@@ -947,8 +951,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
 
       assertThat(results).hasSize(2);
       assertThat(results).extracting(HttpResponse::statusCode).containsExactly(201, 201);
-      TransactionResponse firstBody = read(results.get(0), TransactionResponse.class);
-      TransactionResponse secondBody = read(results.get(1), TransactionResponse.class);
+      TransactionResponse firstBody = http.read(results.get(0), TransactionResponse.class);
+      TransactionResponse secondBody = http.read(results.get(1), TransactionResponse.class);
       assertThat(secondBody.id()).isEqualTo(firstBody.id());
       assertThat(listTransactions(account, null).total()).isEqualTo(1);
     } finally {
@@ -998,9 +1002,9 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "abc", "2026-12-26"),
             idempotencyKey());
 
-    assertError(notJson, 400, "BAD_REQUEST");
-    assertError(badDate, 400, "BAD_REQUEST");
-    assertError(badAmount, 400, "BAD_REQUEST");
+    http.assertError(notJson, 400, "BAD_REQUEST");
+    http.assertError(badDate, 400, "BAD_REQUEST");
+    http.assertError(badAmount, 400, "BAD_REQUEST");
   }
 
   // ---------------------------------------------------------------- 2.3 POST /transactions：转账
@@ -1020,7 +1024,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             idempotencyKey());
 
     assertThat(response.statusCode()).isEqualTo(201);
-    TransactionResponse body = read(response, TransactionResponse.class);
+    TransactionResponse body = http.read(response, TransactionResponse.class);
     assertThat(body.type()).isEqualTo(TransactionType.TRANSFER);
     assertThat(body.amount()).isEqualByComparingTo("60");
     assertThat(body.baseAmount()).isEqualByComparingTo("60.00");
@@ -1048,7 +1052,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             transferBody(a.getId(), a.getId(), "60", "2026-12-26", null),
             idempotencyKey());
 
-    assertError(response, 422, "TXN_SAME_ACCOUNT");
+    http.assertError(response, 422, "TXN_SAME_ACCOUNT");
   }
 
   @Test
@@ -1070,21 +1074,21 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         testAccounts.createArchivedAccount(
             account.ledgerId(), account.userId(), "旧卡", AccountType.CASH, null, "0", OPENING_DEC_1);
 
-    assertError(
+    http.assertError(
         postTransaction(
             account,
             transferBody(credit.getId(), a.getId(), "10", "2026-12-26", null),
             idempotencyKey()),
         422,
         "TXN_ACCOUNT_NOT_USABLE");
-    assertError(
+    http.assertError(
         postTransaction(
             account,
             transferBody(a.getId(), credit.getId(), "10", "2026-12-26", null),
             idempotencyKey()),
         422,
         "TXN_ACCOUNT_NOT_USABLE");
-    assertError(
+    http.assertError(
         postTransaction(
             account,
             transferBody(a.getId(), archived.getId(), "10", "2026-12-26", null),
@@ -1117,14 +1121,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             "200",
             LocalDate.of(2026, 12, 10));
 
-    assertError(
+    http.assertError(
         postTransaction(
             account,
             transferBody(a.getId(), b.getId(), "10", "2026-12-05", null),
             idempotencyKey()),
         422,
         "TXN_DATE_BEFORE_OPENING");
-    assertError(
+    http.assertError(
         postTransaction(
             account,
             transferBody(a.getId(), b.getId(), "10", "2026-12-28", null),
@@ -1152,7 +1156,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(listTransactions(account, null).total()).isEqualTo(1);
     assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("40");
     assertThat(balanceOf(account, b.getId())).isEqualByComparingTo("260");
-    assertError(different, 409, "IDEMPOTENCY_KEY_REUSED");
+    http.assertError(different, 409, "IDEMPOTENCY_KEY_REUSED");
   }
 
   @Test
@@ -1182,16 +1186,16 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     UUID ledgerId = UUID.randomUUID();
     UUID transactionId = UUID.randomUUID();
 
-    assertError(get(txPath(ledgerId, transactionId), null), 401, "UNAUTHORIZED");
-    assertError(
-        put(
+    http.assertError(http.get(txPath(ledgerId, transactionId), null), 401, "UNAUTHORIZED");
+    http.assertError(
+        http.putRaw(
             txPath(ledgerId, transactionId),
             null,
             expenseBody(UUID.randomUUID(), UUID.randomUUID(), "1", "2026-12-26"),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json")),
         401,
         "UNAUTHORIZED");
-    assertError(deleteTransaction(null, ledgerId, transactionId), 401, "UNAUTHORIZED");
+    http.assertError(deleteTransaction(null, ledgerId, transactionId), 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -1211,19 +1215,19 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             LocalDate.of(2026, 12, 26));
     UUID transactionId = expense.getId();
 
-    assertError(
-        get(txPath(account.ledgerId(), transactionId), account.token()),
+    http.assertError(
+        http.get(txPath(account.ledgerId(), transactionId), account.token()),
         403,
         "ACC_PASSWORD_CHANGE_REQUIRED");
-    assertError(
-        put(
+    http.assertError(
+        http.putRaw(
             txPath(account.ledgerId(), transactionId),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "15", "2026-12-26"),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json")),
         403,
         "ACC_PASSWORD_CHANGE_REQUIRED");
-    assertError(
+    http.assertError(
         deleteTransaction(account, account.ledgerId(), transactionId),
         403,
         "ACC_PASSWORD_CHANGE_REQUIRED");
@@ -1237,7 +1241,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount li = testAccounts.create("txnl" + suffix());
     Account a = createCash(li, "现金A", "100");
     TransactionResponse transaction =
-        read(
+        http.read(
             postTransaction(
                 li,
                 expenseBody(a.getId(), categoryId(li.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
@@ -1245,23 +1249,23 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
     UUID transactionId = transaction.id();
 
-    HttpResponse<String> detail = get(txPath(li.ledgerId(), transactionId), zhang.token());
-    assertError(detail, 403, "FORBIDDEN");
+    HttpResponse<String> detail = http.get(txPath(li.ledgerId(), transactionId), zhang.token());
+    http.assertError(detail, 403, "FORBIDDEN");
     HttpResponse<String> update =
-        put(
+        http.putRaw(
             txPath(li.ledgerId(), transactionId),
             zhang.token(),
             expenseBody(a.getId(), categoryId(li.ledgerId(), "餐饮"), "99", "2026-12-26"),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
-    assertError(update, 403, "FORBIDDEN");
+    http.assertError(update, 403, "FORBIDDEN");
     HttpResponse<String> removal = deleteTransaction(zhang, li.ledgerId(), transactionId);
-    assertError(removal, 403, "FORBIDDEN");
+    http.assertError(removal, 403, "FORBIDDEN");
     // 三种请求的 403 正文都只有统一的四个字段，没有任何交易的字段
-    assertThat(bodyKeys(detail))
+    assertThat(http.bodyKeys(detail))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
-    assertThat(bodyKeys(update))
+    assertThat(http.bodyKeys(update))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
-    assertThat(bodyKeys(removal))
+    assertThat(http.bodyKeys(removal))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(balanceOf(li, a.getId())).isEqualByComparingTo("87.50");
   }
@@ -1274,17 +1278,18 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createCash(account, "现金A", "100");
     UUID dining = categoryId(account.ledgerId(), "餐饮");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), dining, "12.50", "2026-12-20", "午饭"),
                 idempotencyKey()),
             TransactionResponse.class);
 
-    HttpResponse<String> response = get(txPath(account.ledgerId(), created.id()), account.token());
+    HttpResponse<String> response =
+        http.get(txPath(account.ledgerId(), created.id()), account.token());
 
     assertThat(response.statusCode()).isEqualTo(200);
-    TransactionResponse body = read(response, TransactionResponse.class);
+    TransactionResponse body = http.read(response, TransactionResponse.class);
     assertThat(body.id()).isEqualTo(created.id());
     assertThat(body.type()).isEqualTo(TransactionType.EXPENSE);
     assertThat(body.amount()).isEqualByComparingTo("12.50");
@@ -1310,7 +1315,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount li = testAccounts.create("txnl" + suffix());
     Account a = createCash(li, "现金A", "100");
     TransactionResponse transaction =
-        read(
+        http.read(
             postTransaction(
                 li,
                 expenseBody(a.getId(), categoryId(li.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
@@ -1318,12 +1323,13 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
 
     HttpResponse<String> inWrongLedger =
-        get(txPath(zhang.ledgerId(), transaction.id()), zhang.token());
-    HttpResponse<String> missing = get(txPath(zhang.ledgerId(), UUID.randomUUID()), zhang.token());
+        http.get(txPath(zhang.ledgerId(), transaction.id()), zhang.token());
+    HttpResponse<String> missing =
+        http.get(txPath(zhang.ledgerId(), UUID.randomUUID()), zhang.token());
 
-    assertError(inWrongLedger, 404, "NOT_FOUND");
-    assertError(missing, 404, "NOT_FOUND");
-    assertThat(bodyKeys(inWrongLedger))
+    http.assertError(inWrongLedger, 404, "NOT_FOUND");
+    http.assertError(missing, 404, "NOT_FOUND");
+    assertThat(http.bodyKeys(inWrongLedger))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
   }
 
@@ -1335,7 +1341,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createCash(account, "现金A", "100");
     Account b = createCash(account, "储蓄卡B", "0");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-20"),
@@ -1343,14 +1349,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
 
     HttpResponse<String> response =
-        put(
+        http.putRaw(
             txPath(account.ledgerId(), created.id()),
             account.token(),
             expenseBody(b.getId(), categoryId(account.ledgerId(), "交通"), "15", "2026-12-21", "晚饭"),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    TransactionResponse body = read(response, TransactionResponse.class);
+    TransactionResponse body = http.read(response, TransactionResponse.class);
     assertThat(body.amount()).isEqualByComparingTo("15");
     assertThat(body.transactionDate()).isEqualTo(LocalDate.of(2026, 12, 21));
     assertThat(body.accountId()).isEqualTo(b.getId());
@@ -1368,7 +1374,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txno" + suffix());
     Account a = createCash(account, "现金A", "100");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
@@ -1382,16 +1388,16 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     bodyMap.put("categoryId", categoryId(account.ledgerId(), "工资收入").toString());
     bodyMap.put("transactionDate", "2026-12-26");
     HttpResponse<String> response =
-        put(
+        http.putRaw(
             txPath(account.ledgerId(), created.id()),
             account.token(),
             json(bodyMap),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
 
-    assertError(response, 422, "TXN_TYPE_IMMUTABLE");
+    http.assertError(response, 422, "TXN_TYPE_IMMUTABLE");
     assertThat(
-            read(
-                    get(txPath(account.ledgerId(), created.id()), account.token()),
+            http.read(
+                    http.get(txPath(account.ledgerId(), created.id()), account.token()),
                     TransactionResponse.class)
                 .amount())
         .isEqualByComparingTo("12.50");
@@ -1404,7 +1410,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txnp" + suffix());
     Account a = createCash(account, "现金A", "0");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 incomeBody(a.getId(), categoryId(account.ledgerId(), "工资收入"), "500", "2026-12-26"),
@@ -1413,14 +1419,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(created.principalAmount()).isNull();
 
     HttpResponse<String> response =
-        put(
+        http.putRaw(
             txPath(account.ledgerId(), created.id()),
             account.token(),
             incomeBody(a.getId(), categoryId(account.ledgerId(), "收回借款"), "500", "2026-12-26"),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(read(response, TransactionResponse.class).principalAmount())
+    assertThat(http.read(response, TransactionResponse.class).principalAmount())
         .isEqualByComparingTo("500");
   }
 
@@ -1440,7 +1446,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             "0",
             OPENING_DEC_1);
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-20"),
@@ -1449,8 +1455,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     UUID transactionId = created.id();
 
     // 日期 12-28
-    assertError(
-        put(
+    http.assertError(
+        http.putRaw(
             txPath(account.ledgerId(), transactionId),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-28"),
@@ -1458,8 +1464,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         422,
         "TXN_DATE_AFTER_TODAY");
     // 账户是信用卡
-    assertError(
-        put(
+    http.assertError(
+        http.putRaw(
             txPath(account.ledgerId(), transactionId),
             account.token(),
             expenseBody(
@@ -1468,8 +1474,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         422,
         "TXN_ACCOUNT_NOT_USABLE");
     // 分类类型不对（支出选了收入分类）
-    assertError(
-        put(
+    http.assertError(
+        http.putRaw(
             txPath(account.ledgerId(), transactionId),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "工资收入"), "12.50", "2026-12-20"),
@@ -1477,8 +1483,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         422,
         "TXN_CATEGORY_NOT_USABLE");
     // 金额 0
-    assertError(
-        put(
+    http.assertError(
+        http.putRaw(
             txPath(account.ledgerId(), transactionId),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "0", "2026-12-20"),
@@ -1491,8 +1497,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     transfer.put("amount", "12.50");
     transfer.put("fromAccountId", a.getId().toString());
     transfer.put("transactionDate", "2026-12-20");
-    assertError(
-        put(
+    http.assertError(
+        http.putRaw(
             txPath(account.ledgerId(), transactionId),
             account.token(),
             json(transfer),
@@ -1501,8 +1507,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         "TXN_TYPE_IMMUTABLE");
 
     TransactionResponse unchanged =
-        read(
-            get(txPath(account.ledgerId(), transactionId), account.token()),
+        http.read(
+            http.get(txPath(account.ledgerId(), transactionId), account.token()),
             TransactionResponse.class);
     assertThat(unchanged.amount()).isEqualByComparingTo("12.50");
     assertThat(unchanged.transactionDate()).isEqualTo(LocalDate.of(2026, 12, 20));
@@ -1526,14 +1532,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             "100",
             OPENING_DEC_1);
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "30", "2026-12-20"),
                 idempotencyKey()),
             TransactionResponse.class);
     assertThat(
-            postNoBody(
+            http.postNoBody(
                     "/api/v1/ledgers/" + account.ledgerId() + "/accounts/" + a.getId() + "/archive",
                     account.token(),
                     Map.of())
@@ -1548,14 +1554,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     bodyMap.put("transactionDate", "2026-12-20");
     bodyMap.put("note", "改过的备注");
     HttpResponse<String> response =
-        put(
+        http.putRaw(
             txPath(account.ledgerId(), created.id()),
             account.token(),
             json(bodyMap),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    TransactionResponse body = read(response, TransactionResponse.class);
+    TransactionResponse body = http.read(response, TransactionResponse.class);
     assertThat(body.amount()).isEqualByComparingTo("40");
     assertThat(body.note()).isEqualTo("改过的备注");
     assertThat(body.accountId()).isEqualTo(a.getId());
@@ -1571,7 +1577,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account b = createCash(account, "储蓄卡B", "200");
     Account d = createCash(account, "零钱D", "0");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 transferBody(a.getId(), b.getId(), "60", "2026-12-20", null),
@@ -1579,14 +1585,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
 
     HttpResponse<String> response =
-        put(
+        http.putRaw(
             txPath(account.ledgerId(), created.id()),
             account.token(),
             transferBody(a.getId(), d.getId(), "70", "2026-12-20", null),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
 
     assertThat(response.statusCode()).isEqualTo(200);
-    TransactionResponse body = read(response, TransactionResponse.class);
+    TransactionResponse body = http.read(response, TransactionResponse.class);
     assertThat(body.amount()).isEqualByComparingTo("70");
     assertThat(body.toAccountId()).isEqualTo(d.getId());
     assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("30");
@@ -1601,7 +1607,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txnt" + suffix());
     Account a = createCash(account, "现金A", "100");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-20"),
@@ -1637,7 +1643,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txnu" + suffix());
     Account a = createCash(account, "现金A", "100");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
@@ -1646,16 +1652,18 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(deleteTransaction(account, account.ledgerId(), created.id()).statusCode())
         .isEqualTo(204);
 
-    assertError(get(txPath(account.ledgerId(), created.id()), account.token()), 404, "NOT_FOUND");
-    assertError(
-        put(
+    http.assertError(
+        http.get(txPath(account.ledgerId(), created.id()), account.token()), 404, "NOT_FOUND");
+    http.assertError(
+        http.putRaw(
             txPath(account.ledgerId(), created.id()),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "99", "2026-12-26"),
             Map.of(HttpHeaders.CONTENT_TYPE, "application/json")),
         404,
         "NOT_FOUND");
-    assertError(deleteTransaction(account, account.ledgerId(), created.id()), 404, "NOT_FOUND");
+    http.assertError(
+        deleteTransaction(account, account.ledgerId(), created.id()), 404, "NOT_FOUND");
   }
 
   @Test
@@ -1665,7 +1673,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txnv" + suffix());
     Account a = createCash(account, "现金A", "100");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
@@ -1676,7 +1684,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> second = deleteTransaction(account, account.ledgerId(), created.id());
 
     assertThat(first.statusCode()).isEqualTo(204);
-    assertError(second, 404, "NOT_FOUND");
+    http.assertError(second, 404, "NOT_FOUND");
   }
 
   // ---------------------------------------------------------------- ACT-I42 的补充：已归档账户的流水
@@ -1688,14 +1696,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txnw" + suffix());
     Account a = createCash(account, "现金A", "500");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "30", "2026-12-20"),
                 idempotencyKey()),
             TransactionResponse.class);
     assertThat(
-            postNoBody(
+            http.postNoBody(
                     "/api/v1/ledgers/" + account.ledgerId() + "/accounts/" + a.getId() + "/archive",
                     account.token(),
                     Map.of())
@@ -1720,7 +1728,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount account = testAccounts.create("txnx" + suffix());
     Account a = createCash(account, "现金A", "100");
     TransactionResponse created =
-        read(
+        http.read(
             postTransaction(
                 account,
                 expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
@@ -1728,7 +1736,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
 
     HttpResponse<String> crossSitePost =
-        post(
+        http.postRaw(
             txPath(account.ledgerId()),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "1", "2026-12-26"),
@@ -1738,7 +1746,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
                 HttpHeaders.ORIGIN,
                 "https://evil.example"));
     HttpResponse<String> crossSitePut =
-        put(
+        http.putRaw(
             txPath(account.ledgerId(), created.id()),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "99", "2026-12-26"),
@@ -1754,9 +1762,9 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             created.id(),
             Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
 
-    assertError(crossSitePost, 403, "FORBIDDEN");
-    assertError(crossSitePut, 403, "FORBIDDEN");
-    assertError(crossSiteDelete, 403, "FORBIDDEN");
+    http.assertError(crossSitePost, 403, "FORBIDDEN");
+    http.assertError(crossSitePut, 403, "FORBIDDEN");
+    http.assertError(crossSiteDelete, 403, "FORBIDDEN");
     assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("87.50");
     assertThat(listTransactions(account, null).total()).isEqualTo(1);
   }
@@ -1769,13 +1777,13 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a = createCash(account, "现金A", "100");
 
     HttpResponse<String> response =
-        post(
+        http.postRaw(
             txPath(account.ledgerId()),
             account.token(),
             expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
             Map.of("Sec-Fetch-Site", "same-origin", HttpHeaders.CONTENT_TYPE, "text/plain"));
 
-    assertError(response, 403, "FORBIDDEN");
+    http.assertError(response, 403, "FORBIDDEN");
     assertThat(listTransactions(account, null).total()).isZero();
   }
 
@@ -1830,7 +1838,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     for (int i = 0; i < bodies.size(); i++) {
       ErrorResponse body =
-          assertError(
+          http.assertError(
               postTransaction(account, json(bodies.get(i)), idempotencyKey()),
               422,
               "VALIDATION_FAILED");
@@ -1854,12 +1862,12 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account b = createCash(account, "储蓄卡B", "200");
     UUID dining = categoryId(account.ledgerId(), "餐饮");
     TransactionResponse expense =
-        read(
+        http.read(
             postTransaction(
                 account, expenseBody(a.getId(), dining, "12.50", "2026-12-26"), idempotencyKey()),
             TransactionResponse.class);
     TransactionResponse transfer =
-        read(
+        http.read(
             postTransaction(
                 account,
                 transferBody(a.getId(), b.getId(), "60", "2026-12-26", null),
@@ -1903,12 +1911,12 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     for (int i = 0; i < bodies.size(); i++) {
       HttpResponse<String> response =
-          put(
+          http.putRaw(
               txPath(account.ledgerId(), transactionIds.get(i)),
               account.token(),
               json(bodies.get(i)),
               Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
-      ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+      ErrorResponse body = http.assertError(response, 422, "VALIDATION_FAILED");
       assertThat(body.details())
           .as("第 %d 行", i + 1)
           .extracting(ErrorDetail::field, ErrorDetail::code)
@@ -1916,14 +1924,14 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     }
     // 被拒的四次都没有改到交易：两笔原样，余额不变
     assertThat(
-            read(
-                    get(txPath(account.ledgerId(), expense.id()), account.token()),
+            http.read(
+                    http.get(txPath(account.ledgerId(), expense.id()), account.token()),
                     TransactionResponse.class)
                 .amount())
         .isEqualByComparingTo("12.50");
     assertThat(
-            read(
-                    get(txPath(account.ledgerId(), transfer.id()), account.token()),
+            http.read(
+                    http.get(txPath(account.ledgerId(), transfer.id()), account.token()),
                     TransactionResponse.class)
                 .amount())
         .isEqualByComparingTo("60");
@@ -2018,7 +2026,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 现金账户的余额（GET /accounts，含已归档的）。 */
   private BigDecimal balanceOf(TestAccounts.TestAccount owner, UUID accountId) throws Exception {
     HttpResponse<String> response =
-        get(
+        http.get(
             "/api/v1/ledgers/" + owner.ledgerId() + "/accounts?includeArchived=true",
             owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
@@ -2037,12 +2045,12 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   private io.github.cwowhappy.familyfinance.bookkeeping.application.dto.AccountListResponse
       listAccounts(TestAccounts.TestAccount owner) throws Exception {
     HttpResponse<String> response =
-        get(
+        http.get(
             "/api/v1/ledgers/" + owner.ledgerId() + "/accounts?includeArchived=true",
             owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
-    return objectMapper.readValue(
-        response.body(),
+    return http.read(
+        response,
         io.github.cwowhappy.familyfinance.bookkeeping.application.dto.AccountListResponse.class);
   }
 
@@ -2071,9 +2079,9 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 读流水列表，查询串由用例给（分页用例用）。 */
   private TransactionListResponse listTransactions(
       TestAccounts.TestAccount owner, UUID accountId, String query) throws Exception {
-    HttpResponse<String> response = get(txPath(owner.ledgerId()) + query, owner.token());
+    HttpResponse<String> response = http.get(txPath(owner.ledgerId()) + query, owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), TransactionListResponse.class);
+    return http.read(response, TransactionListResponse.class);
   }
 
   private TransactionResponse item(TransactionListResponse list, UUID id) {
@@ -2086,7 +2094,7 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 记一笔（带幂等键的 JSON POST）；owner 为空时不带 Cookie。 */
   private HttpResponse<String> postTransaction(
       TestAccounts.TestAccount owner, String body, String idempotencyKey) throws Exception {
-    return post(
+    return http.postRaw(
         owner == null ? null : txPath(owner.ledgerId()),
         owner == null ? null : owner.token(),
         body,
@@ -2106,13 +2114,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
       UUID transactionId,
       Map<String, String> headers)
       throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(txPath(ledgerId, transactionId))).DELETE();
-    headers.forEach(builder::header);
-    if (owner != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + owner.token());
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    return http.delete(
+        txPath(ledgerId, transactionId), owner == null ? null : owner.token(), headers);
   }
 
   private String txPath(UUID ledgerId) {
@@ -2121,88 +2124,6 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   private String txPath(UUID ledgerId, UUID transactionId) {
     return txPath(ledgerId) + "/" + transactionId;
-  }
-
-  /** 发一个请求；path 或 token 为 null 时不带对应的头。 */
-  private HttpResponse<String> post(
-      String path, String token, String body, Map<String, String> headers) throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.ofString(body));
-    headers.forEach(builder::header);
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  private HttpResponse<String> put(
-      String path, String token, String body, Map<String, String> headers) throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(path)).PUT(HttpRequest.BodyPublishers.ofString(body));
-    headers.forEach(builder::header);
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  /** 发一个没有正文的 POST，请求头由用例指定。 */
-  private HttpResponse<String> postNoBody(String path, String token, Map<String, String> headers)
-      throws Exception {
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.noBody());
-    headers.forEach(builder::header);
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  private HttpResponse<String> get(String path, String token) throws Exception {
-    HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).GET();
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
-  }
-
-  private <T> T read(HttpResponse<String> response, Class<T> type) throws Exception {
-    return objectMapper.readValue(response.body(), type);
-  }
-
-  private String json(Map<String, Object> pairs) {
-    return objectMapper.writeValueAsString(pairs);
-  }
-
-  /** 断言这是一个统一的错误响应，返回解析后的内容。 */
-  private ErrorResponse assertError(HttpResponse<String> response, int status, String code)
-      throws Exception {
-    assertThat(response.statusCode()).as("响应正文：%s", response.body()).isEqualTo(status);
-    assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE))
-        .hasValueSatisfying(contentType -> assertThat(contentType).startsWith("application/json"));
-    ErrorResponse body = objectMapper.readValue(response.body(), ErrorResponse.class);
-    assertThat(body.code()).isEqualTo(code);
-    assertThat(body.message()).isNotBlank();
-    assertThat(body.details()).isNotNull();
-    assertThat(body.requestId())
-        .isEqualTo(response.headers().firstValue(RequestIdFilter.HEADER).orElse(null));
-    return body;
-  }
-
-  /** 把错误响应的正文解析成键的集合（“没有任何数据”的断言用）。 */
-  private Set<String> bodyKeys(HttpResponse<String> response) throws Exception {
-    return objectMapper
-        .readValue(response.body(), new TypeReference<Map<String, Object>>() {})
-        .keySet();
-  }
-
-  /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */
-  private static String suffix() {
-    return TestNames.randomSuffix();
   }
 
   /** 每个用例自己的幂等键（UUID）。 */
