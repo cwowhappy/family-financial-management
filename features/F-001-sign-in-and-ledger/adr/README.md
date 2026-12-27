@@ -61,7 +61,7 @@
 - **背景**：系统要记住上次选的账本，下次进入时直接打开（FS-ACC-07 第 2 步）。
 - **备选方案**：放在 Cookie 里让前端读（脚本读得到，也不跨设备）；在 `users` 上加一列（`users` 引用 `ledgers`，`ledgers` 又引用 `users`，两张表互相引用，插入的先后被绑死）。
 - **结论**：`ledger` 模块里建 `ledger_selections`，每个用户一行。换设备也能接着用，两张表之间没有循环的引用。
-- **影响**：多一张小表；选的账本已经访问不了时要退回个人的账本，这个规则写在 `LedgerSelectionService` 里。
+- **影响**：多一张小表；选的账本已经访问不了时要退回个人的账本，这个规则写在 `LedgerSelectionService` 里。并发的首次选择（两个请求同时给同一个用户第一次选账本）由唯一约束 `ux_ledger_selections_user_id` 兜底，输的一方得到 500，不自动重试：不变量没有被破坏，触发条件极苛刻，取舍写在 `LedgerSelectionService.select` 的注释里。
 
 ### 决策 06：审计日志归 `account` 模块
 
