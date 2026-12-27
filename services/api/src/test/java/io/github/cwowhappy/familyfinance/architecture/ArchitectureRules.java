@@ -44,6 +44,18 @@ final class ArchitectureRules {
   /** 领域异常要穿过各层，最后由接口层的处理器转换成响应，所以它对接口层是公开的。 */
   static final String SHARED_EXCEPTIONS = SHARED + ".domain.exception";
 
+  /**
+   * 接口层放行的领域值对象的全限定名，依据是代码规范 3.6 第 2 条原文："Controller 只接收和返回 DTO， 不直接接收或返回领域对象（实体）"——实体不放行，
+   * 名单上的值对象放行。现在只有流水查找的条件 {@code TransactionFilter}：它在接口边缘组装好交给应用服务（F-003 设计 1.4、2.3 节）； 枚举（例如查询参数
+   * {@code type} 上的 {@code TransactionType}）是接口上的取值，不在名单里管（见 {@link
+   * #apiDoesNotTouchTheDomainModel}）。要加就改这张名单。
+   *
+   * <p>这句口径是执行 F-003 Task 8 时的暂定做法，等用户确认；确认之后 {@code standards/代码规范.md} 3.6 要不要补一句由 Task 16
+   * 的文档同步处理。
+   */
+  static final Set<String> API_VISIBLE_VALUE_OBJECTS =
+      Set.of("io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter");
+
   private ArchitectureRules() {}
 
   /** 针对一组类的全部规则。键是规则的名字，也是测试的名字。 */
@@ -131,9 +143,9 @@ final class ArchitectureRules {
   }
 
   /**
-   * 代码规范 3.6 第 2 条：Controller 只接收和返回 DTO，不直接接收或返回领域对象（实体）。 实体、仓储接口和领域服务不得出现在接口层；领域里的值对象
-   * （record）和枚举不是实体—— 流水查找的条件 {@code TransactionFilter} 在接口边缘组装好了交给应用服务， 类型枚举 {@code
-   * TransactionType} 出现在查询参数上（F-003 设计 1.4、2.3 节），这条口径允许它们。
+   * 代码规范 3.6 第 2 条原文："Controller 只接收和返回 DTO，不直接接收或返回领域对象（实体）。" 领域里除"枚举"和 {@link
+   * #API_VISIBLE_VALUE_OBJECTS} 名单上的值对象之外的一切（实体、仓储接口、领域服务、领域异常，名单之外的 record——包括包着实体的）， 都不得出现在接口层；
+   * {@code shared.domain.exception} 的豁免见它自己的常量说明。
    */
   static ArchRule apiDoesNotTouchTheDomainModel() {
     return noClasses()
@@ -143,16 +155,16 @@ final class ArchitectureRules {
         .dependOnClassesThat(
             resideInAnyPackage(DOMAIN)
                 .and(resideOutsideOfPackage(SHARED_EXCEPTIONS))
-                .and(domainEntities()))
+                .and(notOnTheApiAllowlist()))
         .because("Controller 只接收和返回 DTO，不直接接收或返回领域对象（实体；代码规范 3.6 第 2 条）");
   }
 
-  /** 领域里的实体：不是 record（值对象）也不是枚举的领域类和接口（仓储的接口也在内）。 */
-  private static DescribedPredicate<JavaClass> domainEntities() {
-    return new DescribedPredicate<>("是领域里的实体（不是 record、也不是枚举）") {
+  /** 名单之外又不是枚举的领域类：实体、仓储接口、领域服务、领域异常，以及名单之外的 record 都在内。 */
+  private static DescribedPredicate<JavaClass> notOnTheApiAllowlist() {
+    return new DescribedPredicate<>("不在接口层放行名单上（也不是枚举）") {
       @Override
       public boolean test(JavaClass javaClass) {
-        return !javaClass.isRecord() && !javaClass.isEnum();
+        return !javaClass.isEnum() && !API_VISIBLE_VALUE_OBJECTS.contains(javaClass.getName());
       }
     };
   }
