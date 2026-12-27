@@ -3,12 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
+import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
 import { aTransaction } from "@/features/transactions/test-fixtures";
 import type {
   AccountListResponse,
-  LedgerResponse,
   TransactionDefaultsResponse,
-  UserResponse,
 } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import NewTransferPage from "./page";
@@ -39,31 +38,6 @@ const ACCOUNT_A_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
 const ACCOUNT_B_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51";
 const ACCOUNT_C_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c52";
 const ACCOUNT_D_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c55";
-
-/** 造一个当前的个人账本。 */
-function aLedger(): LedgerResponse {
-  return {
-    id: LEDGER_ID,
-    name: "我的账本",
-    type: "PERSONAL",
-    status: "ACTIVE",
-    icon: "wallet",
-    baseCurrency: "CNY",
-    enabledCurrencies: ["CNY"],
-    createdAt: "2026-12-27T08:00:00Z",
-  };
-}
-
-/** 造一个用户。 */
-function aUser(): UserResponse {
-  return {
-    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4d",
-    username: "alice",
-    nickname: "爱丽丝",
-    mustChangePassword: false,
-    createdAt: "2026-12-27T08:00:00Z",
-  };
-}
 
 /** 接口返回的选项：账户里有信用卡 C 和已归档的 D，页面只该把 A、B 交给表单。 */
 function mockFetches(): void {
