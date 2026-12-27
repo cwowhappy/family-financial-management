@@ -221,11 +221,3 @@ export async function createAccountThroughApi(
   }
   return (await response.json()) as { id: string };
 }
-
-/**
- * 记一笔和转账经接口提交时要带的幂等键。这里的用例都在页面上提交
- * （键由页面自己生成），这个辅助方法留给经接口提交的用例和断言。
- */
-export function idempotencyKey(): string {
-  return randomUUID();
-}

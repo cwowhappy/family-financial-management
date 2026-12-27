@@ -13,7 +13,8 @@ export const metadata: Metadata = {
   title: "记一笔",
 };
 
-/** 查询参数重复出现时（`string[]`）按没传处理（参数类型照 pageOf 的处理）。 */
+/** 查询参数重复出现时（`string[]`）按没传处理——注意流水列表页的 `pageOf`
+ * 对数组取第一个，两处口径不统一是已知的，F-003 做查找筛选时统一。 */
 function firstOf(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? undefined : value;
 }
