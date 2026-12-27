@@ -12,7 +12,10 @@ export function firstParam(value: Param): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-/** 收下可重复参数的全部取值；不是数组时包成一层，没出现时是空数组。 */
+/**
+ * 收下可重复参数的全部取值；不是数组时包成一层，没出现或是空串时是空数组
+ * （空串按没传处理，和页面里靠真值判断的口径一致）。
+ */
 export function listParam(value: Param): string[] {
   if (Array.isArray(value)) {
     return value;

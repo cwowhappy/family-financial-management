@@ -13,8 +13,8 @@ import {
   CoffeeOutlined,
   FundOutlined,
   GiftOutlined,
-  GithubOutlined,
   GlobalOutlined,
+  HeartOutlined,
   HomeOutlined,
   MedicineBoxOutlined,
   MobileOutlined,
@@ -30,7 +30,10 @@ import type { ReactNode } from "react";
  * 内置的分类图标集（设计 4.2、4.3）：键是前端定的英文名，接口只存键；
  * 预置分类的图标是空的，管理页和选项里“有图标的才显示”，所以不需要默认
  * 图标。`@ant-design/icons` 6.3.4 里没有餐饮、交通、旅行的专用图形，就近
- * 选了外形相符的（苹果、汽车、地球仪），键到图标的对照：
+ * 选了外形相符的（苹果、汽车、地球仪）；也没有饮品、公共交通、猫狗的图形，
+ * 所以 `drink`、`transport` 两个键没有收录（不拿 `coffee`、`car` 凑成两个键
+ * 同一个图标，选择器里像缺陷），宠物用心形代。要加键先确认库里有对应的图形。
+ * 键到图标的对照：
  *
  * | 键 | 图标 | 语义 |
  * |---|---|---|
@@ -44,7 +47,7 @@ import type { ReactNode } from "react";
  * | `education` | ReadOutlined | 教育、书籍 |
  * | `travel` | GlobalOutlined | 旅行 |
  * | `gift` | GiftOutlined | 礼物 |
- * | `pet` | GithubOutlined | 宠物（猫） |
+ * | `pet` | HeartOutlined | 宠物（心形，宠物是家人） |
  * | `baby` | SmileOutlined | 孩子 |
  * | `phone` | MobileOutlined | 话费、数码 |
  * | `salary` | PayCircleOutlined | 工资 |
@@ -62,7 +65,7 @@ const ICONS = {
   education: <ReadOutlined />,
   travel: <GlobalOutlined />,
   gift: <GiftOutlined />,
-  pet: <GithubOutlined />,
+  pet: <HeartOutlined />,
   baby: <SmileOutlined />,
   phone: <MobileOutlined />,
   salary: <PayCircleOutlined />,
