@@ -22,7 +22,10 @@ public interface TagRepository {
   /** 按账本和标识读一个标签：不在这一账本里时为空（账本的隔离）；改名和删除时用它（TAG-I09、TAG-I13）。 */
   Optional<Tag> findByLedgerIdAndId(UUID ledgerId, UUID tagId);
 
-  /** 按账本和名称读一个标签：重名（TAG_NAME_DUPLICATE）和改名时排除自己（TAG-I10）要核对它。 */
+  /**
+   * 按账本和名称读一个标签：重名（TAG_NAME_DUPLICATE）和改名时排除自己（TAG-I10）要核对它。 传入的名称要先去掉首尾空白（和 {@link
+   * Tag#create}、{@link Tag#rename} 的口径一致）：库里存的都是去过的，带着空白查不到（TAG-I05 里带空白的 “ 可报销 ”）。
+   */
   Optional<Tag> findByLedgerIdAndName(UUID ledgerId, String name);
 
   /** 一个账本的标签数：上限 50 个的核对用（TAG_LIMIT_EXCEEDED，验收 29）。 */
