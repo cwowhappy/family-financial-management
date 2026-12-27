@@ -108,13 +108,19 @@ services/api/
 
 ## 测试
 
-| 在哪里 | 测什么 | 怎么跑 |
-|---|---|---|
-| `shared/domain/model/MoneyTest` | 金额的计算，纯单元测试 | `./gradlew test` |
-| `architecture/ArchitectureTest` | 主代码遵守架构规则：分层的依赖方向、模块之间的规则、仓储和异常的位置 | 同上 |
-| `architecture/ArchitectureRulesTest` | 规则本身：用一组故意违规的类，验证每条规则都拦得住 | 同上 |
-| `sample/PersistenceIntegrationTest` | 迁移、聚合的保存和读取：起真实的服务和临时的 PostgreSQL | 同上 |
-| `shared/api/ApiEndpointsIntegrationTest` | 公开的路径、默认拒绝、错误的格式 | 同上 |
+测试按包组织，和主代码的目录对应，`./gradlew test` 全跑。按目录看（每行举代表性的例子，不逐个列）：
+
+| 目录 | 测什么 |
+|---|---|
+| `<模块>/…IntegrationTest` | 各模块接口的用例：参数校验、业务规则的错误、越权。例如 `account/LoginIntegrationTest`、`ledger/LedgerEndpointsIntegrationTest` |
+| `<模块>/application/…Test`、`<模块>/domain/…Test` | 应用服务（依赖用替身）和聚合的单元测试。例如 `account/application/AuthServiceTest`、`account/domain/UserTest` |
+| `<模块>/infrastructure/…Test` | 基础设施实现的行为。例如 `account/infrastructure/ratelimit/InProcessRateLimiterTest` |
+| `<模块>/…MigrationTest`、`schema/` | 迁移：表、约束、预置数据按设计建出来。例如 `account/UsersMigrationTest`、`schema/SchemaMatchesDesignMigrationTest` |
+| `shared/api/` | 接口层的公共部分：统一的错误格式（`GlobalExceptionHandlerTest`）、公开的路径和默认拒绝（`ApiEndpointsIntegrationTest`）、跨站的过滤器（`SameOriginRequestFilterTest`）、OpenAPI 契约的比对（`OpenApiContractTest`） |
+| `shared/domain/model/` | 金额的计算（`MoneyTest`），纯单元测试 |
+| `architecture/` | 架构规则：主代码遵守规则（`ArchitectureTest`）；规则本身拦得住故意违规的类（`ArchitectureRulesTest`） |
+| `sample/` | 按 DDD 写的样例模块，含迁移、聚合保存和读取的集成测试 |
+| `config/`、`support/` | 运维命令的安静模式（`OperatorCommandEnvironmentPostProcessorTest`）；集成测试的公共支撑，不是测试 |
 
 连接数据库的测试用 Testcontainers 起一个临时的 PostgreSQL 18，测试结束就销毁（[测试规范](../../standards/测试规范.md)第 3 章）。整个测试进程共用这一个容器。
 
