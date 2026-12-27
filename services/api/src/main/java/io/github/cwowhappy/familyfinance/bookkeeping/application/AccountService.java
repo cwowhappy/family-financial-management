@@ -30,6 +30,7 @@ import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import io.github.cwowhappy.familyfinance.shared.domain.model.Money;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -400,7 +401,8 @@ public class AccountService {
               .map(Category::getName)
               .orElse("");
     }
-    // 金额的小数位不在 bookkeeping 里写死，按币种字典的规矩显示（决策 12）；记账时小数位已经核过，setScale 不会丢精度
+    // 金额的小数位不在 bookkeeping 里写死，按币种字典的规矩显示（决策 12）。记账时小数位已经核过，正常不会舍入；
+    // 这里是在拼 422 的错误响应，库里有超位的数据也不能抛异常，所以显式给舍入模式而不是依赖“不需要舍入”
     return transaction.getTransactionDate()
         + " "
         + typeName(transaction.getType())
@@ -408,7 +410,8 @@ public class AccountService {
         + transaction
             .getAmount()
             .amount()
-            .setScale(currencies.decimalsOf(transaction.getAmount().currency()))
+            .setScale(
+                currencies.decimalsOf(transaction.getAmount().currency()), RoundingMode.HALF_UP)
             .toPlainString()
         + " "
         + subject;

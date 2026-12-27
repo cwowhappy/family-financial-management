@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 资金账户表 {@code accounts}（迁移 V0009）的约束和仓储的读写链路。 用例是 ACT-D01（accounts
@@ -44,6 +46,8 @@ class AccountsMigrationTest extends AbstractIntegrationTest {
   @Autowired private AccountRepository accountRepository;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  @Autowired private TransactionTemplate transactions;
 
   @Test
   @DisplayName("同一账本内不重名：另一个账本同名可以，已归档的账户仍占着名称")
@@ -301,6 +305,50 @@ class AccountsMigrationTest extends AbstractIntegrationTest {
     List<Account> all = accountRepository.findAllByLedgerId(ledgerId, true);
     assertThat(all).extracting(Account::getName).containsExactly("现金", "新版工资卡", "招行");
     assertThat(accountRepository.findAllByLedgerId(otherLedger, true)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("save 立即 flush：同一账本里重名的账户在 save 处就抛唯一约束的违例，不等外层事务提交")
+  void saveFlushesSoDuplicateNameSurfacesInsideTheTransaction() {
+    // 应用服务在 save 外捕获 DataIntegrityViolationException 翻成 ACT_NAME_DUPLICATE（FS-ACT-01 异常第 1 条），
+    // 违例必须在 save 处抛出才接得住：没有 flush 时 save 正常返回，违例要等外层事务提交才冒出来，并发重名会变成 500。
+    // 外层事务用 TransactionTemplate 模拟应用服务的事务，并记下 save 有没有正常返回——没有 flush 时它是 true
+    UUID ledgerId = newLedger();
+    Instant now = Instant.parse("2026-06-01T00:00:00Z");
+    accountRepository.save(newAccount(ledgerId, "现金", now));
+
+    AtomicBoolean saveReturned = new AtomicBoolean(false);
+    assertThatThrownBy(() ->
+            transactions.execute(status -> {
+              accountRepository.save(newAccount(ledgerId, "现金", now));
+              saveReturned.set(true);
+              return null;
+            }))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(saveReturned).as("save 应在 flush 时就抛出违例，不会正常返回").isFalse();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM accounts WHERE ledger_id = ?::uuid",
+                Integer.class,
+                ledgerId.toString()))
+        .isEqualTo(1);
+  }
+
+  /** 造一个现金账户：期初 0、期初日期 2026-12-01、排序 0，创建人为空。 */
+  private static Account newAccount(UUID ledgerId, String name, Instant now) {
+    return Account.create(
+        UUID.randomUUID(),
+        ledgerId,
+        name,
+        AccountType.CASH,
+        "CNY",
+        null,
+        0,
+        Money.of("0", "CNY"),
+        LocalDate.of(2026, 12, 1),
+        null,
+        null,
+        now);
   }
 
   /** 造一个用户和一本个人账本，返回账本的标识（归属用户就是这个新用户）。 */

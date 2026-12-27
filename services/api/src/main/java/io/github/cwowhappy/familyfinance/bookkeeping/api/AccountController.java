@@ -53,11 +53,12 @@ public class AccountController {
    * 账户的列表（FS-ACT-03，ACT-I05 到 I07）：items 按 {@code includeArchived} 决定含不含已归档的， totals
    * 永远是全部账户（含已归档）的合计。
    *
+   * <p>operationId 显式声明：不占“list”这个名字，账本和会话的列表接口生成的 {@code operationId} 就不会被顺延改名（API-C01）。
+   *
    * @param current 当前的用户（过滤器认证之后放进安全上下文的）
    * @param ledgerId 账本的标识，从路径里取
    * @param includeArchived 列表里含不含已归档的账户，默认不含
    * @return 账户的列表和两项合计
-   *     <p>operationId 显式声明：不占“list”这个名字，账本和会话的列表接口生成的 {@code operationId} 就不会被顺延改名（API-C01）。
    */
   @Operation(operationId = "listAccounts")
   @GetMapping(PATH_ACCOUNTS)
