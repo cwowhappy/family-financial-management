@@ -112,5 +112,10 @@ class CategorySetupServiceTest {
     public List<Category> findAllByLedgerId(UUID ledgerId) {
       return List.of();
     }
+
+    @Override
+    public java.util.Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
+      return java.util.Optional.empty();
+    }
   }
 }

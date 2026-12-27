@@ -1,4 +1,4 @@
-# 十张业务表的列、类型和可空性的期望：照技术设计（F-001 design/README.md 和 F-002 design/README.md）3.2 节逐列抄写，独立于迁移和数据库的现状。
+# 十一张业务表的列、类型和可空性的期望：照技术设计（F-001 design/README.md 和 F-002 design/README.md）3.2 节逐列抄写，独立于迁移和数据库的现状。
 # 四列：table、column、type（PostgreSQL 的类型名，变长的带长度，数值的带精度，带逗号的精度用双引号包住）、nullable（YES/NO）。
 # 可空性按数据库规范 4 章第 2 条的口径：设计里没写“可空”的列一律非空。
 # sessions 没有 updated_at 列：设计写明 last_used_at 就是 updated_at（3.2 节）。
@@ -98,3 +98,22 @@ accounts,sort_order,integer,NO
 accounts,created_by,uuid,YES
 accounts,created_at,timestamptz,NO
 accounts,updated_at,timestamptz,NO
+transactions,id,uuid,NO
+transactions,ledger_id,uuid,NO
+transactions,type,text,NO
+transactions,amount,"numeric(19,4)",NO
+transactions,currency_code,varchar(3),NO
+transactions,exchange_rate,"numeric(24,10)",NO
+transactions,base_amount,"numeric(19,2)",NO
+transactions,principal_amount,"numeric(19,4)",YES
+transactions,transaction_date,date,NO
+transactions,category_id,uuid,YES
+transactions,account_id,uuid,NO
+transactions,to_account_id,uuid,YES
+transactions,note,varchar(200),YES
+transactions,source,text,NO
+transactions,created_by,uuid,YES
+transactions,deleted_at,timestamptz,YES
+transactions,deleted_by,uuid,YES
+transactions,created_at,timestamptz,NO
+transactions,updated_at,timestamptz,NO

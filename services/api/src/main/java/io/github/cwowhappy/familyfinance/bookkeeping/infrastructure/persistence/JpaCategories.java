@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -10,4 +11,7 @@ interface JpaCategories extends JpaRepository<Category, UUID> {
 
   /** 一个账本的全部分类；类型和排序由仓储的实现排（“按类型”按枚举的声明顺序，数据库里是文本）。 */
   List<Category> findByLedgerId(UUID ledgerId);
+
+  /** 按账本和标识读一个分类：不在这一账本里时为空（账本的隔离，设计 2.5 节）。 */
+  Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id);
 }

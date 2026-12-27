@@ -6,6 +6,7 @@ import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,5 +62,10 @@ class CategoryRepositoryImpl implements CategoryRepository {
     categories.sort(
         Comparator.comparing(Category::getType).thenComparingInt(Category::getSortOrder));
     return categories;
+  }
+
+  @Override
+  public Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
+    return jpa.findByLedgerIdAndId(ledgerId, id);
   }
 }

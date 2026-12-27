@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.config;
 
 import io.github.cwowhappy.familyfinance.account.domain.service.PasswordPolicyDomainService;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
 import io.github.cwowhappy.familyfinance.shared.domain.MicrosecondClock;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
@@ -40,5 +41,11 @@ public class DomainConfig {
   @Bean
   PermissionMatrixDomainService permissionMatrixDomainService() {
     return new PermissionMatrixDomainService();
+  }
+
+  /** 交易跨聚合检查的领域服务（设计 1.3 节）。领域层不加 Spring 的注解，在这里装配（全局约束的分层一节）。 */
+  @Bean
+  TransactionPolicyDomainService transactionPolicyDomainService() {
+    return new TransactionPolicyDomainService();
   }
 }

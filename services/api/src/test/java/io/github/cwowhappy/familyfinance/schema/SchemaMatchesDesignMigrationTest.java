@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 十张业务表的结构和索引对照技术设计（F-001 design/README.md 和 F-002 design/README.md）3.2 节。用例是 ACC-D11 和
+ * 十一张业务表的结构和索引对照技术设计（F-001 design/README.md 和 F-002 design/README.md）3.2 节。用例是 ACC-D11 和
  * ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1 条），见 test-cases/账号安全.md 和 test-cases/资金账户.md。
  *
  * <p>期望值在测试资源里照设计 3.2 节逐列抄写（{@code expected-columns.csv}、{@code expected-indexes.csv}），
@@ -31,7 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @IntegrationTest
 class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
 
-  /** 十张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
+  /** 十一张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
   private static final List<String> BUSINESS_TABLES =
       List.of(
           "users",
@@ -43,12 +43,13 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "ledger_selections",
           "category_templates",
           "categories",
-          "accounts");
+          "accounts",
+          "transactions");
 
-  /** 查询里十张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
+  /** 查询里十一张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
   private static final String TABLE_LIST =
       "'users', 'sessions', 'audit_logs', 'currencies', 'ledgers', 'ledger_currencies',"
-          + " 'ledger_selections', 'category_templates', 'categories', 'accounts'";
+          + " 'ledger_selections', 'category_templates', 'categories', 'accounts', 'transactions'";
 
   /** 外键约束的名字：照设计 3.2 节的外键声明和数据库规范 2.4 的命名规则，ACC-D11 的核对对象。 */
   private static final Set<String> EXPECTED_FOREIGN_KEYS =
@@ -67,7 +68,14 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "fk_categories_parent_id_ledger_id",
           "fk_accounts_ledger_id",
           "fk_accounts_currency_code",
-          "fk_accounts_created_by");
+          "fk_accounts_created_by",
+          "fk_transactions_ledger_id",
+          "fk_transactions_currency_code",
+          "fk_transactions_account_ledger",
+          "fk_transactions_to_account_ledger",
+          "fk_transactions_category_ledger",
+          "fk_transactions_created_by",
+          "fk_transactions_deleted_by");
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
@@ -75,7 +83,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   @DisplayName("每张表的列、类型、可空性和技术设计一致")
   void columnsMatchDesign() {
     // ACC-D12（数据模型 3.7 第 1 条；设计 3.2 节）
-    // 业务表恰好是这十张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
+    // 业务表恰好是这十一张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
     List<String> tables =
         jdbcTemplate.queryForList(
             "SELECT table_name FROM information_schema.tables"
@@ -133,7 +141,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   @DisplayName("每个外键列都有索引")
   void foreignKeyColumnsAreIndexed() {
     // ACC-D11（数据库规范 6.1 第 1 条）：外键的列要有索引，主键和唯一约束自带的索引算在内。
-    // 外键照设计 3.2 节是这 12 个；每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
+    // 外键照设计 3.2 节是这 22 个；每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
     List<Map<String, Object>> foreignKeys =
         jdbcTemplate.queryForList(
             "SELECT con.conrelid::regclass::text AS table_name, con.conname,"
