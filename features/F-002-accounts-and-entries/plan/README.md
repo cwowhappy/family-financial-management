@@ -504,7 +504,7 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 
 ### Task 12：账户管理、添加和编辑账户
 
-- **改哪些文件**：新建 `app/(app)/accounts/page.tsx`、`accounts/new/page.tsx`、`accounts/[accountId]/edit/page.tsx`；新建 `features/accounts/components/AccountManageList.tsx`、`ArchivedAccounts.tsx`、`AccountForm.tsx`；扩展 `features/accounts/api.ts`；测试 `features/accounts/components/AccountForm.test.tsx`、`AccountManageList.test.tsx`。
+- **改哪些文件**：新建 `app/(app)/accounts/page.tsx`、`accounts/new/page.tsx`、`accounts/[accountId]/edit/page.tsx`；新建 `features/accounts/components/AccountManageList.tsx`、`ArchivedAccounts.tsx`、`AccountForm.tsx`；新建 `features/accounts/api.ts`（Task 11 没有客户端取数，没有建它）；测试 `features/accounts/components/AccountForm.test.tsx`、`AccountManageList.test.tsx`、三个页面各自的 `page.test.tsx`。（执行时补充：从 Task 11 的账户列表里抽出共用的一行 `AccountListItem.tsx`，首页和账户管理都用；三个测试文件里逐字重复的造数工厂抽到 `test-fixtures.ts`；最低还款额比例在表单里按百分比输入、提交时换算成接口要的比例；`ACT_OPENING_DATE_AFTER_TRANSACTIONS` 的明细显示在表单上方、`ACT_NAME_DUPLICATE` 落到名称下面，这两个码由表单自己处理，不走 `applyApiErrorToForm`。）
 - **用到的接口**：`apiClient.post`、`put`；`applyApiErrorToForm(form, error, FIELDS)`（F-001 的写法）；`router.refresh()`、`router.push`。页面组件的属性用 Next 生成的 `PageProps<'/accounts/[accountId]/edit'>`，`params` 是 Promise，要 `await`（和 F-001 的 `change-password/page.tsx` 里 `await searchParams` 一样，Next 16.5.3 生成的类型在 `.next/types/routes.d.ts`）。
 - **要写的测试**：WEB-U13 到 WEB-U17。
 - **怎么验证**：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build`。
