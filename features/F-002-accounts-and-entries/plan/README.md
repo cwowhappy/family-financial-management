@@ -421,7 +421,7 @@ public class TransactionDefaultsService {
 
 ### Task 8：清除已删除的交易和过期的幂等键
 
-- **改哪些文件**：新建 `bookkeeping/application/TransactionMaintenanceJobs.java`；修改 `TransactionRepository`（加 `int deleteDeletedBefore(Instant threshold, int limit)`，按批删）及实现、`IdempotencyGateway`（`deleteOlderThan` 加 `limit`）及 `JdbcIdempotencyAdapter`；测试 `bookkeeping/application/TransactionMaintenanceJobsTest.java`。
+- **改哪些文件**：新建 `bookkeeping/application/TransactionMaintenanceJobs.java`；修改 `TransactionRepository`（加 `int deleteDeletedBefore(Instant threshold, int limit)`，按批删）及实现、`IdempotencyGateway`（`deleteOlderThan` 加 `limit`）及 `JdbcIdempotencyAdapter`；测试 `bookkeeping/application/TransactionMaintenanceJobsTest.java`；`IdempotencyAdapterIntegrationTest` 里调旧签名的用例跟着改，并改成只断言自己的行（它原来断言全局的删除行数，共享的测试库里别的用例留下的行会污染它）。
 - **用到的接口**：`account/application/AccountMaintenanceJobs` 的写法（`@Scheduled(cron = …, zone = "Asia/Shanghai")`、注入的 `Clock`）；`IdempotencyGateway.deleteOlderThan`。
 - **产出的接口**：
 
@@ -432,8 +432,8 @@ public class TransactionMaintenanceJobs {
 }
 ```
 
-  30 天和 24 小时写成常量（GR-18、接口设计 6.3）。分批删（每批 1000 行），每批一个事务：事务按批开在仓储和适配器里（`TransactionTemplate`，照 `CategoryRepositoryImpl.saveAll` 的写法），`purgeDeleted` 自己不加 `@Transactional`，只负责循环到一批删了 0 行为止（和 `AccountMaintenanceJobs` 的分工一样：任务只编排，事务边界在下面）。
-- **要写的测试**：`TransactionMaintenanceJobsTest`（Testcontainers）：TXN-D09。
+  30 天和 24 小时写成常量（GR-18、接口设计 6.3）。分批删（每批 1000 行），每批一个事务：事务按批开在仓储和适配器里（`TransactionTemplate`，照 `CategoryRepositoryImpl.saveAll` 的写法），`purgeDeleted` 自己不加 `@Transactional`，只负责循环到一批删了 0 行为止（和 `AccountMaintenanceJobs` 的分工一样：任务只编排，事务边界在下面）。JPQL 的批量删除没有 `limit`，交易的按批删除用原生的 `@Modifying` 查询（子查询按标识排序、`limit` 截断）；这个版本（Hibernate 7.4）的原生查询可以直接绑定 `Instant`。
+- **要写的测试**：`TransactionMaintenanceJobsTest`（Testcontainers）：TXN-D09（含正好 24 小时的边界行），另加三条：没删除的交易不动；超过一批（1001 行）时循环到删完；cron 和时区的断言。
 - **怎么验证**：`./gradlew test --tests '*MaintenanceJobs*'`；`./gradlew spotlessApply check`。总体架构第 5 章的登记在 Task 16。
 - **步骤**：
   - [ ] 写 `TransactionMaintenanceJobsTest`，跑，确认失败
