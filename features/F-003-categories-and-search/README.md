@@ -5,7 +5,7 @@
 | 中文名称 | 分类标签与流水查找 |
 | 一句话说明 | 用户管理账本的收支分类（新增、编辑、隐藏、合并、删除）和标签，在流水列表里按条件查找流水 |
 | 所属的里程碑 | M1 基础记账 |
-| 状态 | 设计中 |
+| 状态 | 开发中 |
 | 涉及的产品模块 | 收支管理；通用与设置 |
 | 涉及的代码库 | `apps/web`、`services/api` |
 | 关联的 issue | [#15](https://github.com/cwowhappy/family-financial-management/issues/15) |
