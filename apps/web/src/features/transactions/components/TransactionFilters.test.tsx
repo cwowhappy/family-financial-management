@@ -19,6 +19,17 @@ const CATEGORY_PET_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c76";
 const ACCOUNT_CASH_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
 const ACCOUNT_SAVINGS_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51";
 
+/** 渲染筛选栏并拿到渲染结果（结构性的断言要看容器）。 */
+function renderBareFilters() {
+  return renderFilters(
+    <TransactionFilters
+      search={readSearch({}, "2027-01-01")}
+      categories={[]}
+      accounts={[]}
+    />,
+  );
+}
+
 /** WEB-U23 的分类：餐饮（正常）、宠物（已隐藏）。 */
 function theCategories() {
   return [
@@ -275,5 +286,101 @@ describe("流水筛选栏（WEB-U23）", () => {
     expect(push.mock.calls[0][0]).toBe(
       `/transactions?from=2027-01-01&to=2027-01-31&category=0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74`,
     );
+  });
+});
+
+describe("流水筛选栏的布局（评审 A）", () => {
+  it("字段横排成栅格：表单顶层是一行 antd Row、八个格子，“查询”“重置”靠右（评审 A）", () => {
+    const { container } = renderBareFilters();
+
+    const form = container.querySelector("form");
+    expect(form).not.toBeNull();
+    // 顶层是一行栅格：关键词、日期（含“全部日期”）、类型、金额、分类、账户、
+    // 本金往来、按钮八个格子，桌面上三行、窄屏自动换行
+    const grid = form?.querySelector(":scope > .ant-row");
+    expect(grid).not.toBeNull();
+    expect(grid?.querySelectorAll(":scope > .ant-col")).toHaveLength(8);
+    // “查询”“重置”在最后一行的末尾靠右
+    const buttons = screen
+      .getByRole("button", { name: "查询" })
+      .closest(".ant-flex");
+    expect(buttons).toHaveStyle({ justifyContent: "flex-end" });
+  });
+});
+
+describe("流水筛选栏提交前的两处防御（评审 F）", () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  it("日期格式不对时在输入框下提示，不跳转", async () => {
+    const user = userEvent.setup();
+    renderBareFilters();
+
+    await user.type(screen.getByLabelText("开始日期"), "2027/01/01");
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    await waitFor(() =>
+      expect(fieldMessages("开始日期")).toEqual([
+        "开始日期的格式是 YYYY-MM-DD",
+      ]),
+    );
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("关键词带首尾空白时提交的地址里是去掉空白的值；只有空白时地址里没有 q", async () => {
+    const user = userEvent.setup();
+    renderBareFilters();
+
+    await user.type(screen.getByLabelText("关键词"), "  午饭  ");
+    await user.click(screen.getByRole("button", { name: "查询" }));
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(decodeURIComponent(push.mock.calls[0][0])).toBe(
+      "/transactions?q=午饭&from=2027-01-01&to=2027-01-31",
+    );
+
+    push.mockClear();
+    await user.clear(screen.getByLabelText("关键词"));
+    await user.type(screen.getByLabelText("关键词"), "   ");
+    await user.click(screen.getByRole("button", { name: "查询" }));
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    // 关键词只剩空白等于没填：地址里没有 q（第一次提交过的日期还在表单里，
+    // 由用户确认过、照常带上）
+    expect(decodeURIComponent(push.mock.calls[0][0])).toBe(
+      "/transactions?from=2027-01-01&to=2027-01-31",
+    );
+  });
+});
+
+describe("流水筛选栏的初始值（评审 G）", () => {
+  it("地址栏带的类型、金额、分类、账户、本金往来回填进筛选栏（WEB-U21 的初始值）", () => {
+    renderFilters(
+      <TransactionFilters
+        search={readSearch(
+          {
+            type: "EXPENSE",
+            min: "10",
+            max: "99",
+            category: CATEGORY_FOOD_ID,
+            accountId: ACCOUNT_CASH_ID,
+            principal: "false",
+          },
+          "2027-01-01",
+        )}
+        categories={theCategories()}
+        accounts={theAccounts()}
+      />,
+    );
+
+    // 类型回填支出（多选的选中项）
+    expect(screen.getByText("支出")).toBeInTheDocument();
+    // 金额区间回填
+    expect(screen.getByLabelText("最小金额")).toHaveValue("10");
+    expect(screen.getByLabelText("最大金额")).toHaveValue("99");
+    // 分类、账户按名称显示选中项
+    expect(screen.getByText("餐饮")).toBeInTheDocument();
+    expect(screen.getByText("现金")).toBeInTheDocument();
+    // 本金往来回填“否”
+    expect(screen.getByText("否")).toBeInTheDocument();
   });
 });

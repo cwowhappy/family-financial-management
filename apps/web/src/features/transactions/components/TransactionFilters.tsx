@@ -4,9 +4,11 @@ import Decimal from "decimal.js";
 import {
   Button,
   Checkbox,
+  Col,
   Flex,
   Form,
   Input,
+  Row,
   Select,
   type SelectProps,
 } from "antd";
@@ -97,6 +99,10 @@ function accountFilterOptions(accounts: AccountResponse[]): SelectOption[] {
  * 重新渲染时这里会带着新的初始值重来）。最小大于最大时在表单里提示、不跳转。
  * 表单里没有接口调用，不用 `useFormSubmit` 的提交护栏（F-002 遗留第 1 条
  * 管的是发请求的表单）。
+ *
+ * 字段横排成栅格（评审 A）：内容区随视口全宽，`xl`（视口 ≥1200px，内容区
+ * ≥1152px）下每格 `xl={8}`、一共三行；`sm`（≥576px）两列、宽的格子（日期、
+ * 金额）独占一行；`xs` 每格整行。
  */
 export function TransactionFilters({
   search,
@@ -154,126 +160,155 @@ export function TransactionFilters({
       }}
       initialValues={initialValues}
     >
-      <Flex vertical gap={16}>
-        <Form.Item name="keyword" label="关键词">
-          <Input placeholder="备注、分类或账户名称" allowClear />
-        </Form.Item>
-        <Form.Item name="allDates" valuePropName="checked">
-          <Checkbox>全部日期</Checkbox>
-        </Form.Item>
-        <Flex gap={16} align="start">
-          <Form.Item
-            name="from"
-            label="开始日期"
-            rules={[
-              {
-                pattern: DATE_PATTERN,
-                message: "开始日期的格式是 YYYY-MM-DD",
-              },
-            ]}
-          >
-            <Input placeholder="YYYY-MM-DD" disabled={allDates} />
+      <Row gutter={16}>
+        <Col xs={24} sm={12} xl={8}>
+          <Form.Item name="keyword" label="关键词">
+            <Input placeholder="备注、分类或账户名称" allowClear />
           </Form.Item>
-          <Form.Item
-            name="to"
-            label="结束日期"
-            rules={[
-              {
-                pattern: DATE_PATTERN,
-                message: "结束日期的格式是 YYYY-MM-DD",
-              },
-            ]}
-          >
-            <Input placeholder="YYYY-MM-DD" disabled={allDates} />
-          </Form.Item>
-        </Flex>
-        <Form.Item name="types" label="交易类型">
-          <Select
-            mode="multiple"
-            options={TYPE_OPTIONS}
-            virtual={false}
-            placeholder="全部类型"
-          />
-        </Form.Item>
-        <Flex gap={16} align="start">
-          <Form.Item
-            name="min"
-            label="最小金额"
-            rules={[
-              {
-                pattern: AMOUNT_PATTERN,
-                message: "金额要是数字，整数最多 15 位、小数最多两位",
-              },
-              positiveAmount("金额要大于 0"),
-            ]}
-          >
-            <Input />
-          </Form.Item>
-          <Form.Item
-            name="max"
-            label="最大金额"
-            dependencies={["min"]}
-            validateFirst
-            rules={[
-              {
-                pattern: AMOUNT_PATTERN,
-                message: "金额要是数字，整数最多 15 位、小数最多两位",
-              },
-              positiveAmount("金额要大于 0"),
-              {
-                validator: (_rule, value?: string) => {
-                  const min = form.getFieldValue("min") as string | undefined;
-                  // 格式的问题由各自的规则报（validateFirst 在没过的规则处
-                  // 停住），这里只在两边都是数字时比大小
-                  if (
-                    !min ||
-                    !value ||
-                    !AMOUNT_PATTERN.test(min) ||
-                    !AMOUNT_PATTERN.test(value)
-                  ) {
-                    return Promise.resolve();
-                  }
-                  return new Decimal(min).gt(value)
-                    ? Promise.reject(new Error("最小金额不能大于最大金额"))
-                    : Promise.resolve();
+        </Col>
+        <Col xs={24} sm={24} xl={8}>
+          {/* “全部日期”和两个并排的日期输入在同一格；复选框和输入框底部对齐，
+              标签仍在控件上方 */}
+          <Flex gap={16} align="flex-end">
+            <Form.Item name="allDates" valuePropName="checked">
+              <Checkbox>全部日期</Checkbox>
+            </Form.Item>
+            <Form.Item
+              name="from"
+              label="开始日期"
+              style={{ flex: 1 }}
+              rules={[
+                {
+                  pattern: DATE_PATTERN,
+                  message: "开始日期的格式是 YYYY-MM-DD",
                 },
-              },
-            ]}
-          >
-            <Input />
+              ]}
+            >
+              <Input placeholder="YYYY-MM-DD" disabled={allDates} />
+            </Form.Item>
+            <Form.Item
+              name="to"
+              label="结束日期"
+              style={{ flex: 1 }}
+              rules={[
+                {
+                  pattern: DATE_PATTERN,
+                  message: "结束日期的格式是 YYYY-MM-DD",
+                },
+              ]}
+            >
+              <Input placeholder="YYYY-MM-DD" disabled={allDates} />
+            </Form.Item>
+          </Flex>
+        </Col>
+        <Col xs={24} sm={12} xl={8}>
+          <Form.Item name="types" label="交易类型">
+            <Select
+              mode="multiple"
+              options={TYPE_OPTIONS}
+              virtual={false}
+              placeholder="全部类型"
+            />
           </Form.Item>
-        </Flex>
-        <Form.Item name="categoryIds" label="分类">
-          <Select
-            mode="multiple"
-            options={categoryFilterOptions(categories)}
-            virtual={false}
-            placeholder="全部分类（含下级）"
-          />
-        </Form.Item>
-        <Form.Item name="accountIds" label="资金账户">
-          <Select
-            mode="multiple"
-            options={accountFilterOptions(accounts)}
-            virtual={false}
-            placeholder="全部账户"
-          />
-        </Form.Item>
-        <Form.Item name="principal" label="本金往来">
-          <Select
-            options={PRINCIPAL_OPTIONS}
-            virtual={false}
-            allowClear
-            placeholder="全部"
-          />
-        </Form.Item>
-        <Flex gap={8}>
-          <Button type="primary" htmlType="submit">
-            查询
-          </Button>
-          <Button onClick={() => router.push("/transactions")}>重置</Button>
-        </Flex>
-      </Flex>
+        </Col>
+        <Col xs={24} sm={24} xl={8}>
+          <Flex gap={16}>
+            <Form.Item
+              name="min"
+              label="最小金额"
+              style={{ flex: 1 }}
+              rules={[
+                {
+                  pattern: AMOUNT_PATTERN,
+                  message: "金额要是数字，整数最多 15 位、小数最多两位",
+                },
+                positiveAmount("金额要大于 0"),
+              ]}
+            >
+              <Input />
+            </Form.Item>
+            <Form.Item
+              name="max"
+              label="最大金额"
+              dependencies={["min"]}
+              validateFirst
+              style={{ flex: 1 }}
+              rules={[
+                {
+                  pattern: AMOUNT_PATTERN,
+                  message: "金额要是数字，整数最多 15 位、小数最多两位",
+                },
+                positiveAmount("金额要大于 0"),
+                {
+                  validator: (_rule, value?: string) => {
+                    const min = form.getFieldValue("min") as string | undefined;
+                    // 格式的问题由各自的规则报（validateFirst 在没过的规则处
+                    // 停住），这里只在两边都是数字时比大小
+                    if (
+                      !min ||
+                      !value ||
+                      !AMOUNT_PATTERN.test(min) ||
+                      !AMOUNT_PATTERN.test(value)
+                    ) {
+                      return Promise.resolve();
+                    }
+                    return new Decimal(min).gt(value)
+                      ? Promise.reject(new Error("最小金额不能大于最大金额"))
+                      : Promise.resolve();
+                  },
+                },
+              ]}
+            >
+              <Input />
+            </Form.Item>
+          </Flex>
+        </Col>
+        <Col xs={24} sm={12} xl={8}>
+          <Form.Item name="categoryIds" label="分类">
+            <Select
+              mode="multiple"
+              options={categoryFilterOptions(categories)}
+              virtual={false}
+              placeholder="全部分类（含下级）"
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} xl={8}>
+          <Form.Item name="accountIds" label="资金账户">
+            <Select
+              mode="multiple"
+              options={accountFilterOptions(accounts)}
+              virtual={false}
+              placeholder="全部账户"
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} xl={8}>
+          <Form.Item name="principal" label="本金往来">
+            <Select
+              options={PRINCIPAL_OPTIONS}
+              virtual={false}
+              allowClear
+              placeholder="全部"
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} xl={16}>
+          {/* “查询”“重置”在最后一行的末尾靠右；格子撑满行高、留出表单项的
+              下边距，和左边的控件对齐 */}
+          <Flex
+            gap={8}
+            justify="flex-end"
+            align="flex-end"
+            style={{ height: "100%", paddingBottom: 24 }}
+          >
+            <Button type="primary" htmlType="submit">
+              查询
+            </Button>
+            <Button onClick={() => router.push("/transactions")}>重置</Button>
+          </Flex>
+        </Col>
+      </Row>
     </Form>
   );
 }

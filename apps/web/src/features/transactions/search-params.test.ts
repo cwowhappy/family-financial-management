@@ -62,6 +62,12 @@ describe("readSearch（WEB-U24）", () => {
     );
   });
 
+  it("range=all 和 from、to 同时出现时日期清空，对象里不留不生效的值（评审 C）", () => {
+    expect(
+      readSearch(paramsOf("range=all&from=2026-01-01&to=2026-01-15"), TODAY),
+    ).toEqual(aBareSearch({ allDates: true, defaultDates: false }));
+  });
+
   it("只该有一个值的参数取第一个，可重复的全收（WEB-U24）", () => {
     expect(
       readSearch(paramsOf("q=a&q=b&accountId=x&accountId=y"), TODAY),

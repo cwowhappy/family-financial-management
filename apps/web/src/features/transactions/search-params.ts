@@ -83,9 +83,11 @@ export function readSearch(
   const from = firstParam(params.from);
   const to = firstParam(params.to);
   const allDates = firstParam(params.range) === "all";
-  const dates =
-    allDates || from !== undefined || to !== undefined
-      ? { from, to, allDates, defaultDates: false }
+  // `range=all` 时日期不生效：把 `from`、`to` 丢掉，对象里不留不生效的值
+  const dates = allDates
+    ? { from: undefined, to: undefined, allDates: true, defaultDates: false }
+    : from !== undefined || to !== undefined
+      ? { from, to, allDates: false, defaultDates: false }
       : { ...monthBoundsOf(today), allDates: false, defaultDates: true };
   return {
     keyword: firstParam(params.q),

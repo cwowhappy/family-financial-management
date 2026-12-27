@@ -77,15 +77,15 @@ function stubThreeRequests(
   });
 }
 
-/** 渲染流水列表页（可重复的参数传数组）。 */
+/** 渲染流水列表页（可重复的参数传数组），返回渲染结果供 rerender 用。 */
 async function renderPage(
   searchParams: Record<string, string | string[]> = {},
-): Promise<void> {
+) {
   const ui = await TransactionsPage({
     params: Promise.resolve({}),
     searchParams: Promise.resolve(searchParams),
   });
-  render(
+  return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
@@ -253,5 +253,61 @@ describe("流水列表页", () => {
 
     expect(redirect).not.toHaveBeenCalled();
     expect(screen.getByText("本月还没有流水")).toBeInTheDocument();
+  });
+
+  it("地址变了筛选栏跟着重挂：显式日期进来是 11 月，去掉条件后回到本月（评审 D，钉住 key 的重挂）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    // 这个用例自己放替身：同一次渲染里要先后服务两个地址
+    const categories: CategoryListResponse = {
+      items: [aCategory({ name: "餐饮" })],
+    };
+    const accounts = anAccountListResponse([
+      anAccount({ id: ACCOUNT_ID, name: "钱包现金" }),
+    ]);
+    const ledgers: LedgerListResponse = {
+      currentLedgerId: LEDGER_ID,
+      items: [aLedger()],
+    };
+    serverRequest.mockImplementation(async (path: string) => {
+      if (path === "/ledgers") {
+        return ledgers;
+      }
+      if (
+        path ===
+          `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-11-01&dateTo=2026-11-30&page=1&pageSize=50` ||
+        path ===
+          `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-12-01&dateTo=2026-12-31&page=1&pageSize=50`
+      ) {
+        return aTransactionListResponse([]);
+      }
+      if (path === `/ledgers/${LEDGER_ID}/categories?includeHidden=true`) {
+        return categories;
+      }
+      if (path === `/ledgers/${LEDGER_ID}/accounts?includeArchived=true`) {
+        return accounts;
+      }
+      throw new Error(`流水列表页不该请求：${path}`);
+    });
+
+    const view = await renderPage({ from: "2026-11-01", to: "2026-11-30" });
+    expect(screen.getByLabelText("开始日期")).toHaveValue("2026-11-01");
+    expect(screen.getByLabelText("结束日期")).toHaveValue("2026-11-30");
+
+    // 同一个根上换成不带条件的页面元素：筛选栏的 key（toHref(search)）变了才
+    // 会重挂、日期回到本月；没有 key 的话表单会留着 11 月的值
+    const bare = await TransactionsPage({
+      params: Promise.resolve({}),
+      searchParams: Promise.resolve({}),
+    });
+    view.rerender(
+      <ConfigProvider
+        wave={{ disabled: true }}
+        button={{ autoInsertSpace: false }}
+      >
+        {bare}
+      </ConfigProvider>,
+    );
+    expect(screen.getByLabelText("开始日期")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("结束日期")).toHaveValue("2026-12-31");
   });
 });
