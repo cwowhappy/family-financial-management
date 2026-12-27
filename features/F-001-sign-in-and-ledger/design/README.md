@@ -111,7 +111,7 @@
 
 ```text
 account/
-├── api/            AuthController、UserController、SessionCookies（写 Cookie）
+├── api/            AuthController、UserController、SessionCookies（写 Cookie）、ClientRequests（读客户端信息）
 ├── application/    AuthService、SessionService、PasswordResetService、AuditLogService、
 │                   AccountMaintenanceJobs（定时清理）、dto/
 ├── domain/         User、Session、AuditLog、Username、PasswordHashGateway、
@@ -140,7 +140,7 @@ shared/api/         SameOriginRequestFilter、CurrentUser、CurrentUserArgumentR
 shared/domain/      UuidV7Generator
 ```
 
-`account/api` 里只有 Controller 和写 Cookie 的辅助类（`SessionCookies`）：会话的过滤器在基础设施层，续期时要写 Cookie，调用接口层的它是分层规则的一处例外——挪到基础设施层会让 Controller 反过来依赖它。过滤器和运维命令的入口都要用到基础设施层或应用层，所以不放接口层：限流和会话的过滤器在基础设施层，由 `SecurityConfig` 按名字装配；运维命令的入口在 `config`，是 `@Component`、被组件扫描进来，引用应用层的 `PasswordResetService`，不需要装配。`bookkeeping` 这次没有 `api` 层，因为分类还没有接口，F-003 补上。
+`account/api` 里只有 Controller 和两个辅助类：写 Cookie 的 `SessionCookies`、把请求里的客户端信息读出来包成 `ClientInfo` 的 `ClientRequests`。会话的过滤器在基础设施层，续期时要写 Cookie，调用接口层的它是分层规则的一处例外——挪到基础设施层会让 Controller 反过来依赖它。过滤器和运维命令的入口都要用到基础设施层或应用层，所以不放接口层：限流和会话的过滤器在基础设施层，由 `SecurityConfig` 按名字装配；运维命令的入口在 `config`，是 `@Component`、被组件扫描进来，引用应用层的 `PasswordResetService`，不需要装配。`bookkeeping` 这次没有 `api` 层，因为分类还没有接口，F-003 补上。
 
 ## 2. 接口
 
