@@ -49,7 +49,7 @@ function aLedger(): LedgerResponse {
 }
 
 describe("应用外壳", () => {
-  it("页头有产品名、首页、设置和账本的名称", () => {
+  it("页头有产品名、四个导航项和账本的名称", () => {
     renderShell(
       <AppShell user={aUser()} ledger={aLedger()}>
         <p>页面内容</p>
@@ -63,10 +63,28 @@ describe("应用外壳", () => {
       "href",
       "/",
     );
+    expect(screen.getByRole("link", { name: "流水" })).toHaveAttribute(
+      "href",
+      "/transactions",
+    );
+    expect(screen.getByRole("link", { name: "账户" })).toHaveAttribute(
+      "href",
+      "/accounts",
+    );
     expect(screen.getByRole("link", { name: "设置" })).toHaveAttribute(
       "href",
       "/settings/account",
     );
+    // 导航的顺序：首页、流水、账户、设置（设计 4.2）
+    const navLinks = Array.from(
+      screen.getByRole("navigation").querySelectorAll("a"),
+    );
+    expect(navLinks.map((link) => link.textContent)).toEqual([
+      "首页",
+      "流水",
+      "账户",
+      "设置",
+    ]);
     expect(screen.getByText("我的账本")).toBeInTheDocument();
     expect(screen.getByText("页面内容")).toBeInTheDocument();
   });

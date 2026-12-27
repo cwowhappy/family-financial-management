@@ -11,9 +11,11 @@ import styles from "./AppShell.module.css";
 /** 产品名，和根布局 metadata 的 title 一致。 */
 const PRODUCT_NAME = "家庭财务管理系统";
 
-/** 导航（设计 4.2）：这个 feature 只有“首页”和“设置”，其余随 feature 加进来。 */
+/** 导航（设计 4.2）：F-002 起有首页、流水、账户和设置，其余随 feature 加进来。 */
 const NAV_ITEMS = [
   { href: "/", label: "首页" },
+  { href: "/transactions", label: "流水" },
+  { href: "/accounts", label: "账户" },
   { href: "/settings/account", label: "设置" },
 ];
 

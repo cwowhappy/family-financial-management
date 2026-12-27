@@ -15,6 +15,7 @@ import {
 import { ACCOUNT_TYPE_NAMES } from "@/features/accounts/account-type-names";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
+import { AMOUNT_PATTERN, positiveAmount } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
   AccountResponse,
@@ -38,8 +39,6 @@ const FIELDS = [
   "minPaymentRatio",
 ] as const;
 
-/** 金额的格式（设计 4.3）：整数最多 15 位、小数最多两位，提交时原样作为字符串。 */
-const AMOUNT_PATTERN = /^\d{1,15}(\.\d{1,2})?$/;
 /** 期初余额允许开头一个负号（可以为负）。 */
 const SIGNED_AMOUNT_PATTERN = /^-?\d{1,15}(\.\d{1,2})?$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -93,16 +92,6 @@ function percentOf(ratio: string | null): string {
 
 function ratioOf(percent: string): string {
   return new Decimal(percent).div(100).toString();
-}
-
-/** 金额要大于 0 的校验（额度）：格式不对时不重复报这一条。 */
-function positiveAmount(message: string) {
-  return {
-    validator: (_rule: unknown, value?: string) =>
-      !value || !AMOUNT_PATTERN.test(value) || new Decimal(value).gt(0)
-        ? Promise.resolve()
-        : Promise.reject(new Error(message)),
-  };
 }
 
 /**

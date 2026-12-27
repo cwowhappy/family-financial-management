@@ -1,0 +1,160 @@
+"use client";
+
+import { Select, type SelectProps } from "antd";
+import { AMOUNT_PATTERN, positiveAmount } from "@/lib/amount-rules";
+import { todayInLedgerZone } from "@/lib/ledger-date";
+import type {
+  AccountResponse,
+  CategoryResponse,
+  RecordTransactionRequest,
+  TransactionResponse,
+} from "@/lib/api/types.gen";
+
+/**
+ * 流水表单的字段件（设计 4.2）：编辑已有的一笔（TransactionForm）和记一笔
+ * （Task 14）共用。属性是“值、选项、可否编辑”——值和 onChange 由 antd 的
+ * Form.Item 注入，组件自己不知道表单的字段名和数据流。
+ *
+ * 金额、日期、备注是普通的 antd `Input`（没有选项），直接在表单里用；
+ * 这里只放带选项的下拉、两边都要用的校验规则和选项的组装。
+ */
+
+type SelectOption = NonNullable<SelectProps["options"]>[number];
+
+/** 资金账户的下拉选项（验收 25）：只列状态正常的现金账户。 */
+export function accountOptions(accounts: AccountResponse[]): SelectOption[] {
+  return accounts
+    .filter(
+      (account) => account.status === "ACTIVE" && account.category === "CASH",
+    )
+    .map((account) => ({ value: account.id, label: account.name }));
+}
+
+/**
+ * 分类的下拉选项（设计 4.2）：按交易的类型过滤，一级在前、下级缩进跟着
+ * （同一级按接口给的 sortOrder）。
+ */
+export function categoryOptions(
+  categories: CategoryResponse[],
+  type: TransactionResponse["type"],
+): SelectOption[] {
+  if (type === "TRANSFER") {
+    return [];
+  }
+  const sameType = categories.filter((category) => category.type === type);
+  const bySortOrder = (a: CategoryResponse, b: CategoryResponse) =>
+    a.sortOrder - b.sortOrder;
+  const roots = sameType
+    .filter((category) => category.parentId === null)
+    .sort(bySortOrder);
+  return roots.flatMap((root) => [
+    { value: root.id, label: root.name },
+    ...sameType
+      .filter((category) => category.parentId === root.id)
+      .sort(bySortOrder)
+      .map((child) => ({ value: child.id, label: `　${child.name}` })),
+  ]);
+}
+
+/**
+ * 把这一笔现在用的账户或分类保留为选项（需求第 40 条）：接口只检查改动过的
+ * 引用，所以当前值即使已经不可用（账户归档了、分类隐藏了）也要留在下拉里、
+ * 注明现状，提交时原样带回；已经在可用选项里时不加。
+ */
+export function withCurrentOption(
+  options: SelectOption[],
+  value: string | null,
+  label: string | null,
+  note: string,
+): SelectOption[] {
+  if (!value || options.some((option) => option.value === value)) {
+    return options;
+  }
+  return [...options, { value, label: `${label ?? value}（${note}）` }];
+}
+
+/** 资金账户的下拉控件（资金账户、转出、转入共用）。 */
+export function AccountSelect({
+  options,
+  disabled,
+  ...selectProps
+}: SelectProps) {
+  // Form.Item 注入的 value、onChange、id 从 selectProps 原样转给 Select
+  return (
+    <Select
+      options={options}
+      disabled={disabled}
+      virtual={false}
+      {...selectProps}
+    />
+  );
+}
+
+/** 分类的下拉控件。 */
+export function CategorySelect({
+  options,
+  disabled,
+  ...selectProps
+}: SelectProps) {
+  return (
+    <Select
+      options={options}
+      disabled={disabled}
+      virtual={false}
+      {...selectProps}
+    />
+  );
+}
+
+/** 金额的校验（设计 4.3、验收 24）：必填、格式、要大于 0。 */
+export function amountRules() {
+  return [
+    { required: true, message: "请输入金额" },
+    {
+      pattern: AMOUNT_PATTERN,
+      message: "金额要是数字，整数最多 15 位、小数最多两位",
+    },
+    positiveAmount("金额要大于 0"),
+  ];
+}
+
+/** 交易日期的校验（TXN-R01、GR-26）：必填、格式、不晚于账本时区的今天。 */
+export function transactionDateRules() {
+  const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+  return [
+    { required: true, message: "请输入交易日期" },
+    { pattern: DATE_PATTERN, message: "交易日期的格式是 YYYY-MM-DD" },
+    {
+      validator: (_rule: unknown, value?: string) =>
+        !value || !DATE_PATTERN.test(value) || value <= todayInLedgerZone()
+          ? Promise.resolve()
+          : Promise.reject(new Error("交易日期不能晚于今天")),
+    },
+  ];
+}
+
+/** 编辑接口正文里有的字段：接口错误里能对上输入框的才落到输入框下。 */
+export const TRANSACTION_FIELDS = [
+  "amount",
+  "transactionDate",
+  "accountId",
+  "categoryId",
+  "fromAccountId",
+  "toAccountId",
+  "note",
+] as const;
+
+/** 表单提交给修改接口的正文。 */
+export type TransactionFormBody = RecordTransactionRequest;
+
+/** Form 的值：金额和日期都是接口要的字符串，原样进原样出（设计 4.3）。 */
+export interface TransactionFormValues {
+  type: TransactionResponse["type"];
+  amount: string;
+  categoryId?: string;
+  accountId?: string;
+  fromAccountId?: string;
+  toAccountId?: string;
+  transactionDate: string;
+  note?: string;
+}
