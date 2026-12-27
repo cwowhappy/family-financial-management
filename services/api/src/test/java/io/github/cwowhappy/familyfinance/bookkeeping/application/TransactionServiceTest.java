@@ -997,6 +997,10 @@ class TransactionServiceTest {
 
     assertThat(response.items()).isEmpty();
     assertThat(response.total()).isZero();
+    // 没选分类时仓储收到的是空集（为空就不筛，SQL 里不出这一项）
+    ArgumentCaptor<TransactionFilter> passed = ArgumentCaptor.forClass(TransactionFilter.class);
+    verify(transactions).search(eq(LEDGER), passed.capture(), eq(0), eq(20));
+    assertThat(passed.getValue().categoryIds()).isEmpty();
     verify(ledgerAccess).requireRead(USER, LEDGER);
   }
 
@@ -1005,6 +1009,7 @@ class TransactionServiceTest {
   void listExpandsCategoriesBeforeSearching() {
     // 餐饮 挂着下级 早餐：选中的 餐饮 展开成 餐饮 + 早餐（withDescendants 的规则本身由
     // CategoryPolicyDomainServiceTest 覆盖，这里核对的是“被调了、展开后的集合传给了仓储”）
+    Account a = cashAccount("现金A", "100", 0);
     Category dining = category("餐饮", CategoryType.EXPENSE, false);
     Category breakfast =
         Category.create(
@@ -1027,7 +1032,7 @@ class TransactionServiceTest {
         USER,
         LEDGER,
         new TransactionFilter(
-            Set.of(),
+            Set.of(a.getId()),
             Set.of(dining.getId()),
             Set.of(TransactionType.EXPENSE),
             "%早饭%",
@@ -1043,9 +1048,10 @@ class TransactionServiceTest {
     InOrder order = inOrder(categoryPolicy, transactions);
     order.verify(categoryPolicy).withDescendants(eq(Set.of(dining.getId())), anyList());
     order.verify(transactions).search(eq(LEDGER), any(TransactionFilter.class), eq(0), eq(20));
-    // 传给仓储的条件：分类集合替换成展开后的（餐饮 + 早餐），其余七项照抄
+    // 传给仓储的条件：分类集合替换成展开后的（餐饮 + 早餐），账户原样传到仓储，其余六项照抄
     ArgumentCaptor<TransactionFilter> passed = ArgumentCaptor.forClass(TransactionFilter.class);
     verify(transactions).search(eq(LEDGER), passed.capture(), eq(0), eq(20));
+    assertThat(passed.getValue().accountIds()).containsExactly(a.getId());
     assertThat(passed.getValue().categoryIds())
         .containsExactlyInAnyOrder(dining.getId(), breakfast.getId());
     assertThat(passed.getValue().types()).containsExactly(TransactionType.EXPENSE);

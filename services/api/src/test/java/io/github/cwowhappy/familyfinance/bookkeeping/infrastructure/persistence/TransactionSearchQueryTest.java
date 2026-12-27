@@ -208,21 +208,21 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("合计算的是本位币金额：直接插一行 amount 10.005、base_amount 10.01，收入合计取 10.01（SRCH-D02）")
+  @DisplayName("合计算的是本位币金额：直接插一行 amount 10.20、base_amount 10.01，收入合计取 10.01（SRCH-D02）")
   void totalsUseBaseAmountColumn() {
     Seed seed = newLedger();
     UUID ledger = seed.ledgerId();
     UUID account = UUID.randomUUID();
     UUID salary = insertCategory(UUID.randomUUID(), ledger, "INCOME");
     insertAccount(account, ledger, "0");
-    // 直接插一行：amount 和 base_amount 故意不等（amount numeric(19,4) 存得下 10.005），合计只许认 base_amount
+    // 直接插一行：amount 和 base_amount 故意不等（两位小数下就不相等，不靠实现里舍入的细节分辨），合计只许认 base_amount
     transactions.execute(status -> {
       jdbcTemplate.update(
           """
           INSERT INTO transactions (id, ledger_id, type, amount, currency_code, exchange_rate,
               base_amount, principal_amount, transaction_date, category_id, account_id,
               note, source, created_by, created_at, updated_at)
-          VALUES (?::uuid, ?::uuid, 'INCOME', 10.005, 'CNY', 1,
+          VALUES (?::uuid, ?::uuid, 'INCOME', 10.20, 'CNY', 1,
               10.01, NULL, DATE '2026-12-20', ?::uuid, ?::uuid,
               NULL, 'MANUAL', NULL, ?, ?)
           """,
@@ -244,7 +244,7 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
             50);
 
     assertThat(page.total()).isEqualTo(1);
-    // 10.005 和 10.01 不相等：合计取的是 base_amount 这列；两位小数照接口的约定
+    // 10.20 和 10.01 不相等：合计取的是 base_amount 这列；两位小数照接口的约定
     assertThat(page.incomeTotal()).isEqualByComparingTo("10.01").hasScaleOf(2);
     assertThat(page.expenseTotal()).isEqualByComparingTo("0.00").hasScaleOf(2);
   }

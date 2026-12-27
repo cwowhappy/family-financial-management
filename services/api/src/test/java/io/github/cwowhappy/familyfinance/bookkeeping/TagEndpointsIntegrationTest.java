@@ -277,8 +277,10 @@ class TagEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(listTags(account).items()).isEmpty();
     TransactionListResponse after = listTransactions(account);
     assertThat(after.total()).isEqualTo(before.total()).isEqualTo(2);
-    // 内容逐项相等（金额、类型、备注都在里面）；合计字段随 F-003 的查找接口才加进列表，到时补上
+    // 内容逐项相等（金额、类型、备注都在里面），两个合计也相等（删除标签不动流水）
     assertThat(after.items()).isEqualTo(before.items());
+    assertThat(after.incomeTotal()).isEqualByComparingTo(before.incomeTotal());
+    assertThat(after.expenseTotal()).isEqualByComparingTo(before.expenseTotal());
   }
 
   // ---------------------------------------------------------------- TAG-I12：上限 50 个
