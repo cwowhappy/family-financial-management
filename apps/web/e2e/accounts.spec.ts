@@ -1,8 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   createAccountThroughApi,
   loginThroughApi,
   loginThroughUi,
+  logoutThroughApi,
   randomPassword,
   registrationInviteCode,
   registerThroughApi,
@@ -14,10 +15,15 @@ import {
  * 记第一笔账、日常记账和转账的端到端用例（E2E-11 到 E2E-14）。
  *
  * 注册有每分钟 20 次的限流（跑端到端的环境调高了，失败的也计数）。
- * 这个文件每条用例自己注册一个账号，共 4 次；和 F-001 的用例合成一整套
- * 时本机共 8 次（auth.spec.ts 的 4 次 + 这里的 4 次），本机不重试；
- * 持续集成里 `retries: 1`，最坏 12 次，加 e2e_reset 的 1 次仍在 20 以内。
- * 四条用例互不共用账号，不在用例里为了取数据反复注册。
+ * 这个文件每条用例自己注册一个账号，共 4 次，互不共用，也不在用例里
+ * 为了取数据反复注册。注册次数的预算（口径见 playwright.config.ts、
+ * global-setup.ts、auth.spec.ts 和 .github/workflows/ci.yml）：
+ * - 本机一整套 8 次（auth.spec.ts 的 4 次 + 这里的 4 次；globalSetup
+ *   的 1 次算在 auth 的 4 次里），本机不重试；
+ * - 持续集成设了 E2E_BASE_URL，globalSetup 注册两个账号（共用、接口用
+ *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 7 次，带重试
+ *   最坏 11 次；合并后的全量是 10 次，带重试最坏 17 次，都在 20 以内
+ *   （重试只加倍会注册的用例：E2E-02 加 1、E2E-03 加 2、本文件加 4）。
  *
  * E2E-11 照操作流程 F-01 从注册页走起；E2E-12 到 E2E-14 经接口注册并
  * 造数（registerThroughApi、createAccountThroughApi），页面上再登录
@@ -43,9 +49,32 @@ async function registerAndCreateAccounts(
       await createAccountThroughApi(context, account);
     }
   } finally {
-    await context.dispose();
+    // 会话用完就注销（照 auth.spec.ts 的口径）；注销失败不掩盖造数的
+    // 结果，上下文无论如何都要释放
+    try {
+      await logoutThroughApi(context);
+    } catch {
+      // 注销失败就让它过去，用例的结果不取决于这个会话的注销
+    } finally {
+      await context.dispose();
+    }
   }
   return { username, password };
+}
+
+/**
+ * 首页账户列表的一行。行容器是 antd Listy 给每行的 div（类
+ * ant-listy-item），行里是“名称、类型的中文名、余额”；类型的中文名可能
+ * 和别的账户名相同（E2E-13 的两个账户都是储蓄卡，两行都有“储蓄卡”的
+ * 字样），所以名称绑在主要文字的精确匹配上——类型名是次要文字（带
+ * ant-typography-secondary），不会命中，余额的断言就落在这一个行里。
+ */
+function accountRow(page: Page, name: string): Locator {
+  return page.locator(".ant-listy-item").filter({
+    has: page.locator(
+      `.ant-typography:not(.ant-typography-secondary):text-is("${name}")`,
+    ),
+  });
 }
 
 test.describe("记第一笔账（E2E-11，操作流程 F-01 第 4 到 6 步）", () => {
@@ -82,7 +111,7 @@ test.describe("记第一笔账（E2E-11，操作流程 F-01 第 4 到 6 步）",
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.getByText("现金账户余额合计 970.00")).toBeVisible();
     await expect(page.getByText("信用账户欠款合计 0.00")).toBeVisible();
-    await expect(page.getByText("970.00", { exact: true })).toBeVisible();
+    await expect(accountRow(page, "现金")).toContainText("970.00");
   });
 });
 
@@ -95,7 +124,7 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await loginThroughUi(page, username, password);
 
     // 记一笔收入 500（分类“工资收入”），账户默认选“现金”。类型的单选
-    // 按钮的原生 input 是 0 尺寸、透明的，点不到（见报告），点包着它的 label
+    // 按钮的原生 input 是 0 尺寸、透明的，点不到，点包着它的 label
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
     await page
       .locator("label.ant-radio-button-wrapper", { hasText: "收入" })
@@ -164,11 +193,11 @@ test.describe("转账（E2E-13，操作流程 F-04）", () => {
     await page.getByLabel("金额").fill("300");
     await page.getByRole("button", { name: "保存" }).click();
 
-    // 回首页：现金 700.00、储蓄卡 500.00，合计仍是 1,200.00
+    // 回首页：现金那一行是 700.00、储蓄卡那一行是 500.00，合计仍是 1,200.00
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.getByText("现金账户余额合计 1,200.00")).toBeVisible();
-    await expect(page.getByText("700.00", { exact: true })).toBeVisible();
-    await expect(page.getByText("500.00", { exact: true })).toBeVisible();
+    await expect(accountRow(page, "现金")).toContainText("700.00");
+    await expect(accountRow(page, "储蓄卡")).toContainText("500.00");
 
     // 全部流水里有一条转账：现金 → 储蓄卡 -300.00
     await page.getByRole("link", { name: "全部流水" }).click();

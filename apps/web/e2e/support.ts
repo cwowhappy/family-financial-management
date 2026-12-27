@@ -180,7 +180,11 @@ export async function loginThroughApi(
   return context;
 }
 
-/** 经接口建资金账户的请求正文（接口契约的 CreateAccountRequest：只有 name 必填）。 */
+/**
+ * 经接口建资金账户的请求正文。接口契约的 CreateAccountRequest 只有 name
+ * 必填；这里把 openingBalance 也设成必填，因为每次调用都要给期初余额，
+ * 不靠接口的缺省值。
+ */
 export interface AccountToCreate {
   name: string;
   type?: "CASH" | "DEBIT_CARD" | "THIRD_PARTY" | "STORED_VALUE" | "CREDIT_CARD";
