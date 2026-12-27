@@ -277,7 +277,7 @@ public final class AccountBalanceDomainService {
 public interface IdempotencyGateway {
   boolean tryReserve(UUID userId, String key, String fingerprint);   // INSERT … ON CONFLICT DO NOTHING：插进去是真
   Optional<StoredResponse> findStored(UUID userId, String key);      // 读键的行：指纹和第一次的结果（可能还没有）
-  void storeResponse(UUID userId, String key, int status, String body);
+  void storeResponse(UUID userId, String key, int status, Object body);   // Task 6 起传对象，由适配器用自动装配的 ObjectMapper 序列化（应用层不依赖 Jackson）
   int deleteOlderThan(Instant threshold);
 }
 public record StoredResponse(String fingerprint, Integer status, String body) {}
@@ -347,8 +347,9 @@ public class AccountService {
 ### Task 6：记账的应用服务和接口
 
 - **改哪些文件**：
-  - 新建 `bookkeeping/application/TransactionService.java`、`application/dto/RecordTransactionRequest.java`、`TransactionResponse.java`、`TransactionListResponse.java`
-  - 新建 `bookkeeping/api/TransactionController.java`
+  - 新建 `bookkeeping/application/TransactionService.java`、`application/dto/RecordTransactionRequest.java`、`TransactionResponse.java`、`TransactionListResponse.java`、`RecordTransactionResult.java`（新建或存下结果）
+  - 新建 `bookkeeping/api/TransactionController.java`、`RecordRawBody.java`（标记注解）、`RawBodyCachingAdvice.java`（`RequestBodyAdvice`，把原始的请求正文留在请求属性里，给指纹用）
+  - 修改 `bookkeeping/domain/IdempotencyGateway.java`、`infrastructure/persistence/JdbcIdempotencyAdapter.java`（`storeResponse` 改成传对象，单独一次提交）、`ledger/application/LedgerAccessService.java`（加两个权限方法）
   - 修改 `shared/api/OpenApiContractTest.java`（加 5 个）、`services/api/openapi.json`
   - 测试 `bookkeeping/application/TransactionServiceTest.java`、`bookkeeping/api/TransactionControllerValidationTest.java`、`TransactionEndpointsIntegrationTest.java`
 - **用到的接口**：Task 2 到 Task 4 的产出；`currency/application/CurrencyQueryService.decimalsOf(code)`（按资金账户的币种取小数位，传给领域服务）；`LedgerAccessService` 的 `requireRead`（读）、`requireRecordTransaction`（记）、`requireModifyTransaction`（改和删；后两个这个任务照 Task 5 的 `requireManageAccount` 新增）；`AccountService` 不在这里调用，直接用仓储（同一个模块）。
@@ -356,7 +357,8 @@ public class AccountService {
 
 ```java
 public class TransactionService {
-  public TransactionResponse record(UUID userId, UUID ledgerId, RecordTransactionRequest request, String idempotencyKey);
+  public RecordTransactionResult record(UUID userId, UUID ledgerId, RecordTransactionRequest request, String idempotencyKey,
+      String method, String path, String rawBody);   // 后三个是指纹的输入，由 Controller 传来；结果是“新建的交易”或“存下的状态码和正文”
   public TransactionResponse update(UUID userId, UUID ledgerId, UUID transactionId, RecordTransactionRequest request);
   public TransactionResponse get(UUID userId, UUID ledgerId, UUID transactionId);       // 已删除的和不存在都是 NOT_FOUND
   public TransactionListResponse list(UUID userId, UUID ledgerId, UUID accountId, int page, int pageSize);
@@ -366,14 +368,17 @@ public class TransactionService {
 //   fromAccountId、toAccountId（转账的两个账户，名字和技术设计 2.2 节、用例一致）；categoryId；
 //   transactionDate @NotNull；note @Size(max = 200)；小数用 BigDecimal 接收（字符串和数字都接受，F-001 已有先例）。
 //   accountId、fromAccountId、toAccountId、categoryId 都不加 @NotNull：必填与否取决于类型，由应用服务判。
-// TransactionController：POST 的方法多一个参数 @RequestHeader(value = "Idempotency-Key", required = false) String key。
+// TransactionController：POST 的方法多一个参数 @RequestHeader(value = "Idempotency-Key", required = false) String key；
+//   另外带 HttpServletRequest，取 RawBodyCachingAdvice 留在请求属性里的原始正文。方法、路径由 Controller 自己给
+//   （"POST" 和拼上账本标识的路径常量，不从请求里取）；应用层不依赖 Jackson、接口层不碰领域层，所以正文在接口层截下来传进去。
+// 重复请求返回存下的正文时 Content-Type 是 application/json（返回 String 时 Spring 默认是 text/plain）。
 ```
 
-  `record` 的顺序：`requireRecordTransaction` → 幂等键为空抛 `VALIDATION_FAILED` → `tryReserve`，没插进去就读 `findStored`：指纹相同返回存的结果，不同抛 `IDEMPOTENCY_KEY_REUSED`（`GlobalErrorCode`，409）→ 锁账户（`findAllForUpdate`）→ 取分类 → 组装交易、调领域服务 → 保存 → 组装响应并 `storeResponse`。所有步骤在同一个事务里；返回存的结果时不再做业务。小数位用 `CurrencyQueryService.decimalsOf(账户的币种)` 取。
+  `record` 的顺序：`requireRecordTransaction` → 幂等键为空抛 `VALIDATION_FAILED`（`REQUIRED`）、不是严格写法的 UUID 抛 `VALIDATION_FAILED`（`INVALID_FORMAT`；用正则按 36 个字符、固定位置的连字符、五段十六进制判断——`UUID.fromString` 在这个 JDK 上接受 `"1-1-1-1-1"` 这样的写法）→ 原始正文是空抛 `IllegalStateException`（程序错误，不能静默算成空正文的指纹）→ `tryReserve`，没插进去就读 `findStored`：指纹相同返回存的结果，不同抛 `IDEMPOTENCY_KEY_REUSED`（`GlobalErrorCode`，409）→ 锁账户（`findAllForUpdate`）→ 取分类 → 组装交易、调领域服务 → 保存 → 组装响应并 `storeResponse`。所有步骤在同一个事务里；返回存的结果时不再做业务。小数位用 `CurrencyQueryService.decimalsOf(账户的币种)` 取。
 
 条件必填由应用服务判：转账缺 `fromAccountId` 或 `toAccountId`、收入支出缺 `accountId` 或 `categoryId`，抛 `VALIDATION_FAILED`（`REQUIRED`，`field` 写缺的那个）。
 
-`update` 的顺序：`requireModifyTransaction` → 锁改前和改后涉及的账户（`findAllForUpdate`）→ 取改后引用的账户和分类的快照 → `checkForChange`（只有改动了的引用才查“能不能用”）→ `change(…, now)` → 保存 → 组装响应。
+`update` 的顺序：`requireModifyTransaction` → 取交易（空或已删除是 404）→ 类型和原来不同抛 `TXN_TYPE_IMMUTABLE`（在条件必填之前：改成转账的请求本来就缺转入账户，错误得是类型不能改）→ 条件必填 → 锁改前和改后涉及的账户（合起来、去重，一次 `findAllForUpdate`）→ 取改后引用的账户和分类的快照 → 记下改动前的引用（`change` 改的是同一个实例）→ `change(…, now)` → `checkForChange(改后的交易, 改动前的只读副本, …)`（只有改动了的引用才查“能不能用”；领域服务的第一个参数要是改动后的交易，所以先 `change` 再检查，检查不过时事务回滚、不会写库）→ 保存 → 组装响应。
 
 - **要写的测试**：
   - `TransactionServiceTest`（Mockito）：幂等的四条分支（TXN-I24、TXN-I25、TXN-I28 的编排）、锁的调用顺序、`hasTransactions` 无关。

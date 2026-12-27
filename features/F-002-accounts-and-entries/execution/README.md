@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 5 个，共 17 个 |
+| 整体进度 | 已完成 6 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-002-accounts-and-entries`，从 `main` 的 `0fe7fd7` 之后起 |
 | PR | 还没有，开发完成后开 |
 
@@ -138,3 +138,20 @@
   7. 测试支撑：`TestAccounts` 加了 `createAccount(ledgerId, userId, name, type, terms, openingBalance, openingDate)` 和 `createArchivedAccount(…)`；`AccountServiceTest` 用 Mockito（计划写明）；切片测试的独立环境 MockMvc 自带校验器（实现者反查了 spring-webmvc 确认）
   8. 顺带更正计划 Task 9 的“13 个接口”：那是旧数，应为 23（F-001 的 10 个加这个 feature 的 13 个）
 - **遗留的问题**：`list` 里每个账户查一次 `existsByAccount`（N+1），账户的数量少，留到整条分支评审再定要不要合并成一次查询。并发重名的集成用例两个线程不一定真的重叠（结论不受影响，flush 本身由仓储级的用例守住）
+
+### Task 6
+
+- **执行人**：实现由一个子代理完成，评审由另一个子代理完成
+- **时间**：2026-12-27 13:58 到 14:38（实现到 14:17，评审到 14:30，修复到 14:33，复核到 14:37）
+- **提交**：`14cc641`（幂等键存响应时由适配器序列化，对计划的调整二）、`b5a5586`（实现）；评审后的修复 `175f849`
+- **测试的命令和结果**：`./gradlew test --tests '*Transaction*'` 通过（三个新测试类 21、8、55 个）；`./gradlew exportOpenApi` 之后 `openapi.json` 只多出 5 个接口和 3 个类型，既有接口的 `operationId` 没有变；`./gradlew spotlessApply check` 通过。实现之后、修复之后控制者各用 `./gradlew cleanTest check` 重跑了一遍：772 个、773 个，都是 0 失败、0 跳过，覆盖率的底线检查通过
+- **评审结果**：修复后通过。第一轮的结论是需要修，两处重要：幂等键的“严格 UUID”判断用的是 `UUID.fromString`，而这个 JDK 上它接受 `"1-1-1-1-1"` 这类段长不足的写法（实现者报告里“只接受标准写法”的查证是错的，评审者和控制者各自实测推翻）；原始的请求正文没有留下来时，指纹静默退化成常量。另有七处轻微（201 的媒体类型、一条并发用例的线程池是摆设、重复请求的 `Content-Type` 没有断言、一个用例标题比断言大、TXN-I40 只在 GET 上断了正文、一个没人调用的辅助方法、响应组装里两处防御的口径不一致）。修完之后复核，九条都已解决，没有新的问题
+- **和计划不一致的地方及原因**：
+  1. 指纹的三个输入怎么进到应用服务。设计定的指纹是方法、路径和请求正文，端口要的是正文文本；应用层不能依赖 Jackson，接口层不能碰领域层。接口层用 `RequestBodyAdvice`（`RawBodyCachingAdvice`，只对标了 `@RecordRawBody` 的参数生效）把原始正文留在请求属性里，Controller 把方法、拼上账本标识的路径、原始正文三个参数传进 `TransactionService.record`；返回值是应用层的 `RecordTransactionResult`（新建的交易，或存下的状态码和正文）。计划已改
+  2. `IdempotencyGateway.storeResponse` 的最后一个参数从 `String` 改成 `Object`，由适配器用自动装配的 `ObjectMapper` 序列化。计划和 Task 4 的产出已改
+  3. 编辑流水的顺序。计划写的是先 `checkForChange` 再 `change`，但领域服务的第一个参数要是改动后的交易（和改动前的副本比引用有没有变），按计划字面做会是同一实例自己和自己比。实现是先记下改动前的引用（只读副本）、`change`、再 `checkForChange`；检查不过时事务回滚，不会写库。类型不能改的判断放在条件必填之前（TXN-I46 第五行）。计划已改
+  4. 权限：照 Task 5 的先例给 `LedgerAccessService` 加了 `requireRecordTransaction`、`requireModifyTransaction`
+  5. 每个接口的 `operationId` 显式声明（`listTransactions` 等），不让 springdoc 顺延改名别的接口
+  6. 预置分类的名称以种子数据为准：收入的分类是“工资收入”，用例文案里写的 `c工资` 是简称，测试按种子里的名字断言
+  7. `TestAccounts` 加了 `recordExpense`、`recordIncome`、`transfer`（直接用聚合加仓储、过一遍领域服务）
+- **遗留的问题**：集成测试在共享的测试库里留下幂等键的行，现在靠 `@AfterEach` 里按用户名前缀清理；根因是 Task 4 的 `IdempotencyAdapterIntegrationTest.deleteOlderThanDeletesOnlyOlderRows` 断言全局的删除行数，Task 8 改 `deleteOlderThan` 签名时把它改成只断言自己的行。接口文档里响应的媒体类型都是 `*/*`（只有记一笔的 201 这次钉成了 `application/json`），留到整条分支评审定要不要统一。TXN-I29 里收集结果的 `CopyOnWriteArrayList` 可以换成普通的 `ArrayList`（纯痕迹）

@@ -115,9 +115,10 @@
 
 ```text
 bookkeeping/
-├── api/            AccountController、TransactionController、CategoryController
+├── api/            AccountController、TransactionController、CategoryController、
+│                   RawBodyCachingAdvice（记一笔的原始正文留给指纹）、RecordRawBody
 ├── application/    AccountService、TransactionService、TransactionDefaultsService、
-│                   TransactionMaintenanceJobs（清除已删除的交易和过期的幂等键）、dto/
+│                   TransactionMaintenanceJobs（清除已删除的交易和过期的幂等键）、dto/（含 RecordTransactionResult）
 ├── domain/         Account、CreditTerms、Transaction、AccountType、AccountStatus、
 │                   TransactionType、TransactionSource、Category（已有）、*Repository、
 │                   IdempotencyGateway、RequestFingerprint、exception/
