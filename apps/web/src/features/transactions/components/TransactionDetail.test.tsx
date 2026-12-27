@@ -36,6 +36,9 @@ const ACCOUNT_A_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
 const ACCOUNT_B_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51";
 const ACCOUNT_ARCHIVED_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c55";
 const CATEGORY_DINING_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
+const CATEGORY_BREAKFAST_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74";
+const CATEGORY_SOYMILK_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c75";
+const CATEGORY_HIDDEN_COFFEE_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c78";
 
 /** 造一个启用了人民币的账本。 */
 function aLedger(): LedgerResponse {
@@ -62,6 +65,28 @@ function cashAccounts() {
 /** 支出分类的选项。 */
 function expenseCategories() {
   return [aCategory({ id: CATEGORY_DINING_ID, name: "餐饮", type: "EXPENSE" })];
+}
+
+/**
+ * WEB-U20 的选项：餐饮 → 早餐 → 豆浆 三级。编辑页取分类的选项还是
+ * GET /categories（只有状态正常的），所以已隐藏的分类不在里面。
+ */
+function threeLevelCategories() {
+  return [
+    aCategory({ id: CATEGORY_DINING_ID, name: "餐饮", type: "EXPENSE" }),
+    aCategory({
+      id: CATEGORY_BREAKFAST_ID,
+      name: "早餐",
+      type: "EXPENSE",
+      parentId: CATEGORY_DINING_ID,
+    }),
+    aCategory({
+      id: CATEGORY_SOYMILK_ID,
+      name: "豆浆",
+      type: "EXPENSE",
+      parentId: CATEGORY_BREAKFAST_ID,
+    }),
+  ];
 }
 
 /** 测试用的渲染：表单要读当前账本的上下文，照账户表单的测试包一层。 */
@@ -210,6 +235,44 @@ describe("流水详情（WEB-U12、WEB-U19）", () => {
     const body = vi.mocked(updateTransaction).mock.calls[0][2];
     expect(body.amount).toBe("40");
     expect(body.accountId).toBe(ACCOUNT_ARCHIVED_ID);
+  });
+
+  it("这一笔的分类已隐藏时，选项里保留它并注明已隐藏、其余是状态正常的三级选项；提交时原样带回（WEB-U20、需求第 40 条）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    const hiddenCoffee = aTransaction({
+      id: TXN_ID,
+      amount: "30",
+      categoryId: CATEGORY_HIDDEN_COFFEE_ID,
+      categoryName: "咖啡",
+    });
+    renderDetail(
+      <TransactionDetail
+        transaction={hiddenCoffee}
+        accounts={cashAccounts()}
+        categories={threeLevelCategories()}
+      />,
+    );
+
+    // 当前值没有被清掉，作为选项保留并注明已隐藏
+    expect(screen.getByText("咖啡（已隐藏）")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    // 正常的选项按层级到三级，加上当前值的咖啡（已隐藏）；别的已隐藏分类不在
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "餐饮",
+      "　早餐",
+      "　　豆浆",
+      "咖啡（已隐藏）",
+    ]);
+
+    // 只改金额保存：接口只检查改动过的引用，正文的分类还是 咖啡
+    await changeAmountAndSave(user, "40");
+
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.amount).toBe("40");
+    expect(body.categoryId).toBe(CATEGORY_HIDDEN_COFFEE_ID);
   });
 
   it("编辑转账时是转出、转入两个账户，没有分类；提交带 fromAccountId 和 toAccountId", async () => {

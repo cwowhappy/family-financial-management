@@ -42,6 +42,11 @@ const ACCOUNT_D_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c55";
 const CATEGORY_FOOD_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
 const CATEGORY_TRAFFIC_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c71";
 const CATEGORY_SALARY_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c72";
+const CATEGORY_BREAKFAST_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74";
+const CATEGORY_SOYMILK_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c75";
+const CATEGORY_PET_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c76";
+const CATEGORY_LITTER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c77";
+const CATEGORY_HIDDEN_COFFEE_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c78";
 
 /** UUID 的形状（WEB-U07：请求头的幂等键）。 */
 const UUID_PATTERN =
@@ -94,6 +99,45 @@ function theCategories() {
       sortOrder: 1,
     }),
     aCategory({ id: CATEGORY_SALARY_ID, name: "c工资", type: "INCOME" }),
+  ];
+}
+
+/**
+ * WEB-U20 的分类：餐饮 → 早餐 → 豆浆 三级；宠物（已隐藏）下有猫砂（已隐藏）；
+ * 咖啡（已隐藏）。页面取的是 GET /categories（只有状态正常的），这里连已
+ * 隐藏的一起传进去，正好核实施工时防御性筛选：带不带都不影响结果。
+ */
+function theThreeLevelCategories() {
+  return [
+    aCategory({ id: CATEGORY_FOOD_ID, name: "餐饮" }),
+    aCategory({
+      id: CATEGORY_BREAKFAST_ID,
+      name: "早餐",
+      parentId: CATEGORY_FOOD_ID,
+    }),
+    aCategory({
+      id: CATEGORY_SOYMILK_ID,
+      name: "豆浆",
+      parentId: CATEGORY_BREAKFAST_ID,
+    }),
+    aCategory({
+      id: CATEGORY_PET_ID,
+      name: "宠物",
+      sortOrder: 1,
+      status: "HIDDEN",
+    }),
+    aCategory({
+      id: CATEGORY_LITTER_ID,
+      name: "猫砂",
+      parentId: CATEGORY_PET_ID,
+      status: "HIDDEN",
+    }),
+    aCategory({
+      id: CATEGORY_HIDDEN_COFFEE_ID,
+      name: "咖啡",
+      sortOrder: 2,
+      status: "HIDDEN",
+    }),
   ];
 }
 
@@ -220,6 +264,63 @@ describe("记一笔表单（WEB-U05、WEB-U06）", () => {
     await user.click(screen.getByRole("combobox", { name: "分类" }));
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual(["c工资"]);
+  });
+
+  it("分类的选项按层级到三级：餐饮、　早餐、　　豆浆；已隐藏的宠物、猫砂、咖啡不在里面（WEB-U20）", async () => {
+    const user = userEvent.setup();
+    renderForm(
+      theForm({
+        categories: theThreeLevelCategories(),
+        defaults: {
+          expense: { accountId: ACCOUNT_B_ID, categoryId: null },
+          income: { accountId: null, categoryId: null },
+          transfer: { accountId: ACCOUNT_A_ID },
+        },
+      }),
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "餐饮",
+      "　早餐",
+      "　　豆浆",
+    ]);
+  });
+
+  it("有图标的分类选项带图标，没有图标的不带（设计 4.2：有图标的显示图标）", async () => {
+    const user = userEvent.setup();
+    renderForm(
+      theForm({
+        categories: [
+          aCategory({ id: CATEGORY_FOOD_ID, name: "餐饮" }),
+          aCategory({
+            id: CATEGORY_BREAKFAST_ID,
+            name: "早餐",
+            parentId: CATEGORY_FOOD_ID,
+            icon: "coffee",
+          }),
+        ],
+        defaults: {
+          expense: { accountId: null, categoryId: null },
+          income: { accountId: null, categoryId: null },
+          transfer: { accountId: null },
+        },
+      }),
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "餐饮",
+      "　早餐",
+    ]);
+    // 早餐的选项里带 coffee 的图标（照分类管理页测试的断法）
+    const breakfastOption = options.find(
+      (option) => option.textContent === "　早餐",
+    );
+    expect(breakfastOption?.querySelector(".anticon-coffee")).not.toBeNull();
+    expect(options[0]?.querySelector(".anticon")).toBeNull();
   });
 
   it("依次输入 0、-5、1.005、abc 后提交，金额下方恰好一条提示，都没有调接口（WEB-U06）", async () => {

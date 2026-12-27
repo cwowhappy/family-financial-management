@@ -1,6 +1,12 @@
 "use client";
 
 import { Select, type SelectProps } from "antd";
+import { categoryIcon } from "@/features/categories/category-icons";
+import {
+  buildCategoryTree,
+  flattenTree,
+  indentLabel,
+} from "@/features/categories/category-tree";
 import { positiveAmount } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
@@ -31,8 +37,10 @@ export function accountOptions(accounts: AccountResponse[]): SelectOption[] {
 }
 
 /**
- * 分类的下拉选项（设计 4.2）：按交易的类型过滤，一级在前、下级缩进跟着
- * （同一级按接口给的 sortOrder）。
+ * 分类的下拉选项（设计 4.2、WEB-U20）：按交易的类型过滤，只留状态正常的
+ * （接口只回正常的，这里防御性地再筛一遍——传进来的列表带不带已隐藏的都
+ * 不影响结果），再排成树、摊平：一级在前、同级按 `sortOrder` 再按 `id`，
+ * 缩进按深度，有图标的带图标（键不在内置图标集里就不带）。
  */
 export function categoryOptions(
   categories: CategoryResponse[],
@@ -41,19 +49,24 @@ export function categoryOptions(
   if (type === "TRANSFER") {
     return [];
   }
-  const sameType = categories.filter((category) => category.type === type);
-  const bySortOrder = (a: CategoryResponse, b: CategoryResponse) =>
-    a.sortOrder - b.sortOrder;
-  const roots = sameType
-    .filter((category) => category.parentId === null)
-    .sort(bySortOrder);
-  return roots.flatMap((root) => [
-    { value: root.id, label: root.name },
-    ...sameType
-      .filter((category) => category.parentId === root.id)
-      .sort(bySortOrder)
-      .map((child) => ({ value: child.id, label: `　${child.name}` })),
-  ]);
+  const active = categories.filter((category) => category.status === "ACTIVE");
+  return flattenTree(buildCategoryTree(active, type)).map(
+    ({ category, depth }) => {
+      const label = indentLabel(depth, category.name);
+      const icon = categoryIcon(category.icon);
+      return {
+        value: category.id,
+        label: icon ? (
+          <>
+            {icon}
+            {label}
+          </>
+        ) : (
+          label
+        ),
+      };
+    },
+  );
 }
 
 /**
