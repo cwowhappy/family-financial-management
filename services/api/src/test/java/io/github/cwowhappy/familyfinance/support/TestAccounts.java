@@ -7,11 +7,17 @@ import io.github.cwowhappy.familyfinance.account.domain.SessionToken;
 import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import io.github.cwowhappy.familyfinance.shared.domain.model.Money;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -37,6 +43,8 @@ public class TestAccounts {
 
   private final LedgerService ledgerService;
 
+  private final AccountRepository accounts;
+
   private final UuidV7Generator idGenerator;
 
   private final Clock clock;
@@ -46,12 +54,14 @@ public class TestAccounts {
       SessionRepository sessions,
       PasswordHashGateway passwordHashGateway,
       LedgerService ledgerService,
+      AccountRepository accounts,
       UuidV7Generator idGenerator,
       Clock clock) {
     this.users = users;
     this.sessions = sessions;
     this.passwordHashGateway = passwordHashGateway;
     this.ledgerService = ledgerService;
+    this.accounts = accounts;
     this.idGenerator = idGenerator;
     this.clock = clock;
   }
@@ -103,6 +113,69 @@ public class TestAccounts {
         token.value(),
         session.getId(),
         existing.ledgerId());
+  }
+
+  /**
+   * 造一个资金账户（直接用 {@link Account#create} 加仓储，不经接口）：币种人民币， 图标缺省按类型填，排序接在这个账本里现有账户（含已归档）的最后，创建人就是传入的用户。
+   * 信用卡的条款用 {@code CreditTerms.of} 组好传入，其余类型传 {@code null}。
+   *
+   * <p>时间是注入的时钟（用 {@code TestClock} 的集成测试里就是拨好的时刻），标识由 {@link UuidV7Generator} 生成。 仓储的 {@code save}
+   * 自带事务模板，不在事务里也能跑。
+   */
+  public Account createAccount(
+      UUID ledgerId,
+      UUID userId,
+      String name,
+      AccountType type,
+      CreditTerms terms,
+      String openingBalance,
+      LocalDate openingDate) {
+    Objects.requireNonNull(ledgerId, "账本不能为空");
+    Objects.requireNonNull(userId, "用户不能为空");
+    Objects.requireNonNull(name, "名称不能为空");
+    Objects.requireNonNull(type, "类型不能为空");
+    Objects.requireNonNull(openingBalance, "期初余额不能为空");
+    Objects.requireNonNull(openingDate, "期初日期不能为空");
+    Instant now = Instant.now(clock);
+    Account account =
+        Account.create(
+            idGenerator.next(),
+            ledgerId,
+            name,
+            type,
+            "CNY",
+            null,
+            nextSortOrder(ledgerId),
+            Money.of(openingBalance, "CNY"),
+            openingDate,
+            terms,
+            userId,
+            now);
+    return accounts.save(account);
+  }
+
+  /** 造一个已归档的资金账户（其余同 {@link #createAccount}）：造好之后归档，再保存一次。 */
+  public Account createArchivedAccount(
+      UUID ledgerId,
+      UUID userId,
+      String name,
+      AccountType type,
+      CreditTerms terms,
+      String openingBalance,
+      LocalDate openingDate) {
+    Account account =
+        createAccount(ledgerId, userId, name, type, terms, openingBalance, openingDate);
+    account.archive(Instant.now(clock));
+    return accounts.save(account);
+  }
+
+  /** 账本里现有账户（含已归档）的最大排序加 1，没有账户时是 0（新建的排在最后）。 */
+  private int nextSortOrder(UUID ledgerId) {
+    return accounts.findAllByLedgerId(ledgerId, true).stream()
+            .mapToInt(Account::getSortOrder)
+            .max()
+            .orElse(-1)
+        + 1;
   }
 
   /** 造好的账号：登录要用的几样东西都在，账本的标识也在。 */

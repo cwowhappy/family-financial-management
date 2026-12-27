@@ -81,6 +81,20 @@ public class LedgerAccessService {
   }
 
   /**
+   * 要求对账本有管理资金账户的权限（MANAGE_ACCOUNT）：别的模块的应用服务不引用这个模块的领域类型 （代码规范 3.4，由架构规则强制），所以写账户的这一档在应用层固定下来（照
+   * {@link #requireRead} 的写法）。
+   *
+   * <p>判定和 {@link #requireAccess} 完全一样，账本不存在、不是自己的或角色不够都是同一个异常（GR-05）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireManageAccount(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.MANAGE_ACCOUNT);
+  }
+
+  /**
    * 这个用户在这个账本上的角色（GR-05）：个人账本和示例账本的所有者是 {@code OWNER}， 其余的（家庭账本、别人的账本、不存在的账本）这次都没有角色。家庭账本的成员角色等
    * family 模块（F-004）提供。
    *

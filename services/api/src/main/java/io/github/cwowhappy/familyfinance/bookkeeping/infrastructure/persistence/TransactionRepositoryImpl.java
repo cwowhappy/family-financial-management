@@ -114,6 +114,16 @@ class TransactionRepositoryImpl implements TransactionRepository {
     return new TransactionPage(items, jpa.countPage(ledgerId, accountId));
   }
 
+  @Override
+  public TransactionPage findAffectedByOpeningDate(
+      UUID ledgerId, UUID accountId, LocalDate openingDate, int limit) {
+    // 排序（日期正序、标识正序）写在查询里，PageRequest 只带条数的上限
+    List<Transaction> items =
+        jpa.selectAffectedByOpeningDate(ledgerId, accountId, openingDate, PageRequest.of(0, limit));
+    return new TransactionPage(
+        items, jpa.countAffectedByOpeningDate(ledgerId, accountId, openingDate));
+  }
+
   /** 插入并返回受管实例。 */
   private Transaction persist(Transaction transaction) {
     entityManager.persist(transaction);

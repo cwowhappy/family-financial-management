@@ -99,6 +99,34 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
   @Query("select count(t) from Transaction t where " + LIST_CONDITIONS)
   long countPage(@Param("ledgerId") UUID ledgerId, @Param("accountId") UUID accountId);
 
+  /**
+   * 期初日期挪到 {@code openingDate} 时受影响的交易（FS-ACT-02 异常第 1 条，ACT-I33、I33a 的口径）： 条件见 {@link
+   * #AFFECTED_CONDITIONS}， {@link #selectAffectedByOpeningDate} 和 {@link
+   * #countAffectedByOpeningDate} 共用， 改一处不漏一处。
+   */
+  String AFFECTED_CONDITIONS =
+      "t.ledgerId = :ledgerId and t.deletedAt is null"
+          + " and (t.accountId = :accountId or t.toAccountId = :accountId)"
+          + " and t.transactionDate > :openingDate";
+
+  /** 受影响的交易，最早的几条：按交易日期正序、同一天按标识正序（ACT-I33a：列出最早的 5 笔）， 条数由 {@code pageable} 带（应用服务传上限）。 */
+  @Query(
+      "select t from Transaction t where "
+          + AFFECTED_CONDITIONS
+          + " order by t.transactionDate asc, t.id asc")
+  List<Transaction> selectAffectedByOpeningDate(
+      @Param("ledgerId") UUID ledgerId,
+      @Param("accountId") UUID accountId,
+      @Param("openingDate") LocalDate openingDate,
+      Pageable pageable);
+
+  /** 受影响的交易的总数：条件见 {@link #AFFECTED_CONDITIONS}（和 {@link #selectAffectedByOpeningDate} 一致）。 */
+  @Query("select count(t) from Transaction t where " + AFFECTED_CONDITIONS)
+  long countAffectedByOpeningDate(
+      @Param("ledgerId") UUID ledgerId,
+      @Param("accountId") UUID accountId,
+      @Param("openingDate") LocalDate openingDate);
+
   /** {@link #sumByAccountSide} 一行的投影：转出侧一个账户的三项合计。 */
   interface AccountSideSums {
 

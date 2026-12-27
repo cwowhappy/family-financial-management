@@ -1,6 +1,116 @@
 {
   "components" : {
     "schemas" : {
+      "AccountListResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AccountResponse"
+            },
+            "type" : "array"
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/AccountTotals"
+          }
+        },
+        "required" : [ "items", "totals" ],
+        "type" : "object"
+      },
+      "AccountResponse" : {
+        "properties" : {
+          "availableCredit" : {
+            "type" : [ "string", "null" ]
+          },
+          "balance" : {
+            "type" : [ "string", "null" ]
+          },
+          "category" : {
+            "enum" : [ "CASH", "CREDIT" ],
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "creditLimit" : {
+            "type" : [ "string", "null" ]
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "dueDay" : {
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
+          },
+          "hasTransactions" : {
+            "type" : "boolean"
+          },
+          "icon" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "ledgerId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "minPaymentRatio" : {
+            "type" : [ "string", "null" ]
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "openingBalance" : {
+            "type" : "string"
+          },
+          "openingDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "outstanding" : {
+            "type" : [ "string", "null" ]
+          },
+          "sortOrder" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "statementDay" : {
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "ARCHIVED" ],
+            "type" : "string"
+          },
+          "type" : {
+            "enum" : [ "CASH", "DEBIT_CARD", "THIRD_PARTY", "STORED_VALUE", "CREDIT_CARD" ],
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "usedCredit" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "availableCredit", "balance", "category", "createdAt", "creditLimit", "currency", "dueDay", "hasTransactions", "icon", "id", "ledgerId", "minPaymentRatio", "name", "openingBalance", "openingDate", "outstanding", "sortOrder", "statementDay", "status", "type", "updatedAt", "usedCredit" ],
+        "type" : "object"
+      },
+      "AccountTotals" : {
+        "properties" : {
+          "cashBalance" : {
+            "type" : "string"
+          },
+          "creditOutstanding" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "cashBalance", "creditOutstanding" ],
+        "type" : "object"
+      },
       "ChangePasswordRequest" : {
         "properties" : {
           "currentPassword" : {
@@ -14,6 +124,52 @@
           }
         },
         "required" : [ "currentPassword", "newPassword" ],
+        "type" : "object"
+      },
+      "CreateAccountRequest" : {
+        "properties" : {
+          "creditLimit" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "dueDay" : {
+            "format" : "int32",
+            "maximum" : 28,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "icon" : {
+            "type" : "string"
+          },
+          "minPaymentRatio" : {
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "openingBalance" : {
+            "type" : "string"
+          },
+          "openingDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "statementDay" : {
+            "format" : "int32",
+            "maximum" : 28,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "type" : {
+            "enum" : [ "CASH", "DEBIT_CARD", "THIRD_PARTY", "STORED_VALUE", "CREDIT_CARD" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
         "type" : "object"
       },
       "CurrentLedgerResponse" : {
@@ -189,6 +345,56 @@
         "required" : [ "createdAt", "expiresAt", "id", "ipAddress", "isCurrent", "lastUsedAt", "userAgent" ],
         "type" : "object"
       },
+      "UpdateAccountRequest" : {
+        "properties" : {
+          "creditLimit" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "dueDay" : {
+            "format" : "int32",
+            "maximum" : 28,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "icon" : {
+            "type" : "string"
+          },
+          "minPaymentRatio" : {
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "openingBalance" : {
+            "type" : "string"
+          },
+          "openingDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "sortOrder" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "statementDay" : {
+            "format" : "int32",
+            "maximum" : 28,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "type" : {
+            "enum" : [ "CASH", "DEBIT_CARD", "THIRD_PARTY", "STORED_VALUE", "CREDIT_CARD" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "currency", "name", "openingBalance", "openingDate", "sortOrder", "type" ],
+        "type" : "object"
+      },
       "UserResponse" : {
         "properties" : {
           "createdAt" : {
@@ -296,7 +502,7 @@
     },
     "/api/v1/auth/sessions" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "responses" : {
           "200" : {
             "content" : {
@@ -352,7 +558,7 @@
     },
     "/api/v1/ledgers" : {
       "get" : {
-        "operationId" : "list",
+        "operationId" : "list_1",
         "responses" : {
           "200" : {
             "content" : {
@@ -370,7 +576,7 @@
     },
     "/api/v1/ledgers/{ledgerId}" : {
       "get" : {
-        "operationId" : "detail",
+        "operationId" : "detail_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "ledgerId",
@@ -393,6 +599,210 @@
           }
         },
         "tags" : [ "ledger-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/accounts" : {
+      "get" : {
+        "operationId" : "list",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "includeArchived",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      },
+      "post" : {
+        "operationId" : "create",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateAccountRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountResponse"
+                }
+              }
+            },
+            "description" : "建好的账户"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/accounts/{accountId}" : {
+      "get" : {
+        "operationId" : "detail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "accountId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      },
+      "put" : {
+        "operationId" : "update",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "accountId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateAccountRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/accounts/{accountId}/archive" : {
+      "post" : {
+        "operationId" : "archive",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "accountId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "账户已归档，没有返回的内容"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/accounts/{accountId}/unarchive" : {
+      "post" : {
+        "operationId" : "unarchive",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "accountId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "账户已恢复，没有返回的内容"
+          }
+        },
+        "tags" : [ "account-controller" ]
       }
     },
     "/api/v1/users/me" : {
