@@ -115,6 +115,11 @@ class CategorySetupServiceTest {
     }
 
     @Override
+    public List<Category> findAllByLedgerIdAndStatus(UUID ledgerId, CategoryStatus status) {
+      return List.of();
+    }
+
+    @Override
     public Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
       return Optional.empty();
     }

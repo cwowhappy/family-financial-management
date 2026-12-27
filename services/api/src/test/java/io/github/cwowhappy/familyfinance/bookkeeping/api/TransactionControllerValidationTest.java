@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionDefaultsService;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
@@ -96,7 +97,9 @@ class TransactionControllerValidationTest {
                 Clock.fixed(Instant.parse("2026-12-26T18:00:00Z"), ZoneOffset.UTC)),
             Clock.fixed(Instant.parse("2026-12-26T18:00:00Z"), ZoneOffset.UTC));
     mockMvc =
-        MockMvcBuilders.standaloneSetup(new TransactionController(transactionService))
+        MockMvcBuilders.standaloneSetup(
+                new TransactionController(
+                    transactionService, mock(TransactionDefaultsService.class)))
             .setControllerAdvice(new GlobalExceptionHandler(), new RawBodyCachingAdvice())
             .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
             .build();

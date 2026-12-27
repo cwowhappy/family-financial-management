@@ -38,7 +38,7 @@ class OpenApiContractTest extends AbstractIntegrationTest {
   /** OpenAPI 的方法键：路径条目里只有这些键才是操作。 */
   private static final List<String> METHODS = List.of("get", "post", "put", "delete", "patch");
 
-  /** F-001 的 10 个接口和 F-002 资金账户的 6 个、交易的 5 个（设计第 2 章）：路径和 OpenAPI 的方法键。 */
+  /** F-001 的 10 个接口和 F-002 资金账户的 6 个、交易的 5 个、分类和默认值的 2 个（设计第 2 章）：路径和 OpenAPI 的方法键。 */
   private static final List<Endpoint> FEATURE_ENDPOINTS =
       List.of(
           new Endpoint("/api/v1/auth/register", "post"),
@@ -61,7 +61,9 @@ class OpenApiContractTest extends AbstractIntegrationTest {
           new Endpoint("/api/v1/ledgers/{ledgerId}/transactions", "post"),
           new Endpoint("/api/v1/ledgers/{ledgerId}/transactions/{transactionId}", "get"),
           new Endpoint("/api/v1/ledgers/{ledgerId}/transactions/{transactionId}", "put"),
-          new Endpoint("/api/v1/ledgers/{ledgerId}/transactions/{transactionId}", "delete"));
+          new Endpoint("/api/v1/ledgers/{ledgerId}/transactions/{transactionId}", "delete"),
+          new Endpoint("/api/v1/ledgers/{ledgerId}/categories", "get"),
+          new Endpoint("/api/v1/ledgers/{ledgerId}/transaction-defaults", "get"));
 
   @Value("${local.server.port}")
   private int port;
@@ -104,7 +106,7 @@ class OpenApiContractTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("文档里有这个 feature 的 21 个接口，路径和方法都在（API-C01）")
+  @DisplayName("文档里有这个 feature 的 23 个接口，路径和方法都在（API-C01）")
   void documentsFeatureEndpoints() throws Exception {
     Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
     @SuppressWarnings("unchecked")

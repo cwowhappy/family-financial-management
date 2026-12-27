@@ -1,8 +1,10 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.api;
 
+import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionDefaultsService;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionService;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.RecordTransactionRequest;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.RecordTransactionResult;
+import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionDefaultsResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionResponse;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
@@ -48,10 +50,19 @@ public class TransactionController {
   /** 单个交易。 */
   public static final String PATH_TRANSACTION = PATH_TRANSACTIONS + "/{transactionId}";
 
+  /** 记账的默认值（设计 2.2 节）：账本下的一个只读资源。 */
+  public static final String PATH_TRANSACTION_DEFAULTS =
+      "/api/v1/ledgers/{ledgerId}/transaction-defaults";
+
   private final TransactionService transactionService;
 
-  public TransactionController(TransactionService transactionService) {
+  private final TransactionDefaultsService transactionDefaultsService;
+
+  public TransactionController(
+      TransactionService transactionService,
+      TransactionDefaultsService transactionDefaultsService) {
     this.transactionService = transactionService;
+    this.transactionDefaultsService = transactionDefaultsService;
   }
 
   /**
@@ -77,6 +88,21 @@ public class TransactionController {
       @RequestParam(defaultValue = "1") @Min(1) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize) {
     return transactionService.list(current.userId(), ledgerId, accountId, page, pageSize);
+  }
+
+  /**
+   * 记账的默认值（FS-TXN-01 第 1 步的默认值，决策 07；TXN-I55 到 TXN-I58a）：三个类型各算各的， 推导和退路的规则在应用服务里。
+   *
+   * <p>operationId 显式声明：不占“get”这个名字，别的详情接口生成的 {@code operationId} 不会被顺延改名（API-C01）。
+   *
+   * @param current 当前的用户
+   * @param ledgerId 账本的标识，从路径里取
+   * @return 三个类型的默认账户和分类
+   */
+  @Operation(operationId = "getTransactionDefaults")
+  @GetMapping(PATH_TRANSACTION_DEFAULTS)
+  public TransactionDefaultsResponse defaults(CurrentUser current, @PathVariable UUID ledgerId) {
+    return transactionDefaultsService.current(current.userId(), ledgerId);
   }
 
   /**

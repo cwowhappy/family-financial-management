@@ -111,6 +111,66 @@
         "required" : [ "cashBalance", "creditOutstanding" ],
         "type" : "object"
       },
+      "CategoryDefaults" : {
+        "properties" : {
+          "accountId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "categoryId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "accountId", "categoryId" ],
+        "type" : "object"
+      },
+      "CategoryListResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CategoryResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "items" ],
+        "type" : "object"
+      },
+      "CategoryResponse" : {
+        "properties" : {
+          "icon" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "isPassiveIncome" : {
+            "type" : "boolean"
+          },
+          "isPrincipalFlow" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "parentId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "sortOrder" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "type" : {
+            "enum" : [ "INCOME", "EXPENSE" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "icon", "id", "isPassiveIncome", "isPrincipalFlow", "name", "parentId", "sortOrder", "type" ],
+        "type" : "object"
+      },
       "ChangePasswordRequest" : {
         "properties" : {
           "currentPassword" : {
@@ -385,6 +445,21 @@
         "required" : [ "createdAt", "expiresAt", "id", "ipAddress", "isCurrent", "lastUsedAt", "userAgent" ],
         "type" : "object"
       },
+      "TransactionDefaultsResponse" : {
+        "properties" : {
+          "expense" : {
+            "$ref" : "#/components/schemas/CategoryDefaults"
+          },
+          "income" : {
+            "$ref" : "#/components/schemas/CategoryDefaults"
+          },
+          "transfer" : {
+            "$ref" : "#/components/schemas/TransferDefaults"
+          }
+        },
+        "required" : [ "expense", "income", "transfer" ],
+        "type" : "object"
+      },
       "TransactionListResponse" : {
         "properties" : {
           "items" : {
@@ -483,6 +558,16 @@
           }
         },
         "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
+        "type" : "object"
+      },
+      "TransferDefaults" : {
+        "properties" : {
+          "accountId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "accountId" ],
         "type" : "object"
       },
       "UpdateAccountRequest" : {
@@ -945,6 +1030,60 @@
           }
         },
         "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/categories" : {
+      "get" : {
+        "operationId" : "listCategories",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CategoryListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/transaction-defaults" : {
+      "get" : {
+        "operationId" : "getTransactionDefaults",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TransactionDefaultsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "transaction-controller" ]
       }
     },
     "/api/v1/ledgers/{ledgerId}/transactions" : {

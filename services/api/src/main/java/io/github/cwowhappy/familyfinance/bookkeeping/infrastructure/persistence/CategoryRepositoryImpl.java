@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -57,8 +58,17 @@ class CategoryRepositoryImpl implements CategoryRepository {
   @Override
   public List<Category> findAllByLedgerId(UUID ledgerId) {
     log.debug("查询账本 {} 的分类", ledgerId);
-    List<Category> categories = new ArrayList<>(jpa.findByLedgerId(ledgerId));
-    // 按类型、排序：类型的取值按枚举的声明顺序（收入在前），同一类型里按 sortOrder
+    return sorted(new ArrayList<>(jpa.findByLedgerId(ledgerId)));
+  }
+
+  @Override
+  public List<Category> findAllByLedgerIdAndStatus(UUID ledgerId, CategoryStatus status) {
+    log.debug("查询账本 {} 状态为 {} 的分类", ledgerId, status);
+    return sorted(new ArrayList<>(jpa.findByLedgerIdAndStatus(ledgerId, status)));
+  }
+
+  /** 按类型、排序：类型的取值按枚举的声明顺序（收入在前），同一类型里按 sortOrder（照 {@code findAllByLedgerId} 现在的做法）。 */
+  private static List<Category> sorted(List<Category> categories) {
     categories.sort(
         Comparator.comparing(Category::getType).thenComparingInt(Category::getSortOrder));
     return categories;
