@@ -1,6 +1,7 @@
 import { LedgerOverview } from "@/features/ledger/components/LedgerOverview";
 import { currentLedgerId } from "@/features/ledger/server-api";
 import type { AccountListResponse } from "@/lib/api/types.gen";
+import { requireUser } from "@/lib/auth";
 import { serverRequest } from "@/lib/server-request";
 
 /**
@@ -9,6 +10,11 @@ import { serverRequest } from "@/lib/server-request";
  * （不带 `includeArchived`，首页只列正常的账户，已归档的在账户管理里）。
  */
 export default async function HomePage() {
+  // 页面和布局是并行渲染的：布局里的登录检查还没把人转走，这里的取数就发出去了，
+  // 没登录时会带着接口的 401 抛出一条错误（跳转仍然由布局完成，但服务端每次都
+  // 打一条带堆栈的日志）。所以页面自己先要求已登录（`getCurrentUser` 按请求缓存，
+  // 不会多查一次）；其它服务端取数的页面也是这么做的
+  await requireUser();
   const ledgerId = await currentLedgerId();
   const accounts = await serverRequest<AccountListResponse>(
     `/ledgers/${ledgerId}/accounts`,

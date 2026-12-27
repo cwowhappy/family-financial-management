@@ -7,6 +7,7 @@ import type {
   AccountListResponse,
   LedgerListResponse,
   LedgerResponse,
+  UserResponse,
 } from "@/lib/api/types.gen";
 import HomePage from "./page";
 
@@ -19,7 +20,22 @@ vi.mock("next/navigation", () => ({
 const serverRequest = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/server-request", () => ({ serverRequest }));
 
+// 登录态换成替身：页面自己要求已登录（重定向的目标由 lib/auth 的用例锁着）
+const requireUser = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth", () => ({ requireUser }));
+
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
+
+/** 造一个用户。 */
+function aUser(): UserResponse {
+  return {
+    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4d",
+    username: "alice",
+    nickname: "爱丽丝",
+    mustChangePassword: false,
+    createdAt: "2026-12-27T08:00:00Z",
+  };
+}
 
 /** 造一个当前的个人账本。 */
 function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
@@ -52,9 +68,11 @@ async function renderPage() {
 describe("首页（WEB-U02）", () => {
   beforeEach(() => {
     serverRequest.mockReset();
+    requireUser.mockReset();
   });
 
-  it("先取账本列表，再用当前账本的标识取账户，渲染合计和列表", async () => {
+  it("先要求登录，再取账本列表、用当前账本的标识取账户，渲染合计和列表", async () => {
+    requireUser.mockResolvedValue(aUser());
     serverRequest.mockImplementation(async (path: string) => {
       if (path === "/ledgers") {
         const ledgers: LedgerListResponse = {
@@ -75,6 +93,12 @@ describe("首页（WEB-U02）", () => {
 
     await renderPage();
 
+    // 先过登录检查再取数：布局和页面是并行渲染的，页面不能指望布局替它拦下
+    // 没登录的请求（WEB-U19 的重定向目标由 lib/auth 的用例锁着）
+    expect(requireUser).toHaveBeenCalledTimes(1);
+    expect(requireUser.mock.invocationCallOrder[0]).toBeLessThan(
+      serverRequest.mock.invocationCallOrder[0],
+    );
     // 两次请求是顺序的：先 /ledgers 拿当前账本的标识，再取这个账本的账户
     expect(serverRequest).toHaveBeenCalledTimes(2);
     expect(serverRequest.mock.calls[0]).toEqual(["/ledgers"]);
