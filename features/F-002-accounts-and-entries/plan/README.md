@@ -528,9 +528,9 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 
 ### Task 14：记一笔和转账
 
-- **改哪些文件**：新建 `app/(app)/transactions/new/page.tsx`、`app/(app)/transfers/new/page.tsx`；新建 `features/transactions/components/RecordTransactionForm.tsx`、`TransferForm.tsx`、`features/transactions/idempotency-key.ts`；扩展 `features/transactions/api.ts`；测试 `features/transactions/components/RecordTransactionForm.test.tsx`、`TransferForm.test.tsx`。
-- **用到的接口**：选项在服务端组件里并行取 `GET /accounts`（客户端只留正常的现金账户）、`GET /categories`、`GET /transaction-defaults`；`apiClient.post` 带请求头 `Idempotency-Key`（`apiClient` 现在的方法如果不支持自定义请求头，加一个可选参数，报告里说明）；`todayInLedgerZone`；`decimal.js` 只在校验小数位时用。
-- **要写的测试**：WEB-U05 到 WEB-U09。
+- **改哪些文件**：新建 `app/(app)/transactions/new/page.tsx`、`app/(app)/transfers/new/page.tsx`；新建 `features/transactions/components/RecordTransactionForm.tsx`、`TransferForm.tsx`、`features/transactions/idempotency-key.ts`；扩展 `features/transactions/api.ts`；测试 `features/transactions/components/RecordTransactionForm.test.tsx`、`TransferForm.test.tsx`。（执行时补充：`apiClient.post` 加了可选的第三个参数 `{ headers }`（`src/lib/api-client.ts` 和它的测试）；金额的校验规则在 `TransactionFields.tsx` 的 `amountRules()` 里改写，编辑表和记一笔共用；`src/lib/amount-rules.ts` 的 `positiveAmount` 改成对负数也比较；另有两个页面的测试。）
+- **用到的接口**：选项在服务端组件里并行取 `GET /accounts`（客户端只留正常的现金账户）、`GET /categories`、`GET /transaction-defaults`；`apiClient.post` 带请求头 `Idempotency-Key`（`apiClient` 现在的方法如果不支持自定义请求头，加一个可选参数，报告里说明）；`todayInLedgerZone`；`decimal.js` 只在校验小数位时用。（执行时调整：转账页没有分类字段，只取账户和默认值两个接口；金额的格式用正则和两个按顺序判断的校验器判，`decimal.js` 只用在“大于 0”的比较上。金额的提示按 WEB-U06 是三种，所以规则是五条有顺序的：空、不是数字、整数位超过 15 位、小数位多于两位、不大于 0，每条输入只报命中的第一条（`validateFirst`）。类型的切换用 `Radio.Group` 的按钮样式，端到端的用例按单选按钮的角色点得到。）
+- **要写的测试**：WEB-U05 到 WEB-U09、WEB-U09a。
 - **怎么验证**：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build`。
 - **步骤**：
   - [ ] 写测试，跑，确认失败
