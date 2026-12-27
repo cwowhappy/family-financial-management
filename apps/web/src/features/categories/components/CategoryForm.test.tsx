@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
@@ -46,6 +46,20 @@ function theTreeCategories(): CategoryResponse[] {
     aCategory({ id: PET_ID, name: "宠物", isPreset: true, status: "HIDDEN" }),
     aCategory({ id: COFFEE_ID, name: "咖啡" }),
   ];
+}
+
+/**
+ * 父分类已隐藏的下级（隐藏有下级的分类要先处理下级，所以「下级先隐藏、
+ * 父分类随后也隐藏」是合法状态）：餐饮、早餐、豆浆 都已隐藏，咖啡正常。
+ */
+function theCategoriesWithHiddenDine(): CategoryResponse[] {
+  return theTreeCategories().map((category) =>
+    category.id === DINE_ID ||
+    category.id === BREAKFAST_ID ||
+    category.id === SOYMILK_ID
+      ? { ...category, status: "HIDDEN" }
+      : category,
+  );
 }
 
 /** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
@@ -185,6 +199,18 @@ describe("分类表单（WEB-U10 到 WEB-U16）", () => {
     expect(createCategory).not.toHaveBeenCalled();
   });
 
+  it("WEB-U12：名称去掉首尾空白再提交，正文里的 name 是去掉空白后的", async () => {
+    vi.mocked(createCategory).mockResolvedValue(aCategory());
+    const user = userEvent.setup();
+    renderForm(<CategoryForm mode="create" categories={[]} />);
+
+    await user.type(screen.getByLabelText("名称"), " 早茶 ");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(createCategory).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createCategory).mock.calls[0][1].name).toBe("早茶");
+  });
+
   it("WEB-U13：接口的错误按码落位——重名落名称下面，和父分类有关的落父分类下面，表单不清空", async () => {
     const user = userEvent.setup();
     renderForm(<CategoryForm mode="create" categories={theTreeCategories()} />);
@@ -238,6 +264,7 @@ describe("分类表单（WEB-U10 到 WEB-U16）", () => {
 
     const message = await screen.findByText("请求没有成功");
     expect(message.closest(".ant-alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -336,5 +363,70 @@ describe("分类表单（WEB-U10 到 WEB-U16）", () => {
     expect(body).not.toHaveProperty("type");
     expect(push).toHaveBeenCalledWith("/settings/categories");
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("WEB-U15：编辑时点掉图标再提交，正文里没有 icon（PUT 整体替换，等于清掉）", async () => {
+    vi.mocked(updateCategory).mockResolvedValue(aCategory());
+    const user = userEvent.setup();
+    renderForm(
+      <CategoryForm
+        mode="edit"
+        category={aCategory({
+          id: COFFEE_ID,
+          name: "咖啡",
+          icon: "coffee",
+        })}
+        categories={theTreeCategories()}
+      />,
+    );
+
+    // 图标有值时选择框里有清除按钮；清除发生在 click（pointer 和键盘都能触发），
+    // jsdom 里样式表不生效、pointer-events 的限制用 fireEvent 派发绕过
+    // （照 WEB-U19 用 fireEvent 的做法）
+    const clear = document.querySelector(".ant-select-clear");
+    expect(clear).not.toBeNull();
+    fireEvent.click(clear as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(updateCategory).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateCategory).mock.calls[0][2];
+    expect(body).not.toHaveProperty("icon");
+    expect(body.name).toBe("咖啡");
+  });
+
+  it("WEB-U15：编辑父分类已隐藏的分类时选择框显示父分类的名称加（已隐藏），不改父分类直接保存正文里还是它", async () => {
+    vi.mocked(updateCategory).mockResolvedValue(aCategory());
+    const user = userEvent.setup();
+    renderForm(
+      <CategoryForm
+        mode="edit"
+        category={aCategory({
+          id: BREAKFAST_ID,
+          name: "早餐",
+          parentId: DINE_ID,
+          status: "HIDDEN",
+        })}
+        categories={theCategoriesWithHiddenDine()}
+      />,
+    );
+
+    // 选择框显示的是父分类的名称加（已隐藏），不是一串标识
+    expect(screen.getByText("餐饮（已隐藏）")).toBeInTheDocument();
+
+    // 打开下拉：当前值的父分类在选项里，「无」之后、正常选项之前
+    await user.click(screen.getByRole("combobox", { name: "父分类" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "无",
+      "餐饮（已隐藏）",
+      "咖啡",
+    ]);
+
+    // 不改父分类直接保存：正文里 parentId 原样（服务端对不改层级的情况放行）
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateCategory).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateCategory).mock.calls[0][2];
+    expect(body.parentId).toBe(DINE_ID);
+    expect(push).toHaveBeenCalledWith("/settings/categories");
   });
 });

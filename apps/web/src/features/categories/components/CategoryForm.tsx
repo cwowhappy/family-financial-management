@@ -68,12 +68,16 @@ const ICON_OPTIONS = (Object.keys(CATEGORY_ICONS) as CategoryIconKey[]).map(
 /**
  * 父分类的选项（设计 4.2、WEB-U11）：同类型、状态正常、不在排除集合（编辑时
  * 是自己和自己的下级）里、没到第三级（第三级不能再当父分类）的分类。一级的
- * 排在前面、下级缩进一级，最前面有一项「无」（一级）。
+ * 排在前面、下级缩进一级，最前面有一项「无」（一级）。当前值的父分类不在
+ * 这些选项里时（父分类已隐藏的下级还能编辑，隐藏有下级的分类要先处理下级），
+ * 从整份列表里按标识找到它、注明现状加进选项，不然选择框会显示一串标识
+ * （照流水编辑 `withCurrentOption` 的做法，F-002 遗留第 8 条），提交时原样。
  */
 function parentOptions(
   categories: CategoryResponse[],
   type: CategoryTypeValue,
   excluded: ReadonlySet<string>,
+  currentParentId: string | null,
 ) {
   const eligible = categories.filter(
     (category) =>
@@ -84,13 +88,33 @@ function parentOptions(
   const rows = flattenTree(buildCategoryTree(eligible, type))
     .filter((row) => row.depth <= 1) // 第三级不能再当父分类
     .sort((a, b) => a.depth - b.depth); // 一级的在前（WEB-U11），同层保持原有次序
-  return [
+  const options: { value: string; label: string }[] = [
     { value: "", label: "无" },
+  ];
+  if (
+    currentParentId !== null &&
+    !rows.some((row) => row.category.id === currentParentId)
+  ) {
+    const currentParent = categories.find(
+      (category) => category.id === currentParentId,
+    );
+    if (currentParent) {
+      options.push({
+        value: currentParent.id,
+        label:
+          currentParent.status === "HIDDEN"
+            ? `${currentParent.name}（已隐藏）`
+            : currentParent.name,
+      });
+    }
+  }
+  options.push(
     ...rows.map((row) => ({
       value: row.category.id,
       label: indentLabel(row.depth, row.category.name),
     })),
-  ];
+  );
+  return options;
 }
 
 /**
@@ -135,6 +159,8 @@ export function CategoryForm({
     mode === "edit"
       ? descendantIds(categories, [category.id])
       : new Set<string>();
+  // 当前值的父分类（可能已隐藏）：不在正常选项里时要注明现状留在选项里
+  const currentParentId = mode === "edit" ? category.parentId : null;
 
   const initialValues: CategoryFormValues =
     mode === "edit" && category
@@ -251,7 +277,7 @@ export function CategoryForm({
         </Form.Item>
         <Form.Item name="parentId" label="父分类">
           <Select
-            options={parentOptions(categories, type, excluded)}
+            options={parentOptions(categories, type, excluded, currentParentId)}
             virtual={false}
           />
         </Form.Item>
