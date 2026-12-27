@@ -540,8 +540,8 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 
 ### Task 15：端到端用例
 
-- **改哪些文件**：新建 `apps/web/e2e/accounts.spec.ts`；修改 `apps/web/e2e/support.ts`（加 `createAccountThroughApi(request, account)`、`idempotencyKey()`）。
-- **要写的测试**：E2E-11（标 `@smoke`，进冒烟）、E2E-12、E2E-13、E2E-14。每条自己注册账号（用 `uniqueUsername`），不共用。（执行时补充：用例表里 E2E-12 的“在流水列表里点删除”落在详情页；金额按页面的渲染带千分位；余额的断言绑到账户的那一行。antd 的控件在真浏览器里的操作方式写进了用例的注释：单选按钮点包着它的 `label`，一页有两个下拉时按字段限定选项的列表。`idempotencyKey()` 加了但没有用例用到。`support.ts` 文件头关于账号来源的注释跟着改了。）
+- **改哪些文件**：新建 `apps/web/e2e/accounts.spec.ts`；修改 `apps/web/e2e/support.ts`（加 `createAccountThroughApi(request, account)`、`idempotencyKey()`）。（执行时调整：整条分支评审之后删掉了 `idempotencyKey()`——计划里写多了：四条用例都在页面上提交、幂等键由页面自己生成，没有任何用例经接口提交，零使用方的导出不留。）
+- **要写的测试**：E2E-11（标 `@smoke`，进冒烟）、E2E-12、E2E-13、E2E-14。每条自己注册账号（用 `uniqueUsername`），不共用。（执行时补充：用例表里 E2E-12 的“在流水列表里点删除”落在详情页；金额按页面的渲染带千分位；余额的断言绑到账户的那一行。antd 的控件在真浏览器里的操作方式写进了用例的注释：单选按钮点包着它的 `label`，一页有两个下拉时按字段限定选项的列表。`idempotencyKey()` 加了但没有用例用到（评审后删掉，见上一条）。`support.ts` 文件头关于账号来源的注释跟着改了。）
 - **怎么验证**：本机起开发库和接口服务的 jar，`pnpm build && pnpm start` 由 Playwright 自己起；`pnpm exec playwright test e2e/accounts.spec.ts` 四条都通过；再跑整套 `pnpm test:e2e`（F-001 的 11 条不回归）。
 - **步骤**：
   - [ ] 写四条用例，跑，确认失败（页面的入口还没有数据时……实际 Task 11 到 14 做完后应当直接通过；先跑一遍看结果）

@@ -24,9 +24,9 @@
 
 | 文档 | 内容 | 数量 |
 |---|---|---|
-| [资金账户](资金账户.md) | `Account` 的规则、余额的计算、6 个账户接口、账户表的约束、余额和默认值的查询 | 76 |
-| [记账](记账.md) | `Transaction` 的规则、跨聚合的检查、记一笔、转账、编辑和删除的接口、幂等、分类的只读查询、交易表和幂等键表的约束、清除任务 | 87 |
-| [页面、端到端与手工验收](页面、端到端与手工验收.md) | 页面的规则、四条操作流程、产品负责人手工核对的验收要点 | 34 |
+| [资金账户](资金账户.md) | `Account` 的规则、余额的计算、6 个账户接口、账户表的约束、余额和默认值的查询 | 78 |
+| [记账](记账.md) | `Transaction` 的规则、跨聚合的检查、记一笔、转账、编辑和删除的接口、幂等、分类的只读查询、交易表和幂等键表的约束、清除任务 | 91 |
+| [页面、端到端与手工验收](页面、端到端与手工验收.md) | 页面的规则、四条操作流程、产品负责人手工核对的验收要点 | 35 |
 
 ## 3. 验收标准到用例的对照
 
@@ -36,12 +36,12 @@
 |---|---|---|
 | 1 添加账户、名称的规则 | ACT-U03、ACT-I11、ACT-I14、ACT-I16、WEB-U16 | MAN-11 |
 | 2 账户类别、币种 | ACT-U01、ACT-U04、ACT-I11、ACT-I12、ACT-I15 | MAN-11 |
-| 3 信用卡的条款 | ACT-U02、ACT-U03、ACT-I13、ACT-I16、ACT-I17、WEB-U13 | MAN-11 |
+| 3 信用卡的条款 | ACT-U02、ACT-U03、ACT-I13、ACT-I16、ACT-I17、ACT-I50、ACT-I51、WEB-U13 | MAN-11 |
 | 4 图标 | ACT-U01、WEB-U13 | MAN-11 |
 | 5 编辑账户 | ACT-U05、ACT-I29、ACT-I30、ACT-I37 | MAN-11 |
 | 6 有交易之后不能改币种和类型 | ACT-U06、ACT-U07、ACT-I30、ACT-I31、WEB-U14 | MAN-11 |
-| 7 没有账户时首页的提示 | WEB-U01、E2E-11 | MAN-19 |
-| 8 期初余额和期初日期 | ACT-U08、ACT-U09、ACT-I11、ACT-I18、ACT-I20、ACT-I35 | MAN-12 |
+| 7 没有账户时首页的提示 | WEB-U01、WEB-U01a、E2E-11 | MAN-19 |
+| 8 期初余额和期初日期 | ACT-U08、ACT-U09、ACT-I11、ACT-I18、ACT-I20、ACT-I35、ACT-I50、ACT-I51 | MAN-12 |
 | 9 改期初后余额重算 | ACT-I32、ACT-I37a、TXN-D05 | MAN-12 |
 | 10 交易不早于期初日期；期初日期不能改到交易之后 | ACT-U10、ACT-I33、ACT-I33a、ACT-I34、TXN-U13、TXN-I21、TXN-I35、WEB-U15 | MAN-12 |
 | 11 现金账户的余额 | ACT-U12、ACT-I06、ACT-I07、ACT-D08、TXN-D05 | MAN-13 |
@@ -56,8 +56,8 @@
 | 20 归档账户的流水和余额保留 | ACT-I42 | MAN-14 |
 | 21 取消归档 | ACT-U11、ACT-U11a、ACT-I46、ACT-I47、WEB-U17 | MAN-14 |
 | 22 有欠款的信用卡不能归档 | ACT-U11、ACT-I43、ACT-I44、WEB-U17 | MAN-14 |
-| 23 记一笔的字段和默认值 | TXN-U01、TXN-U02、TXN-I15、TXN-I16、WEB-U05 | MAN-15 |
-| 24 金额的规则 | TXN-U04、TXN-U10、TXN-I17、TXN-I22、WEB-U06 | 无 |
+| 23 记一笔的字段和默认值 | TXN-U01、TXN-U02、TXN-I15、TXN-I16、TXN-I61、WEB-U05 | MAN-15 |
+| 24 金额的规则 | TXN-U04、TXN-U10、TXN-I17、TXN-I22、TXN-I63、TXN-I64、WEB-U06 | 无 |
 | 25 账户必须是可以用的现金账户 | TXN-U10、TXN-I18、TXN-I34、WEB-U05、WEB-U09 | MAN-15 |
 | 26 分类的规则 | TXN-U10、TXN-I19、WEB-U05 | MAN-15 |
 | 27 交易日期的规则 | TXN-U11、TXN-U12、TXN-I20、TXN-I21、TXN-I35、WEB-U18 | 无 |
@@ -73,7 +73,7 @@
 | 37 转账日期的规则 | TXN-U13、TXN-I35 | 无 |
 | 38 转账在两个账户的流水里都能看到 | TXN-I06、TXN-I09、WEB-U10、E2E-13 | MAN-16 |
 | 39 转账的幂等 | TXN-I36 | 无 |
-| 40 编辑流水、类型不能改 | TXN-U07、TXN-I43、TXN-I44、TXN-I46、TXN-I46a、TXN-I47、WEB-U12 | MAN-17 |
+| 40 编辑流水、类型不能改 | TXN-U07、TXN-I43、TXN-I44、TXN-I46、TXN-I46a、TXN-I47、TXN-I62、WEB-U12 | MAN-17 |
 | 41 改分类后本金金额跟着变 | TXN-U08、TXN-I45 | MAN-17、MAN-18 |
 | 42 逻辑删除 | TXN-U09、TXN-I48 到 TXN-I50、TXN-D03 | MAN-17 |
 | 43 满 30 天清除 | TXN-D09；登记到《总体架构》靠文档核对 | 无 |
@@ -116,13 +116,13 @@
 | 接口 | 用例 | 数量 |
 |---|---|---|
 | `GET /ledgers/{ledgerId}/accounts` | ACT-I01 到 ACT-I07（含 I06a） | 8 |
-| `POST /ledgers/{ledgerId}/accounts` | ACT-I08 到 ACT-I20（含 I16a） | 14 |
+| `POST /ledgers/{ledgerId}/accounts` | ACT-I08 到 ACT-I20（含 I16a）、ACT-I50 | 15 |
 | `GET /ledgers/{ledgerId}/accounts/{accountId}` | ACT-I21 到 ACT-I25 | 5 |
-| `PUT /ledgers/{ledgerId}/accounts/{accountId}` | ACT-I26 到 ACT-I38（含 I33a、I37a） | 15 |
+| `PUT /ledgers/{ledgerId}/accounts/{accountId}` | ACT-I26 到 ACT-I38（含 I33a、I37a）、ACT-I51 | 16 |
 | `POST …/accounts/{accountId}/archive`、`…/unarchive` | ACT-I39 到 ACT-I49 | 11 |
 | `GET /ledgers/{ledgerId}/transactions` | TXN-I01 到 TXN-I09（含 I09a） | 10 |
-| `POST /ledgers/{ledgerId}/transactions`（记一笔和转账） | TXN-I11 到 TXN-I37（含 I14a） | 28 |
-| `GET`、`PUT`、`DELETE /ledgers/{ledgerId}/transactions/{transactionId}` | TXN-I38 到 TXN-I50（含 I46a） | 14 |
+| `POST /ledgers/{ledgerId}/transactions`（记一笔和转账） | TXN-I11 到 TXN-I37（含 I14a）、TXN-I61、TXN-I63、TXN-I64 | 31 |
+| `GET`、`PUT`、`DELETE /ledgers/{ledgerId}/transactions/{transactionId}` | TXN-I38 到 TXN-I50（含 I46a）、TXN-I62 | 15 |
 | `GET /ledgers/{ledgerId}/categories`、`GET …/transaction-defaults` | TXN-I51 到 TXN-I58（含 I58a） | 9 |
 | 跨站的写请求（五个写接口共用） | TXN-I59、TXN-I60 | 2 |
 
