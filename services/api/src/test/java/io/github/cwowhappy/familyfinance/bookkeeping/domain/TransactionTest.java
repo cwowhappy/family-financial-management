@@ -411,4 +411,31 @@ class TransactionTest {
     assertThat(transaction.getDeletedAt()).contains(T1);
     assertThat(transaction.getDeletedBy()).contains(ZHANG);
   }
+
+  @Test
+  @DisplayName("已删除的交易不能再修改：change 抛 IllegalStateException，对象不变")
+  void changeOnDeletedTransactionIsRejected() {
+    // 评审后的修复：聚合不变量的兜底（接口上对已删除的交易 PUT 是 404，由 Task 6 的应用服务负责）
+    Transaction transaction = lunchExpense();
+    transaction.delete(T1, ZHANG);
+
+    assertThatThrownBy(
+            () ->
+                transaction.change(
+                    TransactionType.EXPENSE,
+                    Money.of("15", "CNY"),
+                    BigDecimal.ONE,
+                    LocalDate.of(2026, 12, 21),
+                    ACCOUNT_B,
+                    null,
+                    CATEGORY_TRANSPORT,
+                    false,
+                    "晚饭",
+                    T2))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("已删除的交易不能修改");
+    // 对象不变：金额还是原来的，修改时间停在删除那一次（delete 会更新 updatedAt，change 不能再动它）
+    assertThat(transaction.getAmount().compareTo(Money.of("12.50", "CNY"))).isZero();
+    assertThat(transaction.getUpdatedAt()).isEqualTo(T1);
+  }
 }
