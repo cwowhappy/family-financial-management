@@ -158,8 +158,16 @@ export const apiClient = {
   get<T>(path: string): Promise<T> {
     return sendRequest<T>(path, { method: "GET" });
   },
-  post<T>(path: string, body: unknown): Promise<T> {
-    return sendRequest<T>(path, { method: "POST", body });
+  post<T>(
+    path: string,
+    body: unknown,
+    options?: { headers?: Record<string, string> },
+  ): Promise<T> {
+    return sendRequest<T>(path, {
+      method: "POST",
+      body,
+      headers: options?.headers,
+    });
   },
   put<T>(path: string, body: unknown): Promise<T> {
     return sendRequest<T>(path, { method: "PUT", body });

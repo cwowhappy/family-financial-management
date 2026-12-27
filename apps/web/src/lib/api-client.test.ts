@@ -66,6 +66,29 @@ describe("接口的客户端（浏览器里）", () => {
     expect(init.body).toBe(JSON.stringify({ name: "示例", amount: "12.50" }));
   });
 
+  it("POST 可以带自定义请求头：头确实发出去，Content-Type 和 Accept 照旧", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse(201, { id: "1" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiClient.post(
+      "/items",
+      { amount: "12.50" },
+      {
+        headers: { "Idempotency-Key": "7b4aece2-5860-46a9-9cba-b7f85d478717" },
+      },
+    );
+
+    const { init } = sentRequest(fetchMock);
+    expect(init.method).toBe("POST");
+    expect(init.headers).toMatchObject({
+      "Idempotency-Key": "7b4aece2-5860-46a9-9cba-b7f85d478717",
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    });
+  });
+
   it("接口返回错误：转换成 ApiError，保留错误码、说明、明细和请求标识", async () => {
     vi.stubGlobal(
       "fetch",
