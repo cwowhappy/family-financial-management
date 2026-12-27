@@ -473,9 +473,13 @@ public class TransactionMaintenanceJobs {
 ```ts
 export function formatAmount(amount: string, options?: { sign?: "auto" | "never" }): string; // "1234.5" → "1,234.50"
 export function todayInLedgerZone(now: Date = new Date()): string;                          // "YYYY-MM-DD"，Asia/Shanghai
-export const ACCOUNT_ICONS: Record<AccountIconKey, ReactNode>;       // 预置的图标集
+export type AccountTypeValue = AccountResponse["type"];               // 契约里账户类型的枚举没有单独命名，从响应的类型里取
+export type AccountIconKey = /* 预置图标集的键，从 as const 的对象取 */;
+export const ACCOUNT_ICONS: Record<AccountIconKey, ReactNode>;       // 预置的图标集；只能从客户端的模块树里引入
 export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 ```
+
+（执行时补充：`formatAmount` 不加币种的符号，负号用 ASCII 的 `-`，解析不了或不是有限数（`"NaN"`、`"Infinity"`）都显示占位符 `"—"`；`@ant-design/icons` 的入口在模块顶层用了 `createContext`、包里没有 `"use client"`，所以图标集所在的文件只能被客户端组件或它们的子树引入。）
 
 - **要写的测试**：`format-amount.test.ts`（WEB-U04，表驱动）；`ledger-date.test.ts`（WEB-U18）；`account-icons.test.tsx`（每种类型都有默认图标，键都在集合里）。
 - **怎么验证**：`pnpm install`（锁文件更新）；`pnpm format && pnpm lint && pnpm typecheck && pnpm test`；`pnpm audit --audit-level high --registry=https://registry.npmjs.org` 退出码 0。
