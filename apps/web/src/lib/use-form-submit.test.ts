@@ -88,7 +88,7 @@ describe("useFormSubmit（WEB-U17、WEB-U18）", () => {
     const failure = new Error("同步抛出");
     // 返回 Promise 的签名允许同步抛错的实现：护栏必须接住它，不能让异常
     // 冲出 submit（否则标记和 pending 都不复位，表单之后永远提交不了）
-    const onSubmit = vi.fn((values: Values): Promise<void> => {
+    const onSubmit = vi.fn((): Promise<void> => {
       throw failure;
     });
     const onError = vi.fn();
@@ -120,11 +120,11 @@ describe("useFormSubmit（WEB-U17、WEB-U18）", () => {
   it("onError 自己同步抛错：那个错照旧从 submit 抛出，pending 也复位，之后还能再提交一次（WEB-U18）", async () => {
     const submitFailure = new Error("同步抛出");
     const onErrorFailure = new Error("落位也抛出");
-    const onSubmit = vi.fn((values: Values): Promise<void> => {
+    const onSubmit = vi.fn((): Promise<void> => {
       throw submitFailure;
     });
     // 落位函数自己的错是表单的程序错误，hook 不吞掉，但要复位一定执行
-    const onError = vi.fn((_error: unknown): void => {
+    const onError = vi.fn((): void => {
       throw onErrorFailure;
     });
     const { result } = renderHook(() =>
