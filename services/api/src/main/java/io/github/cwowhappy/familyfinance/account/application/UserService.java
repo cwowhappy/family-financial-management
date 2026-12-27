@@ -116,7 +116,7 @@ public class UserService {
         users
             .findById(userId)
             .orElseThrow(() -> new IllegalStateException("刚刚通过口令校验的用户不存在：" + userId));
-    user.recordLoginSuccess();
+    user.recordLoginSuccess(now);
     User saved = users.save(user);
     SessionToken token = sessionService.issue(userId, client, now);
     auditLogs.recordLoginSuccess(userId, saved.getUsername().value(), client, now);
@@ -152,7 +152,7 @@ public class UserService {
         users
             .findById(userId)
             .orElseThrow(() -> new IllegalStateException("刚刚通过口令校验的用户不存在：" + userId));
-    user.changePassword(newPasswordHash);
+    user.changePassword(newPasswordHash, now);
     User saved = users.save(user);
     sessionService.revokeOthers(userId, keepSessionId, now);
     auditLogs.recordPasswordChange(
@@ -175,7 +175,7 @@ public class UserService {
   public void applyOperatorReset(UUID userId, String tempPasswordHash, Instant now) {
     User user =
         users.findById(userId).orElseThrow(() -> new IllegalStateException("重置密码的用户不存在：" + userId));
-    user.resetPasswordByOperator(tempPasswordHash);
+    user.resetPasswordByOperator(tempPasswordHash, now);
     User saved = users.save(user);
     sessionService.revokeAll(userId, now);
     auditLogs.recordPasswordResetByOperator(userId, saved.getUsername().value(), now);

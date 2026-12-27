@@ -1,0 +1,21 @@
+"use client";
+
+import { Listy } from "antd";
+import type { AccountResponse } from "@/lib/api/types.gen";
+import { AccountListItem } from "./AccountListItem";
+
+/**
+ * 首页的账户列表（设计 4.2）：一行一个账户（共用的 `AccountListItem`，
+ * 不带动作）。`items` 已经是接口排好的顺序（sortOrder 升序、创建时间升序），
+ * 不再排。列表就几个账户，用 `Listy` 不开虚拟滚动。
+ */
+export function AccountList({ items }: { items: AccountResponse[] }) {
+  return (
+    <Listy
+      items={items}
+      rowKey="id"
+      virtual={false}
+      itemRender={(account) => <AccountListItem account={account} />}
+    />
+  );
+}

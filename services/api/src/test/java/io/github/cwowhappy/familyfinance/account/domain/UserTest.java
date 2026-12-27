@@ -1,18 +1,28 @@
 package io.github.cwowhappy.familyfinance.account.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** 用户聚合。用例是 ACC-U03 到 ACC-U09（FS-ACC-01），见 test-cases/账号安全.md。 */
 class UserTest {
 
   /** 用例里的 T0。 */
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+
+  /** 修改发生时拨到的时刻。 */
+  private static final Instant T1 = Instant.parse("2026-01-02T00:00:00Z");
 
   /** T0 加 14 分钟，还在锁定期里。 */
   private static final Duration FOURTEEN_MINUTES = Duration.ofMinutes(14);
@@ -128,7 +138,7 @@ class UserTest {
     }
     assertThat(user.isLockedAt(T0)).isTrue();
 
-    user.recordLoginSuccess();
+    user.recordLoginSuccess(T0);
 
     assertThat(user.isLockedAt(T0)).isFalse();
     assertThat(user.failedLoginCount()).isZero();
@@ -139,9 +149,9 @@ class UserTest {
   void changePasswordClearsFlag() {
     // ACC-U08（FS-ACC-01 账号安全第 6 步）
     User user = newRegisteredUser();
-    user.resetPasswordByOperator("临时散列");
+    user.resetPasswordByOperator("临时散列", T0);
 
-    user.changePassword("新的散列值");
+    user.changePassword("新的散列值", T0);
 
     assertThat(user.getPasswordHash()).isEqualTo("新的散列值");
     assertThat(user.isPasswordChangeRequired()).isFalse();
@@ -156,7 +166,7 @@ class UserTest {
       user.recordLoginFailure(T0);
     }
 
-    user.resetPasswordByOperator("临时散列");
+    user.resetPasswordByOperator("临时散列", T0);
 
     assertThat(user.getPasswordHash()).isEqualTo("临时散列");
     assertThat(user.isPasswordChangeRequired()).isTrue();
@@ -166,6 +176,82 @@ class UserTest {
 
   private static User newRegisteredUser() {
     return User.register(UUID.randomUUID(), Username.of("zhangsan"), "散列值", "张三", T0);
+  }
+
+  @Test
+  @DisplayName("注册把创建时间和修改时间都写成传入的 now")
+  void registerWritesTimestampsFromNow() {
+    // 全局约束的“时间”一条：工厂方法把两个时间戳都定下来，不由 @PrePersist 取
+    User user = newRegisteredUser();
+
+    assertThat(user.getCreatedAt()).isEqualTo(T0);
+    assertThat(user.getUpdatedAt()).isEqualTo(T0);
+  }
+
+  @Test
+  @DisplayName("登录失败把修改时间更新成传入的 now，创建时间不变")
+  void loginFailureUpdatesUpdatedAt() {
+    User user = newRegisteredUser();
+
+    user.recordLoginFailure(T1);
+
+    assertThat(user.getCreatedAt()).isEqualTo(T0);
+    assertThat(user.getUpdatedAt()).isEqualTo(T1);
+  }
+
+  @Test
+  @DisplayName("登录成功把修改时间更新成传入的 now，创建时间不变")
+  void loginSuccessUpdatesUpdatedAt() {
+    User user = newRegisteredUser();
+
+    user.recordLoginSuccess(T1);
+
+    assertThat(user.getCreatedAt()).isEqualTo(T0);
+    assertThat(user.getUpdatedAt()).isEqualTo(T1);
+  }
+
+  @Test
+  @DisplayName("改密码把修改时间更新成传入的 now，创建时间不变")
+  void changePasswordUpdatesUpdatedAt() {
+    User user = newRegisteredUser();
+
+    user.changePassword("新的散列值", T1);
+
+    assertThat(user.getCreatedAt()).isEqualTo(T0);
+    assertThat(user.getUpdatedAt()).isEqualTo(T1);
+  }
+
+  @Test
+  @DisplayName("运维命令重置密码把修改时间更新成传入的 now，创建时间不变")
+  void operatorResetUpdatesUpdatedAt() {
+    User user = newRegisteredUser();
+
+    user.resetPasswordByOperator("临时散列", T1);
+
+    assertThat(user.getCreatedAt()).isEqualTo(T0);
+    assertThat(user.getUpdatedAt()).isEqualTo(T1);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("mutatorsGivenNullNow")
+  @DisplayName("修改方法传空的当前时间被拦下：抛异常，修改时间还是原来的值")
+  void mutatorsRejectNullNow(String description, Consumer<User> mutator) {
+    // 修改方法和工厂一样要求当前时间非空：不拦的话 updatedAt 被静默写成 null，拖到 flush 才被非空约束拦下
+    User user = newRegisteredUser();
+
+    assertThatThrownBy(() -> mutator.accept(user))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("当前时间不能为空");
+
+    assertThat(user.getUpdatedAt()).isEqualTo(T0);
+  }
+
+  static Stream<Arguments> mutatorsGivenNullNow() {
+    return Stream.of(
+        arguments("记一次登录失败", (Consumer<User>) user -> user.recordLoginFailure(null)),
+        arguments("登录成功", (Consumer<User>) user -> user.recordLoginSuccess(null)),
+        arguments("改密码", (Consumer<User>) user -> user.changePassword("新的散列值", null)),
+        arguments("运维命令重置密码", (Consumer<User>) user -> user.resetPasswordByOperator("临时散列", null)));
   }
 
   /** 计数的替身：散列值加上前缀，matches 时按前缀判断，并记下被调用的次数。 */

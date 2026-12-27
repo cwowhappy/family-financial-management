@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerPermission;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
-import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRole;
 import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerAccessDeniedException;
 import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
 import java.time.Instant;
@@ -59,15 +58,14 @@ class LedgerAccessServiceTest {
   @Test
   @DisplayName("所有者访问自己的账本通过（GR-02）")
   void ownerPasses() {
-    // LGR-U05：(zhang, P, READ)、(li, Q, READ)、(zhang, P, MANAGE_CATEGORY) 都是通过
+    // LGR-U05：(zhang, P, READ)、(li, Q, READ)、(zhang, P, MANAGE_CATEGORY) 都是通过；
+    // 个人账本的所有者是 OWNER，所以 MANAGE_CATEGORY 这一档也放行
     assertThatCode(() -> service.requireAccess(ZHANG, p, LedgerPermission.READ))
         .doesNotThrowAnyException();
     assertThatCode(() -> service.requireAccess(LI, q, LedgerPermission.READ))
         .doesNotThrowAnyException();
     assertThatCode(() -> service.requireAccess(ZHANG, p, LedgerPermission.MANAGE_CATEGORY))
         .doesNotThrowAnyException();
-    // 角色的来源：个人账本的所有者是 OWNER
-    assertThat(service.roleOf(ZHANG, p)).contains(LedgerRole.OWNER);
     // 不抛异常的判定和 requireAccess 是同一个口径
     assertThat(service.canAccess(ZHANG, p, LedgerPermission.READ)).isTrue();
     assertThat(service.canAccess(LI, q, LedgerPermission.READ)).isTrue();
@@ -101,16 +99,41 @@ class LedgerAccessServiceTest {
   }
 
   @Test
-  @DisplayName("不存在的账本没有角色，别人的账本也没有")
-  void unknownLedgerHasNoRole() {
-    assertThat(service.roleOf(ZHANG, r)).isEmpty();
-    assertThat(service.roleOf(ZHANG, q)).isEmpty();
+  @DisplayName("没有角色的账本（不存在的、别人的）都访问不了")
+  void ledgerWithoutRoleIsNotAccessible() {
+    // 没有“角色查询”的公开入口可断言（角色判定收进了权限判定里），直接断言判定的结果：
+    // 不存在的账本 R 在判定的空值短路处就是“没有”，别人的账本 Q 上 zhang 没有角色，也是“没有”
+    assertThat(service.canAccess(ZHANG, r, LedgerPermission.READ)).isFalse();
+    assertThat(service.canAccess(ZHANG, q, LedgerPermission.READ)).isFalse();
   }
 
-  /** 账本仓储的替身：账本放在内存的表里。 */
+  @Test
+  @DisplayName("判一次权限只查一次账本：取到的账本直接用来定角色，不回头再查")
+  void accessCheckQueriesTheLedgerOnce() {
+    service.canAccess(ZHANG, p, LedgerPermission.READ);
+    assertThat(ledgers.findByIdCalls()).isEqualTo(1);
+
+    ledgers.resetFindByIdCalls();
+    service.requireAccess(ZHANG, p, LedgerPermission.READ);
+    assertThat(ledgers.findByIdCalls()).isEqualTo(1);
+  }
+
+  /** 账本仓储的替身：账本放在内存的表里，findById 记下被调用的次数。 */
   private static final class StubLedgerRepository implements LedgerRepository {
 
     private final Map<UUID, Ledger> rows = new HashMap<>();
+
+    private int findByIdCalls;
+
+    /** findById 被调用的次数（核对权限判定的查询次数用）。 */
+    int findByIdCalls() {
+      return findByIdCalls;
+    }
+
+    /** 把 findById 的计数清零。 */
+    void resetFindByIdCalls() {
+      findByIdCalls = 0;
+    }
 
     /** 造一本个人账本放进表里（归属用户就是创建人），返回标识。 */
     UUID putPersonal(UUID id, UUID ownerUserId) {
@@ -126,6 +149,7 @@ class LedgerAccessServiceTest {
 
     @Override
     public Optional<Ledger> findById(UUID id) {
+      findByIdCalls++;
       return Optional.ofNullable(rows.get(id));
     }
 

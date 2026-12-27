@@ -10,7 +10,7 @@ import java.util.Objects;
  * 截断到微秒的时钟：包裹一个基础时钟，把它的当前时间按纪元对齐截断到微秒。
  *
  * <p>数据库的时间戳只存到微秒（PostgreSQL 的 {@code timestamptz}），而 Linux 上的系统时钟精确到纳秒。不截断的话，时间写进数据库再读出来，
- * 会和保存时不一致（CLAUDE.md）。应用里取当前时间的时钟和聚合从数据库读出时补回的时钟都用它（决策见 CLAUDE.md 的时间一节）。
+ * 会和保存时不一致（CLAUDE.md）。应用里取当前时间的时钟用它（config/DomainConfig）：聚合里不存时钟，时间由调用方传进工厂和修改方法（设计 1.2 节）。
  *
  * <p>不能用 {@link Clock#tick}：它对毫秒以上的时长才有效，时长小于一毫秒时 {@code millis()} 会除以零（JDK 21 的 Clock.TickClock）。
  * 这个类自己截断，{@code millis()} 走 {@link Clock} 的默认实现，从截断后的 {@link #instant()} 推出，两条路的结果一致。

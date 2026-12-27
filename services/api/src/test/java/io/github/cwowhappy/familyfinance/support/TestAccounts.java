@@ -7,11 +7,28 @@ import io.github.cwowhappy.familyfinance.account.domain.SessionToken;
 import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountSnapshot;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategorySnapshot;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.LedgerDates;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
+import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import io.github.cwowhappy.familyfinance.shared.domain.model.Money;
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -25,6 +42,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>造账号时也把注册的其余产物建好：个人账本和账本里的预置分类 （FS-ACC-02 第 1 步；由 {@code LedgerService.createPersonalLedger}
  * 在它自己的事务里完成）， 账本的标识在 {@link TestAccount#ledgerId()} 里。
+ *
+ * <p>记一笔的辅助方法（{@link #recordExpense}、{@link #recordIncome}、{@link #transfer}）直接用聚合加仓储，
+ * 过一遍领域服务的检查——造出来的数据和走接口一样合规。日期不能晚于“今天” （账本时区，GR-26）： 调用之前先把 {@code TestClock} 拨到交易日期之后。
  */
 @Component
 public class TestAccounts {
@@ -37,6 +57,16 @@ public class TestAccounts {
 
   private final LedgerService ledgerService;
 
+  private final AccountRepository accounts;
+
+  private final TransactionRepository transactions;
+
+  private final CategoryRepository categories;
+
+  private final TransactionPolicyDomainService policy;
+
+  private final CurrencyQueryService currencies;
+
   private final UuidV7Generator idGenerator;
 
   private final Clock clock;
@@ -46,12 +76,22 @@ public class TestAccounts {
       SessionRepository sessions,
       PasswordHashGateway passwordHashGateway,
       LedgerService ledgerService,
+      AccountRepository accounts,
+      TransactionRepository transactions,
+      CategoryRepository categories,
+      TransactionPolicyDomainService policy,
+      CurrencyQueryService currencies,
       UuidV7Generator idGenerator,
       Clock clock) {
     this.users = users;
     this.sessions = sessions;
     this.passwordHashGateway = passwordHashGateway;
     this.ledgerService = ledgerService;
+    this.accounts = accounts;
+    this.transactions = transactions;
+    this.categories = categories;
+    this.policy = policy;
+    this.currencies = currencies;
     this.idGenerator = idGenerator;
     this.clock = clock;
   }
@@ -69,7 +109,7 @@ public class TestAccounts {
     Instant now = Instant.now(clock);
     User user = User.register(idGenerator.next(), Username.of(username), passwordHash, null, now);
     if (passwordChangeRequired) {
-      user.resetPasswordByOperator(passwordHash);
+      user.resetPasswordByOperator(passwordHash, now);
     }
     users.save(user);
 
@@ -103,6 +143,182 @@ public class TestAccounts {
         token.value(),
         session.getId(),
         existing.ledgerId());
+  }
+
+  /**
+   * 造一个资金账户（直接用 {@link Account#create} 加仓储，不经接口）：币种人民币， 图标缺省按类型填，排序接在这个账本里现有账户（含已归档）的最后，创建人就是传入的用户。
+   * 信用卡的条款用 {@code CreditTerms.of} 组好传入，其余类型传 {@code null}。
+   *
+   * <p>时间是注入的时钟（用 {@code TestClock} 的集成测试里就是拨好的时刻），标识由 {@link UuidV7Generator} 生成。 仓储的 {@code save}
+   * 自带事务模板，不在事务里也能跑。
+   */
+  public Account createAccount(
+      UUID ledgerId,
+      UUID userId,
+      String name,
+      AccountType type,
+      CreditTerms terms,
+      String openingBalance,
+      LocalDate openingDate) {
+    Objects.requireNonNull(ledgerId, "账本不能为空");
+    Objects.requireNonNull(userId, "用户不能为空");
+    Objects.requireNonNull(name, "名称不能为空");
+    Objects.requireNonNull(type, "类型不能为空");
+    Objects.requireNonNull(openingBalance, "期初余额不能为空");
+    Objects.requireNonNull(openingDate, "期初日期不能为空");
+    Instant now = Instant.now(clock);
+    Account account =
+        Account.create(
+            idGenerator.next(),
+            ledgerId,
+            name,
+            type,
+            "CNY",
+            null,
+            nextSortOrder(ledgerId),
+            Money.of(openingBalance, "CNY"),
+            openingDate,
+            terms,
+            userId,
+            now);
+    return accounts.save(account);
+  }
+
+  /** 造一个已归档的资金账户（其余同 {@link #createAccount}）：造好之后归档，再保存一次。 */
+  public Account createArchivedAccount(
+      UUID ledgerId,
+      UUID userId,
+      String name,
+      AccountType type,
+      CreditTerms terms,
+      String openingBalance,
+      LocalDate openingDate) {
+    Account account =
+        createAccount(ledgerId, userId, name, type, terms, openingBalance, openingDate);
+    account.archive(Instant.now(clock));
+    return accounts.save(account);
+  }
+
+  /** 账本里现有账户（含已归档）的最大排序加 1，没有账户时是 0（新建的排在最后）。 */
+  private int nextSortOrder(UUID ledgerId) {
+    return accounts.findAllByLedgerId(ledgerId, true).stream()
+            .mapToInt(Account::getSortOrder)
+            .max()
+            .orElse(-1)
+        + 1;
+  }
+
+  /**
+   * 记一笔支出（FS-TXN-01，不经接口）：金额人民币、汇率 1，过一遍领域服务的跨聚合检查 （所以造出来的数据和走接口一样合规），记账人就是传入的用户。
+   * 日期不能晚于“今天”（账本时区）、不能早于账户的期初日期。
+   */
+  public Transaction recordExpense(
+      UUID ledgerId, UUID userId, UUID accountId, UUID categoryId, String amount, LocalDate date) {
+    return record(
+        ledgerId, userId, TransactionType.EXPENSE, amount, accountId, null, categoryId, date);
+  }
+
+  /** 记一笔收入（FS-TXN-01，不经接口）：其余同 {@link #recordExpense}； 分类带本金往来标记时本金金额跟着记（GR-10）。 */
+  public Transaction recordIncome(
+      UUID ledgerId, UUID userId, UUID accountId, UUID categoryId, String amount, LocalDate date) {
+    return record(
+        ledgerId, userId, TransactionType.INCOME, amount, accountId, null, categoryId, date);
+  }
+
+  /** 记一笔转账（FS-TXN-03，不经接口）：金额按转出账户的币种、汇率 1，两个账户都要是本账本状态正常的现金账户， 过一遍领域服务的检查。日期不能早于两个账户的期初日期。 */
+  public Transaction transfer(
+      UUID ledgerId,
+      UUID userId,
+      UUID fromAccountId,
+      UUID toAccountId,
+      String amount,
+      LocalDate date) {
+    Objects.requireNonNull(fromAccountId, "转出账户不能为空");
+    Objects.requireNonNull(toAccountId, "转入账户不能为空");
+    Account from = accountOrThrow(ledgerId, fromAccountId);
+    Account to = accountOrThrow(ledgerId, toAccountId);
+    Transaction transaction =
+        Transaction.transfer(
+            idGenerator.next(),
+            ledgerId,
+            Money.of(amount, from.getCurrencyCode()),
+            BigDecimal.ONE,
+            date,
+            fromAccountId,
+            toAccountId,
+            null,
+            userId,
+            Instant.now(clock));
+    policy.checkForRecord(
+        transaction,
+        snapshotOf(from),
+        snapshotOf(to),
+        null,
+        currencies.decimalsOf(from.getCurrencyCode()),
+        LedgerDates.today(clock));
+    return transactions.save(transaction);
+  }
+
+  /** 记一笔收入或支出的公共部分：取账户和分类、组装、过领域服务、保存。 */
+  private Transaction record(
+      UUID ledgerId,
+      UUID userId,
+      TransactionType type,
+      String amount,
+      UUID accountId,
+      UUID toAccountId,
+      UUID categoryId,
+      LocalDate date) {
+    Objects.requireNonNull(accountId, "资金账户不能为空");
+    Objects.requireNonNull(categoryId, "分类不能为空");
+    Objects.requireNonNull(date, "交易日期不能为空");
+    Account account = accountOrThrow(ledgerId, accountId);
+    Category category = categories.findByLedgerIdAndId(ledgerId, categoryId).orElseThrow();
+    Transaction transaction =
+        Transaction.record(
+            idGenerator.next(),
+            ledgerId,
+            type,
+            Money.of(amount, account.getCurrencyCode()),
+            BigDecimal.ONE,
+            date,
+            accountId,
+            categoryId,
+            category.isPrincipalFlow(),
+            null,
+            userId,
+            Instant.now(clock));
+    policy.checkForRecord(
+        transaction,
+        snapshotOf(account),
+        toAccountId != null ? snapshotOf(accountOrThrow(ledgerId, toAccountId)) : null,
+        snapshotOf(category),
+        currencies.decimalsOf(account.getCurrencyCode()),
+        LedgerDates.today(clock));
+    return transactions.save(transaction);
+  }
+
+  private Account accountOrThrow(UUID ledgerId, UUID accountId) {
+    return accounts.findById(ledgerId, accountId).orElseThrow();
+  }
+
+  private static AccountSnapshot snapshotOf(Account account) {
+    return new AccountSnapshot(
+        account.getId(),
+        account.getLedgerId(),
+        account.getType(),
+        account.getStatus(),
+        account.getCurrencyCode(),
+        account.getOpeningDate());
+  }
+
+  private static CategorySnapshot snapshotOf(Category category) {
+    return new CategorySnapshot(
+        category.getId(),
+        category.getLedgerId(),
+        category.getType(),
+        category.isPrincipalFlow(),
+        category.getStatus());
   }
 
   /** 造好的账号：登录要用的几样东西都在，账本的标识也在。 */

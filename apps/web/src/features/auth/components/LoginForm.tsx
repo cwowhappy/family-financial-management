@@ -4,6 +4,7 @@ import { Alert, Button, Form, Input, Flex } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import styles from "@/components/form.module.css";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
 import { safeNextPath } from "@/lib/routing";
@@ -53,7 +54,7 @@ export function LoginForm({ next }: { next: string }) {
           type="error"
           showIcon
           title={formError}
-          style={{ marginBottom: 16 }}
+          className={styles.hint}
         />
       )}
       <Form form={form} layout="vertical" onFinish={submit}>

@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,8 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 九张业务表的结构和索引对照技术设计（F-001 design/README.md）3.2 节。用例是 ACC-D11 和 ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1 条），见
- * test-cases/账号安全.md。
+ * 十二张业务表的结构和索引对照技术设计（F-001 design/README.md 和 F-002 design/README.md）3.2 节。用例是 ACC-D11 和
+ * ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1 条），见 test-cases/账号安全.md 和 test-cases/资金账户.md。
  *
  * <p>期望值在测试资源里照设计 3.2 节逐列抄写（{@code expected-columns.csv}、{@code expected-indexes.csv}），
  * 独立于迁移和数据库的现状，互为核对。
@@ -32,7 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @IntegrationTest
 class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
 
-  /** 九张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
+  /** 十二张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
   private static final List<String> BUSINESS_TABLES =
       List.of(
           "users",
@@ -43,12 +42,16 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "ledger_currencies",
           "ledger_selections",
           "category_templates",
-          "categories");
+          "categories",
+          "accounts",
+          "transactions",
+          "idempotency_keys");
 
-  /** 查询里九张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
+  /** 查询里十二张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
   private static final String TABLE_LIST =
       "'users', 'sessions', 'audit_logs', 'currencies', 'ledgers', 'ledger_currencies',"
-          + " 'ledger_selections', 'category_templates', 'categories'";
+          + " 'ledger_selections', 'category_templates', 'categories', 'accounts', 'transactions',"
+          + " 'idempotency_keys'";
 
   /** 外键约束的名字：照设计 3.2 节的外键声明和数据库规范 2.4 的命名规则，ACC-D11 的核对对象。 */
   private static final Set<String> EXPECTED_FOREIGN_KEYS =
@@ -64,7 +67,18 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "fk_ledger_selections_ledger_id",
           "fk_categories_ledger_id",
           "fk_categories_created_by",
-          "fk_categories_parent_id_ledger_id");
+          "fk_categories_parent_id_ledger_id",
+          "fk_accounts_ledger_id",
+          "fk_accounts_currency_code",
+          "fk_accounts_created_by",
+          "fk_transactions_ledger_id",
+          "fk_transactions_currency_code",
+          "fk_transactions_account_ledger",
+          "fk_transactions_to_account_ledger",
+          "fk_transactions_category_ledger",
+          "fk_transactions_created_by",
+          "fk_transactions_deleted_by",
+          "fk_idempotency_keys_user_id");
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
@@ -72,7 +86,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   @DisplayName("每张表的列、类型、可空性和技术设计一致")
   void columnsMatchDesign() {
     // ACC-D12（数据模型 3.7 第 1 条；设计 3.2 节）
-    // 业务表恰好是这九张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
+    // 业务表恰好是这十二张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
     List<String> tables =
         jdbcTemplate.queryForList(
             "SELECT table_name FROM information_schema.tables"
@@ -83,7 +97,8 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
 
     List<Map<String, Object>> rows =
         jdbcTemplate.queryForList(
-            "SELECT table_name, column_name, udt_name, character_maximum_length, is_nullable"
+            "SELECT table_name, column_name, udt_name, character_maximum_length,"
+                + " numeric_precision, numeric_scale, is_nullable"
                 + " FROM information_schema.columns WHERE table_schema = current_schema()"
                 + " AND table_name IN ("
                 + TABLE_LIST
@@ -129,7 +144,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   @DisplayName("每个外键列都有索引")
   void foreignKeyColumnsAreIndexed() {
     // ACC-D11（数据库规范 6.1 第 1 条）：外键的列要有索引，主键和唯一约束自带的索引算在内。
-    // 外键照设计 3.2 节是这 12 个；每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
+    // 外键照设计 3.2 节是这 23 个；每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
     List<Map<String, Object>> foreignKeys =
         jdbcTemplate.queryForList(
             "SELECT con.conrelid::regclass::text AS table_name, con.conname,"
@@ -169,7 +184,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
     }
   }
 
-  /** 数据库里的列按表归组：每行是“列名,类型,可空性”，类型转成 PostgreSQL 的名字（变长的带长度）。 */
+  /** 数据库里的列按表归组：每行是“列名,类型,可空性”，类型转成 PostgreSQL 的名字（变长的带长度，数值的带精度）。 */
   private static Map<String, List<String>> groupActualColumns(List<Map<String, Object>> rows) {
     Map<String, List<String>> grouped = new TreeMap<>();
     for (Map<String, Object> row : rows) {
@@ -180,7 +195,9 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
                   + ","
                   + columnType(
                       String.valueOf(row.get("udt_name")),
-                      (Number) row.get("character_maximum_length"))
+                      (Number) row.get("character_maximum_length"),
+                      (Number) row.get("numeric_precision"),
+                      (Number) row.get("numeric_scale"))
                   + ","
                   + row.get("is_nullable"));
     }
@@ -188,11 +205,13 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   }
 
   /** information_schema 的内部类型名转成 PostgreSQL 的类型名（数据库规范第 4 章）。 */
-  private static String columnType(String udtName, Number length) {
+  private static String columnType(String udtName, Number length, Number precision, Number scale) {
     return switch (udtName) {
       case "varchar" -> "varchar(" + length.intValue() + ")";
       case "bool" -> "boolean";
+      case "int2" -> "smallint";
       case "int4" -> "integer";
+      case "numeric" -> "numeric(" + precision.intValue() + "," + scale.intValue() + ")";
       default -> udtName;
     };
   }
@@ -219,15 +238,49 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           .isEqualTo(expectedHeader);
       lines.stream()
           .skip(1)
-          .map(line -> line.split(",", -1))
+          .map(SchemaMatchesDesignMigrationTest::splitCsvLine)
           .forEach(fields -> {
-            String table = fields[0];
-            String key = String.join(",", Arrays.asList(fields).subList(1, 1 + keyColumns));
+            String table = fields.get(0);
+            String key = String.join(",", fields.subList(1, 1 + keyColumns));
             grouped.computeIfAbsent(table, ignored -> new ArrayList<>()).add(key);
           });
       return grouped;
     } catch (IOException e) {
       throw new IllegalStateException("期望的结构清单读取失败：" + resource, e);
     }
+  }
+
+  /**
+   * 按逗号切一行 CSV。双引号里的逗号是内容的一部分，不算分隔符：数值类型的精度写成 {@code "numeric(19,4)"}， 逗号不能拆开（{@code split}
+   * 不认引号，这里自己解析）。
+   */
+  private static List<String> splitCsvLine(String line) {
+    List<String> fields = new ArrayList<>();
+    StringBuilder field = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      if (quoted) {
+        if (c == '"') {
+          if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+            field.append('"');
+            i++;
+          } else {
+            quoted = false;
+          }
+        } else {
+          field.append(c);
+        }
+      } else if (c == '"') {
+        quoted = true;
+      } else if (c == ',') {
+        fields.add(field.toString());
+        field.setLength(0);
+      } else {
+        field.append(c);
+      }
+    }
+    fields.add(field.toString());
+    return fields;
   }
 }

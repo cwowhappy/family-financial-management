@@ -1,0 +1,239 @@
+"use client";
+
+import { Alert, Button, Form, Input, Select } from "antd";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import styles from "@/components/form.module.css";
+import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
+import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type-names";
+import { plainAmount } from "@/lib/amount-rules";
+import { ApiError } from "@/lib/api-client";
+import { applyApiErrorToForm } from "@/lib/api-form-error";
+import type {
+  AccountResponse,
+  CategoryResponse,
+  TransactionResponse,
+} from "@/lib/api/types.gen";
+import { updateTransaction } from "../api";
+import {
+  AccountSelect,
+  amountRules,
+  CategorySelect,
+  categoryOptions,
+  accountOptions,
+  TRANSACTION_FIELDS,
+  type TransactionFormBody,
+  type TransactionFormValues,
+  transactionDateRules,
+  withCurrentOption,
+} from "./TransactionFields";
+
+/**
+ * 编辑已有的一笔流水（设计 4.2、FS-TXN-06）：类型是禁用的控件（接口也不允许
+ * 改类型）；其余字段照这一笔的类型出——收入、支出是金额、分类、资金账户，
+ * 转账是金额、转出账户、转入账户；日期不晚于账本时区的今天。账户和分类的
+ * 可用选项由页面在服务端取好经属性进来（字段的组件在 TransactionFields）。
+ *
+ * 这一笔现在用的账户或分类即使后来不可用了（归档、隐藏），也保留为选中的
+ * 选项、提交时原样带回（需求第 40 条：接口只检查改动过的引用）。提交成功后
+ * 回到流水列表并刷新；接口的错误照 AccountForm 的写法落回表单。
+ */
+export function TransactionForm({
+  transaction,
+  accounts,
+  categories,
+}: {
+  transaction: TransactionResponse;
+  accounts: AccountResponse[];
+  categories: CategoryResponse[];
+}) {
+  const ledger = useCurrentLedger();
+  const router = useRouter();
+  const [form] = Form.useForm<TransactionFormValues>();
+  const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const isTransfer = transaction.type === "TRANSFER";
+  const cashOptions = accountOptions(accounts);
+  // 这一笔的账户在转出（转账）或资金账户（收入、支出）的位置上，都叫“from”
+  const fromOptions = withCurrentOption(
+    cashOptions,
+    transaction.accountId,
+    transaction.accountName,
+    "已归档",
+  );
+  const toOptions = isTransfer
+    ? withCurrentOption(
+        cashOptions,
+        transaction.toAccountId,
+        transaction.toAccountName,
+        "已归档",
+      )
+    : cashOptions;
+  const categoryOptionsForType = isTransfer
+    ? []
+    : withCurrentOption(
+        categoryOptions(categories, transaction.type),
+        transaction.categoryId,
+        transaction.categoryName,
+        "已隐藏",
+      );
+
+  const initialValues: TransactionFormValues = {
+    type: transaction.type,
+    // 接口读出来的金额带着列的小数位，先规范成表单能接受的写法再预填
+    // （否则会被自己的“小数最多两位”拦下，见 `plainAmount` 的注释）
+    amount: plainAmount(transaction.amount),
+    categoryId: transaction.categoryId ?? undefined,
+    accountId: transaction.accountId,
+    fromAccountId: transaction.accountId,
+    toAccountId: transaction.toAccountId ?? undefined,
+    transactionDate: transaction.transactionDate,
+    note: transaction.note ?? undefined,
+  };
+
+  const submit = async (values: TransactionFormValues) => {
+    setPending(true);
+    setFormError(null);
+    // 类型带这一笔原来的值（WEB-U12：类型的控件是禁用的，接口也不接受别的值）；
+    // 金额原样作为字符串（设计 4.3）；备注空着就不传（照 AccountForm 的比例字段）
+    const shared = {
+      type: transaction.type,
+      amount: values.amount,
+      transactionDate: values.transactionDate,
+    };
+    const note = values.note && values.note.trim() ? { note: values.note } : {};
+    const body: TransactionFormBody = isTransfer
+      ? {
+          ...shared,
+          fromAccountId: values.fromAccountId,
+          toAccountId: values.toAccountId,
+          ...note,
+        }
+      : {
+          ...shared,
+          accountId: values.accountId,
+          categoryId: values.categoryId,
+          ...note,
+        };
+    try {
+      await updateTransaction(ledger.id, transaction.id, body);
+      // 成功后回到流水列表，刷新让服务端重新取数（设计 4.2）
+      router.push("/transactions");
+      router.refresh();
+    } catch (error) {
+      setPending(false);
+      if (!(error instanceof ApiError)) {
+        setFormError("请求没有成功");
+        return;
+      }
+      setFormError(applyApiErrorToForm(form, error, TRANSACTION_FIELDS));
+    }
+  };
+
+  return (
+    <>
+      {formError && (
+        <Alert
+          type="error"
+          showIcon
+          title={formError}
+          className={styles.hint}
+        />
+      )}
+      <Form
+        form={form}
+        layout="vertical"
+        onFinish={submit}
+        initialValues={initialValues}
+      >
+        <Form.Item name="type" label="类型">
+          <Select
+            options={[
+              {
+                value: transaction.type,
+                label: TRANSACTION_TYPE_NAMES[transaction.type],
+              },
+            ]}
+            disabled
+            virtual={false}
+          />
+        </Form.Item>
+        <Form.Item
+          name="amount"
+          label="金额"
+          rules={amountRules()}
+          validateFirst
+        >
+          <Input />
+        </Form.Item>
+        {isTransfer ? (
+          <>
+            <Form.Item
+              name="fromAccountId"
+              label="转出账户"
+              rules={[{ required: true, message: "请选择转出账户" }]}
+            >
+              <AccountSelect options={fromOptions} />
+            </Form.Item>
+            <Form.Item
+              name="toAccountId"
+              label="转入账户"
+              dependencies={["fromAccountId"]}
+              rules={[
+                { required: true, message: "请选择转入账户" },
+                {
+                  validator: (_rule, value?: string) =>
+                    !value || value !== form.getFieldValue("fromAccountId")
+                      ? Promise.resolve()
+                      : Promise.reject(new Error("转出和转入不能是同一个账户")),
+                },
+              ]}
+            >
+              <AccountSelect options={toOptions} />
+            </Form.Item>
+          </>
+        ) : (
+          <>
+            <Form.Item
+              name="categoryId"
+              label="分类"
+              rules={[{ required: true, message: "请选择分类" }]}
+            >
+              <CategorySelect options={categoryOptionsForType} />
+            </Form.Item>
+            <Form.Item
+              name="accountId"
+              label="资金账户"
+              rules={[{ required: true, message: "请选择资金账户" }]}
+            >
+              <AccountSelect options={fromOptions} />
+            </Form.Item>
+          </>
+        )}
+        <Form.Item
+          name="transactionDate"
+          label="交易日期"
+          rules={transactionDateRules()}
+        >
+          <Input placeholder="YYYY-MM-DD" />
+        </Form.Item>
+        <Form.Item
+          name="note"
+          label="备注"
+          rules={[{ max: 200, message: "备注最多 200 个字" }]}
+        >
+          <Input maxLength={200} />
+        </Form.Item>
+        <Button
+          type="primary"
+          htmlType="submit"
+          loading={pending}
+          disabled={pending}
+        >
+          保存
+        </Button>
+      </Form>
+    </>
+  );
+}

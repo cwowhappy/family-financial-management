@@ -4,11 +4,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /**
- * 端到端测试的公共辅助（测试规范 4.3）：注册和登录都走页面上的表单，
- * 断言用户能看到的结果。注册和登录有限流（设计 5.2）：同一个地址注册
- * 每分钟 5 次、登录每分钟 20 次，测试的账号只在 globalSetup 里注册
- * （见 global-setup.ts：共用账号每次运行注册，接口用的账号只在经反向
- * 代理的整套环境上注册），各条用例不再各注册各的。
+ * 端到端测试的公共辅助（测试规范 4.3）：注册和登录优先走页面上的表单，
+ * 断言用户能看到的结果。注册和登录有限流（设计 5.2）：登录每分钟 20 次，
+ * 注册缺省每分钟 5 次，跑端到端的环境把它调到每分钟 20 次
+ * （APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE）。账号的来源有两种：
+ * F-001 的账号只在 globalSetup 里注册（见 global-setup.ts：共用账号每次
+ * 运行注册，接口用的账号只在经反向代理的整套环境上注册）；F-002 的四条
+ * 账户用例（accounts.spec.ts）各自注册各自的账号。每个文件运行前先算好
+ * 注册次数的预算（见各文件的头注释）。
  */
 
 /** 注册的邀请码：整套环境用 E2E_REGISTRATION_INVITE_CODE 提供，本机用部署的默认值。 */
@@ -175,4 +178,46 @@ export async function loginThroughApi(
     throw new Error(`登录没有成功：${response.status()} ${body}`);
   }
   return context;
+}
+
+/**
+ * 经接口建资金账户的请求正文。接口契约的 CreateAccountRequest 只有 name
+ * 必填；这里把 openingBalance 也设成必填，因为每次调用都要给期初余额，
+ * 不靠接口的缺省值。
+ */
+export interface AccountToCreate {
+  name: string;
+  type?: "CASH" | "DEBIT_CARD" | "THIRD_PARTY" | "STORED_VALUE" | "CREDIT_CARD";
+  currency?: string;
+  icon?: string;
+  openingBalance: string;
+  openingDate?: string;
+}
+
+/**
+ * 用带着会话 Cookie 的请求上下文建一个资金账户，返回建好的账户（用例只
+ * 用到它的标识）。账本的标识从 GET /ledgers 的当前账本取；请求的正文照
+ * 接口契约的 CreateAccountRequest（openingBalance、openingDate 是字符串）。
+ */
+export async function createAccountThroughApi(
+  context: APIRequestContext,
+  account: AccountToCreate,
+): Promise<{ id: string }> {
+  const ledgersResponse = await context.get("/api/v1/ledgers");
+  if (!ledgersResponse.ok()) {
+    const body = await ledgersResponse.text();
+    throw new Error(`取账本列表没有成功：${ledgersResponse.status()} ${body}`);
+  }
+  const { currentLedgerId } = (await ledgersResponse.json()) as {
+    currentLedgerId: string;
+  };
+  const response = await context.post(
+    `/api/v1/ledgers/${currentLedgerId}/accounts`,
+    { data: account },
+  );
+  if (!response.ok()) {
+    const body = await response.text();
+    throw new Error(`用接口建资金账户没有成功：${response.status()} ${body}`);
+  }
+  return (await response.json()) as { id: string };
 }

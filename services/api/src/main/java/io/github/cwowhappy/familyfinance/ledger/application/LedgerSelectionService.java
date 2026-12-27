@@ -7,6 +7,8 @@ import io.github.cwowhappy.familyfinance.ledger.domain.LedgerSelection;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerSelectionRepository;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerType;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -28,15 +30,19 @@ public class LedgerSelectionService {
 
   private final UuidV7Generator idGenerator;
 
+  private final Clock clock;
+
   public LedgerSelectionService(
       LedgerSelectionRepository selections,
       LedgerRepository ledgers,
       LedgerAccessService access,
-      UuidV7Generator idGenerator) {
+      UuidV7Generator idGenerator,
+      Clock clock) {
     this.selections = selections;
     this.ledgers = ledgers;
     this.access = access;
     this.idGenerator = idGenerator;
+    this.clock = clock;
   }
 
   /**
@@ -52,14 +58,15 @@ public class LedgerSelectionService {
   @Transactional
   public UUID select(UUID userId, UUID ledgerId) {
     access.requireAccess(userId, ledgerId, LedgerPermission.READ);
+    Instant now = Instant.now(clock);
     LedgerSelection selection =
         selections
             .findByUserId(userId)
             .map(existing -> {
-              existing.pointTo(ledgerId);
+              existing.pointTo(ledgerId, now);
               return existing;
             })
-            .orElseGet(() -> LedgerSelection.of(idGenerator.next(), userId, ledgerId));
+            .orElseGet(() -> LedgerSelection.of(idGenerator.next(), userId, ledgerId, now));
     return selections.save(selection).getLedgerId();
   }
 

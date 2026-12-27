@@ -1,0 +1,67 @@
+package io.github.cwowhappy.familyfinance.bookkeeping.domain;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** 交易的仓储。定义在领域层，表示领域的持久化契约（代码规范 3.9）；每个查询方法都带账本的标识（账本的隔离）。 */
+public interface TransactionRepository {
+
+  /**
+   * 保存：没保存过的插入，保存过的更新。
+   *
+   * <p>返回受管实例。
+   */
+  Transaction save(Transaction transaction);
+
+  /** 按账本和标识读一笔交易：不在这一账本里时为空（账本的隔离）；含已删除的（回收站要能恢复，FS-TXN-14）。 */
+  Optional<Transaction> findByLedgerIdAndId(UUID ledgerId, UUID transactionId);
+
+  /**
+   * 这个账户上有没有交易（ACT-R01、ACT-R02：有没有交易决定币种和类型能不能改）： 转出或转入都算（“记到这个账户的交易”，转账是两个账户）， 含已删除但还没清除的——这些交易在
+   * M5 可以恢复，恢复后币种必须还对得上（全局约束的“已删除的交易”一条）。
+   */
+  boolean existsByAccount(UUID ledgerId, UUID accountId);
+
+  /** 这个账户上最早的一笔交易的日期：转出或转入都算，不含已删除的；没有交易时为空（FS-ACT-02：期初日期不能晚于它）。 */
+  Optional<LocalDate> findEarliestTransactionDate(UUID ledgerId, UUID accountId);
+
+  /**
+   * 按账户汇总四类交易的合计（设计 1.3 节末尾；决策 02）：不含已删除的；每个账户的收入（{@code account_id}
+   * 是它的收入合计）、支出、转出（转账的转出侧）、转入（转账的转入侧）四项，合计的是原币金额（BR-06“按币种各自计算”）。
+   *
+   * <p>结果里恰好是 {@code accountIds} 里问到的账户（一笔转账即使只有一个账户在里面，它在那个账户上的那一项也计入； 没有交易的账户四项全 0）——余额由
+   * AccountBalanceDomainService 照 BR-06、BR-07 拼。空集合直接返回空映射，不发查询。
+   */
+  Map<UUID, TransactionSums> summarizeByAccount(UUID ledgerId, Collection<UUID> accountIds);
+
+  /**
+   * 这个用户在这个账本里最近记的一笔某类型的交易（决策 07，给记账表单的默认值）： 不含已删除的，按记账时间倒序、标识倒序取第一笔。 返回它引用的账户（转账是转出账户）和分类（转账没有分类）。
+   */
+  Optional<RecordedRefs> findLastRecorded(UUID ledgerId, UUID userId, TransactionType type);
+
+  /**
+   * 流水列表的一页（FS-TXN-05 处理逻辑第 3 步；接口设计 3.6）：不含已删除的；{@code accountId} 不为空时转出和转入都算（按账户看流水，进和出都是它上面的交易）；
+   * 排序固定是交易日期倒序、记账时间倒序、标识倒序（TXN-D06：日期和记账时间都相同时按标识兜底）， 翻页由 {@code page}（从 0 起）和 {@code pageSize}
+   * 控制；总数按同样的条件算。
+   */
+  TransactionPage findAllByLedgerId(UUID ledgerId, UUID accountId, int page, int pageSize);
+
+  /**
+   * 期初日期要挪到 {@code openingDate} 时受影响的交易（FS-ACT-02 异常第 1 条，ACT-I33 的口径）：
+   * 记到这个账户（转出或转入都算）、不含已删除、交易日期早于 {@code openingDate} 的交易——期初日期挪过去之后它们会违反“交易日期不能早于期初日期”。
+   * 按交易日期正序、同一天按标识正序取前 {@code limit} 条；{@code total} 是符合条件的总数（明细只列最早的几笔， 总 message 里要写明一共多少笔）。
+   */
+  TransactionPage findAffectedByOpeningDate(
+      UUID ledgerId, UUID accountId, LocalDate openingDate, int limit);
+
+  /**
+   * 物理删除删除时间早于 {@code threshold} 的已删除交易（GR-18：删除满 30 天清除，清除任务用）： 没删除的行不动（它们的 {@code deleted_at}
+   * 为空，条件自然不成立），边界是严格小于—— 删除时间正好等于 {@code threshold} 的那一行留下。按批删：这一批最多 {@code limit} 行，行按标识排序取，
+   * 每一批删哪些是确定的；返回这一批删掉的行数（一批删了 0 行就是删完了）。
+   */
+  int deleteDeletedBefore(Instant threshold, int limit);
+}

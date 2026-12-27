@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { PublicLayout } from "@/components/PublicLayout";
 import { AppShell } from "@/features/app-shell/components/AppShell";
 import { NoLedger } from "@/features/app-shell/components/NoLedger";
+import { getCurrentLedgers } from "@/features/ledger/server-api";
 import { ApiError } from "@/lib/api-client";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
 import { requireUser } from "@/lib/auth";
-import { serverRequest } from "@/lib/server-request";
 
 /** 取账本被要求先改密码时的兜底去处（设计 4.4）。 */
 const CHANGE_PASSWORD_PATH = "/change-password";
@@ -29,7 +29,9 @@ export default async function AppRouteLayout({
   }
   let ledgers: LedgerListResponse;
   try {
-    ledgers = await serverRequest<LedgerListResponse>("/ledgers");
+    // `getCurrentLedgers` 按请求缓存（照 `getCurrentUser`）：页面里的
+    // `currentLedgerId()` 也取账本列表时，一次请求只发一个
+    ledgers = await getCurrentLedgers();
   } catch (error) {
     if (
       error instanceof ApiError &&

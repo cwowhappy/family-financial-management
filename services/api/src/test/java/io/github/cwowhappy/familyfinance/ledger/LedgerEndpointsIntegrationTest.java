@@ -2,11 +2,15 @@ package io.github.cwowhappy.familyfinance.ledger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import io.github.cwowhappy.familyfinance.account.api.SessionCookies;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.CurrentLedgerResponse;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerListResponse;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerResponse;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerStatus;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerType;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
@@ -30,6 +34,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -48,6 +53,9 @@ class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
   @Autowired private ObjectMapper objectMapper;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  /** 包住真实的账本仓储：给“一次请求只查几次账本”的核对用，行为照旧。 */
+  @MockitoSpyBean private LedgerRepository ledgers;
 
   private final HttpClient client = HttpClient.newHttpClient();
 
@@ -362,6 +370,20 @@ class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = get("/api/v1/ledgers", account.token());
     assertThat(response.statusCode()).isEqualTo(200);
     return objectMapper.readValue(response.body(), LedgerListResponse.class);
+  }
+
+  @Test
+  @DisplayName("账本的详情一次请求只查一次账本：权限判定和取账本共用同一次查询")
+  void detailQueriesTheLedgerOnce() throws Exception {
+    // 造数（TestAccounts 建账本）和会话都可能查过仓储，核对之前把计数清掉，只看这一次请求
+    TestAccounts.TestAccount account = testAccounts.create("lgq" + randomSuffix());
+    clearInvocations(ledgers);
+
+    HttpResponse<String> response = get("/api/v1/ledgers/" + account.ledgerId(), account.token());
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    // 恰好一次：次数是 0 说明替身没有包进真正干活的 bean，大于 1 说明权限判定和取账本各查了一遍
+    verify(ledgers, times(1)).findById(account.ledgerId());
   }
 
   /** 发一个带会话 Cookie 的 GET 请求；token 为空时不带。 */

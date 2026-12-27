@@ -2,6 +2,7 @@
 
 import { Alert, Button, Form, Input } from "antd";
 import { useState } from "react";
+import styles from "@/components/form.module.css";
 
 /**
  * 忘记密码表单（设计 4.3）。F-18 的完整流程要先检查账号有没有绑定手机号，
@@ -21,7 +22,7 @@ export function ForgotPasswordForm() {
   return (
     <>
       {hint && (
-        <Alert type="info" showIcon title={hint} style={{ marginBottom: 16 }} />
+        <Alert type="info" showIcon title={hint} className={styles.hint} />
       )}
       <Form form={form} layout="vertical" onFinish={submit}>
         <Form.Item

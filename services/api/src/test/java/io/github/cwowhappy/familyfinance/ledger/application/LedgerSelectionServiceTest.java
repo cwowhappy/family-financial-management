@@ -52,19 +52,21 @@ class LedgerSelectionServiceTest {
     p = ledgers.putPersonal(UUID.randomUUID(), ZHANG);
     f = ledgers.putPersonal(UUID.randomUUID(), LI);
     selections = new StubLedgerSelectionRepository();
+    Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
     service =
         new LedgerSelectionService(
             selections,
             ledgers,
             new LedgerAccessService(ledgers, new PermissionMatrixDomainService()),
-            new UuidV7Generator(Clock.fixed(T0, ZoneOffset.UTC)));
+            new UuidV7Generator(clock),
+            clock);
   }
 
   @Test
   @DisplayName("记下的账本访问不了时，当前账本退回个人账本")
   void fallsBackToPersonalLedgerWhenSelectionIsInaccessible() {
     // LGR-U04 第一次：记下的是 F（li 的账本，zhang 没有角色），当前账本是自己的个人账本 P
-    selections.put(LedgerSelection.of(UUID.randomUUID(), ZHANG, f));
+    selections.put(LedgerSelection.of(UUID.randomUUID(), ZHANG, f, T0));
 
     assertThat(service.current(ZHANG)).isEqualTo(p);
   }

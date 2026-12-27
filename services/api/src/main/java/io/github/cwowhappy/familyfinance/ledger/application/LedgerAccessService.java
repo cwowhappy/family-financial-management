@@ -44,12 +44,28 @@ public class LedgerAccessService {
    */
   @Transactional(readOnly = true)
   public boolean canAccess(UUID userId, UUID ledgerId, LedgerPermission permission) {
+    return allows(ledgers.findById(ledgerId).orElse(null), userId, permission);
+  }
+
+  /**
+   * 判定权限并返回通过判定的账本：一次查询同时完成“有没有权限”和“把账本取出来”， 给同一个请求里两步并成一步的调用方用（账本详情）。
+   *
+   * <p>判定和 {@link #requireAccess} 完全一样：账本不存在、这个用户没有角色、角色不够， 抛的都是 {@link
+   * LedgerAccessDeniedException}（接口设计 4.3 节），不泄露账本是否存在。 返回的是领域对象 {@code Ledger}，所以只给 ledger
+   * 模块内部用——别的模块只能调用这个模块的应用层， 而它们引用不了 ledger 的领域类型（代码规范 3.4，由架构规则强制）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   * @param permission 这次操作需要的权限
+   * @return 通过判定的账本
+   */
+  @Transactional(readOnly = true)
+  public Ledger accessibleLedger(UUID userId, UUID ledgerId, LedgerPermission permission) {
     Ledger ledger = ledgers.findById(ledgerId).orElse(null);
-    if (ledger == null) {
-      return false;
+    if (!allows(ledger, userId, permission)) {
+      throw new LedgerAccessDeniedException();
     }
-    return permissionMatrix.allows(
-        ledger.getType(), roleOf(userId, ledgerId).orElse(null), permission);
+    return ledger;
   }
 
   /**
@@ -81,15 +97,50 @@ public class LedgerAccessService {
   }
 
   /**
-   * 这个用户在这个账本上的角色（GR-05）：个人账本和示例账本的所有者是 {@code OWNER}， 其余的（家庭账本、别人的账本、不存在的账本）这次都没有角色。家庭账本的成员角色等
-   * family 模块（F-004）提供。
+   * 要求对账本有管理资金账户的权限（MANAGE_ACCOUNT）：别的模块的应用服务不引用这个模块的领域类型 （代码规范 3.4，由架构规则强制），所以写账户的这一档在应用层固定下来（照
+   * {@link #requireRead} 的写法）。
+   *
+   * <p>判定和 {@link #requireAccess} 完全一样，账本不存在、不是自己的或角色不够都是同一个异常（GR-05）。
    *
    * @param userId 当前的用户
    * @param ledgerId 要访问的账本
    */
   @Transactional(readOnly = true)
-  public Optional<LedgerRole> roleOf(UUID userId, UUID ledgerId) {
-    return ledgers.findById(ledgerId).flatMap(ledger -> roleIn(ledger, userId));
+  public void requireManageAccount(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.MANAGE_ACCOUNT);
+  }
+
+  /**
+   * 要求对账本有记账的权限（RECORD_TRANSACTION）：照 {@link #requireManageAccount} 的写法在应用层固定一档（权限的取值在领域层，别的模块不引用）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireRecordTransaction(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.RECORD_TRANSACTION);
+  }
+
+  /**
+   * 要求对账本有修改和删除流水的权限（MODIFY_TRANSACTION）：同上，在应用层固定一档。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireModifyTransaction(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.MODIFY_TRANSACTION);
+  }
+
+  /**
+   * 判定这个用户对这个账本有没有给定的权限：账本不存在、没有角色或角色不够都是“没有”。 判定只在这一个私有方法里做，家庭的成员角色（F-004）进来时只改 {@link #roleIn}。
+   */
+  private boolean allows(Ledger ledger, UUID userId, LedgerPermission permission) {
+    if (ledger == null) {
+      return false;
+    }
+    return permissionMatrix.allows(
+        ledger.getType(), roleIn(ledger, userId).orElse(null), permission);
   }
 
   /** 个人账本和示例账本：归属用户是本人的时候角色是 OWNER，其余没有角色。 */
