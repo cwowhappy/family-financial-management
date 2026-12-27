@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api-client";
 import type {
   LedgerResponse,
   TransactionDefaultsResponse,
+  TransactionResponse,
 } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recordTransaction } from "../api";
@@ -223,6 +224,34 @@ describe("转账表单（WEB-U09、WEB-U09a）", () => {
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     expect(await screen.findByText("接口的说明")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("接口 reject 了不是 ApiError 的错误时，表单上方显示“请求没有成功”，按钮恢复可点（W12）", async () => {
+    const user = userEvent.setup();
+    let rejectSubmit!: (reason: unknown) => void;
+    vi.mocked(recordTransaction).mockImplementation(
+      () =>
+        new Promise<TransactionResponse>((_resolve, reject) => {
+          rejectSubmit = reject;
+        }),
+    );
+    renderForm(theForm());
+
+    await chooseOption(user, "转入账户", "B");
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "60");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalled());
+    // 提交期间按钮禁用（转圈；按钮里多了图标，按角色找，不按名字——表单里只有这一个按钮）
+    const saveButton = screen.getByRole("button");
+    expect(saveButton).toBeDisabled();
+
+    rejectSubmit(new TypeError("Failed to fetch"));
+    const message = await screen.findByText("请求没有成功");
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    // 失败后 pending 复位：按钮上的图标没了，名字恢复成“保存”
+    expect(saveButton).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
   });
 });

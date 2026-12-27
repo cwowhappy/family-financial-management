@@ -220,4 +220,18 @@ describe("记一笔页", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(recordTransaction).toHaveBeenCalledTimes(1);
   });
+
+  it("next 是数组（?next=%2Ftransactions&next=%2F）时当没传，提交成功后回到首页（W12）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    mockFetches();
+    recordTransaction.mockResolvedValue(aTransaction());
+
+    await renderPage({ next: ["/transactions", "/"] });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("金额"), "12.50");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(recordTransaction).toHaveBeenCalledTimes(1);
+  });
 });

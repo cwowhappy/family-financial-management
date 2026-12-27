@@ -378,6 +378,32 @@ describe("记一笔表单的提交（WEB-U07、WEB-U08）", () => {
     expect(message.closest(".ant-form-item")).toBeNull();
     expect(push).not.toHaveBeenCalled();
   });
+
+  it("接口 reject 了不是 ApiError 的错误时，表单上方显示“请求没有成功”，按钮恢复可点（W12）", async () => {
+    const user = userEvent.setup();
+    let rejectSubmit!: (reason: unknown) => void;
+    vi.mocked(recordTransaction).mockImplementation(
+      () =>
+        new Promise<TransactionResponse>((_resolve, reject) => {
+          rejectSubmit = reject;
+        }),
+    );
+    renderForm(theForm());
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalled());
+    // 提交期间按钮禁用（转圈；按钮里多了图标，按角色找，不按名字——表单里只有这一个按钮）
+    const saveButton = screen.getByRole("button");
+    expect(saveButton).toBeDisabled();
+
+    rejectSubmit(new TypeError("Failed to fetch"));
+    const message = await screen.findByText("请求没有成功");
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    // 失败后 pending 复位：按钮上的图标没了，名字恢复成“保存”
+    expect(saveButton).toBeEnabled();
+    expect(push).not.toHaveBeenCalled();
+  });
 });
 
 describe("记一笔表单的入口参数（控制者要求的另加用例）", () => {

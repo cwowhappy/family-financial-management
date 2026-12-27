@@ -5,7 +5,7 @@ import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import { ApiError } from "@/lib/api-client";
-import type { LedgerResponse } from "@/lib/api/types.gen";
+import type { LedgerResponse, TransactionResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteTransaction, updateTransaction } from "../api";
 import { aCategory, aTransaction } from "../test-fixtures";
@@ -230,6 +230,35 @@ describe("流水详情（WEB-U12）", () => {
     expect(message.closest(".ant-form-item")).toContainElement(
       screen.getByLabelText("交易日期"),
     );
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("编辑表单的接口 reject 了不是 ApiError 的错误时，表单上方显示“请求没有成功”，按钮恢复可点（W12）", async () => {
+    const user = userEvent.setup();
+    let rejectSubmit!: (reason: unknown) => void;
+    vi.mocked(updateTransaction).mockImplementation(
+      () =>
+        new Promise<TransactionResponse>((_resolve, reject) => {
+          rejectSubmit = reject;
+        }),
+    );
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+    const saveButton = screen.getByRole("button", { name: "保存" });
+
+    await changeAmountAndSave(user, "15");
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalled());
+    expect(saveButton).toBeDisabled();
+
+    rejectSubmit(new TypeError("Failed to fetch"));
+    const message = await screen.findByText("请求没有成功");
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    expect(saveButton).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
   });
 

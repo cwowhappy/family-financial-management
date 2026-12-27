@@ -5,7 +5,7 @@ import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import { ApiError } from "@/lib/api-client";
 import { todayInLedgerZone } from "@/lib/ledger-date";
-import type { LedgerResponse } from "@/lib/api/types.gen";
+import type { AccountResponse, LedgerResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAccount, updateAccount } from "../api";
 import { anAccount } from "../test-fixtures";
@@ -256,6 +256,30 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16）", () => {
       screen.getByLabelText("名称"),
     );
     expect(message.closest(".ant-alert")).toBeNull();
+  });
+
+  it("接口 reject 了不是 ApiError 的错误时，表单上方显示“请求没有成功”，按钮恢复可点（W12）", async () => {
+    const user = userEvent.setup();
+    let rejectSubmit!: (reason: unknown) => void;
+    vi.mocked(createAccount).mockImplementation(
+      () =>
+        new Promise<AccountResponse>((_resolve, reject) => {
+          rejectSubmit = reject;
+        }),
+    );
+    renderForm(<AccountForm mode="create" />);
+    const saveButton = screen.getByRole("button", { name: "保存" });
+
+    await user.type(screen.getByLabelText("名称"), "钱包现金");
+    await user.click(saveButton);
+    await waitFor(() => expect(createAccount).toHaveBeenCalled());
+    expect(saveButton).toBeDisabled();
+
+    rejectSubmit(new TypeError("Failed to fetch"));
+    const message = await screen.findByText("请求没有成功");
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    expect(saveButton).toBeEnabled();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("从信用卡改成现金时条款字段消失，提交的正文不带条款字段", async () => {
