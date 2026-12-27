@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 1 个，共 17 个 |
+| 整体进度 | 已完成 2 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起 |
 | PR | 开发中，合并后填 |
 
@@ -66,4 +66,37 @@
   2. 计划第 2 节第 8 项和决策 12 都写“回车不经过按钮”，和事实相反：护栏是按钮之外的第二道防线，兜住不经过按钮的提交。说法更正，做法不变；决策记录升到 v0.2，hook 的注释一并改准。
   3. 步骤里“控制者在真实运行的应用里把四个表单各提交一遍”还没有做：留到 Task 15 起端到端的环境时一起核对。
 - **遗留的问题**：① 真实应用里的核对留到 Task 15（连按回车只发一次请求；想在浏览器里走到函数上的护栏，要用显式带提交按钮的 `requestSubmit(button)`）；② 四个表单的测试里“等一个宏任务让校验跑完”的写法重复了四遍，后面的分类表单还会用到，等第三个使用方出现时抽成公共的测试辅助（留给整条分支的评审）。
+
+### Task 2：集成测试的公共件
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-27。
+- **提交**：`30523bc` `refactor(api): 收拢集成测试里重复的请求和断言辅助方法`（没有修复轮）。
+- **产出的接口**（Task 6、7、8 照这个用）：测试支撑里的 `support/IntegrationHttp`，用 `IntegrationHttp.create(port, objectMapper)` 建实例。`token` 为空时不带会话 Cookie；请求方法抛 `IOException`、`InterruptedException`，解析和断言的方法不抛受检异常。
+
+  ```java
+  HttpRequest.Builder builder(String path);                       // 自定义请求的起点
+  HttpResponse<String> send(HttpRequest request);
+  HttpResponse<String> get(String path, String token);
+  HttpResponse<String> postJson(String path, String token, Map<String, Object> body);
+  HttpResponse<String> putJson(String path, String token, Map<String, Object> body);
+  HttpResponse<String> postRaw(String path, String token, String body, Map<String, String> headers);
+  HttpResponse<String> putRaw(String path, String token, String body, Map<String, String> headers);
+  HttpResponse<String> postNoBody(String path, String token, Map<String, String> headers);
+  HttpResponse<String> delete(String path, String token, Map<String, String> headers);
+  <T> T read(HttpResponse<String> response, Class<T> type);
+  ErrorResponse assertError(HttpResponse<String> response, int status, String code);
+  Set<String> bodyKeys(HttpResponse<String> response);
+  static String json(Map<String, Object> pairs);
+  static String suffix();
+  ```
+
+  在集成测试类里，实例放在 `@BeforeEach` 里建（`port`、`objectMapper` 是注入的字段，不能写字段初始化器）；`assertError` 断言状态码、`Content-Type` 是 JSON、`code`、`message` 非空、`details` 非空、`requestId` 等于响应头 `X-Request-Id`。
+- **测试的命令和结果**：`./gradlew test --tests '*bookkeeping*'` BUILD SUCCESSFUL；`./gradlew spotlessApply check` 81 个测试类 827 条全部通过。控制者在 `30523bc` 上独立重跑 `./gradlew cleanTest spotlessCheck check`，BUILD SUCCESSFUL，81 个测试类 827 条 0 失败（测试是实际执行的）。四个类的 `@Test` 数（55、59、4、8）和 `@DisplayName` 的清单与改动前逐字一致，控制者用脚本比对过；四个类删 628 行，公共件增 173 行。
+- **评审结果**：通过，四条轻微，都没有改代码：① `TestRequests.getWithCookie` 传空 `token` 时原来无条件发 `Cookie: ffm_session=null`，转调后不带 Cookie——现有两处这样调用的用例（会话、用户两个端点类各一处）断言的 401 不变；② 实现者的报告把 `json()` 的调用点数成 19 处，实际 18 处（值只有字符串和 UUID，结论不变）；③ 报告说“同一件事全仓库只有一处实现”言过其实，F-001、F-002 的另外四个测试类还有各自的请求辅助，不在本任务的范围，没有动；④ `TransactionEndpointsIntegrationTest.postTransaction` 里 `owner == null` 的分支是既有的死代码，没有调用方，没有动。
+- **和计划不一致的地方及原因**：
+  1. 公共件的 API 比计划多三个方法：`putRaw`（账户的跨站编辑 ACT-I33a 要带自定义请求头的 PUT，计划的清单只列了 `postRaw`）、`builder(path)` 和 `send(request)`（让 `TestRequests` 整个建在 `IntegrationHttp` 上，用它的 9 个 F-001 测试类不用动，拼 `http://localhost:port` 只有一处）。
+  2. 和 `TestRequests` 的关系（计划评审的 P-15）：另建 `IntegrationHttp`，`TestRequests` 留认证专用的部分（三个请求体、带客户端地址的 POST），通用的几个方法改成一行转调，公开的签名一个没变——解析和断言放进“认证请求”的类里名不副实。
+- **过程中的返工**：实现者把 `postTransaction` 改成转调时，把请求头里的参数 `idempotencyKey` 写成了每次生成新值的 `idempotencyKey()`，5 条幂等用例失败；对照改动前的代码找到后改回。是转写时的错，不是公共件的问题；评审者复核过改对了。
+- **遗留的问题**：无。
 
