@@ -374,7 +374,7 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16、WEB-U19）", ()
     expect(body).not.toHaveProperty("minPaymentRatio");
   });
 
-  it("提交中在名称的输入框里再按一次回车：接口只被调一次，成功后照旧回到账户管理（WEB-U19）", async () => {
+  it("提交中再触发一次提交事件（回车会派发的 submit 事件，这里直接注入）：接口只被调一次，成功后照旧回到账户管理（WEB-U19）", async () => {
     const user = userEvent.setup();
     let resolveSubmit!: (value: AccountResponse) => void;
     vi.mocked(createAccount).mockImplementation(
@@ -386,11 +386,11 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16、WEB-U19）", ()
     const view = renderForm(<AccountForm mode="create" />);
 
     await user.type(screen.getByLabelText("名称"), "钱包现金");
-    // 在输入框里按回车提交（回车不经过按钮）
+    // 在输入框里按回车提交（隐式提交会去点默认的提交按钮）
     await user.type(screen.getByLabelText("名称"), "{enter}");
     await waitFor(() => expect(createAccount).toHaveBeenCalledTimes(1));
-    // 提交函数还没有返回时再来一次提交事件：回车触发的就是表单上的 submit
-    // 事件，这一刻按钮已禁用，事件不经过按钮直达表单——护栏要挡的正是这条路
+    // 提交函数还没有返回时再触发一次提交：把回车会派发的 submit 事件直接
+    // 派发到表单上（这一刻按钮已禁用，不经过按钮）——函数上的护栏要挡的正是这条路
     const formElement = view.container.querySelector("form");
     expect(formElement).not.toBeNull();
     fireEvent.submit(formElement as HTMLFormElement);
