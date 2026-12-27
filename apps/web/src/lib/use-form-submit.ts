@@ -14,7 +14,8 @@ import { useRef, useState } from "react";
  * 标记用 `useRef`，`useState` 的值在同一个事件循环里来不及更新，连续两次
  * 调用看到的都还是“没在提交”。`onSubmit` 返回或抛错（包括在返回 promise
  * 之前同步抛的）之后都把标记和 `pending` 复位；错误交给 `onError` 落位，
- * 不往外抛。
+ * 不往外抛。`onError` 自己抛错（表单的程序错误）不吞掉：同步的路径照旧往外
+ * 抛，异步的路径上是一次没有被处理的 rejection，两条路径都先复位再抛。
  */
 export function useFormSubmit<Values>(options: {
   /** 只管发请求和成功之后的事（跳转、刷新）；表单级的错误状态由它在这里清掉 */
