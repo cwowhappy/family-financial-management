@@ -2,12 +2,15 @@ package io.github.cwowhappy.familyfinance.bookkeeping.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,16 +22,21 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.IdempotencyGateway;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RequestFingerprint;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPage;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUserArgumentResolver;
 import io.github.cwowhappy.familyfinance.shared.api.GlobalExceptionHandler;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -91,6 +99,7 @@ class TransactionControllerValidationTest {
             idempotency,
             fingerprint,
             new TransactionPolicyDomainService(),
+            new CategoryPolicyDomainService(),
             currencies,
             ledgerAccess,
             new io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator(
@@ -315,5 +324,39 @@ class TransactionControllerValidationTest {
         .verify(fingerprint)
         .of(eq("POST"), eq("/api/v1/ledgers/" + ledgerId + "/transactions"), eq(body));
     order.verify(idempotency).tryReserve(any(), any(), eq("fp"));
+  }
+
+  @Test
+  @DisplayName("关键词超过 200 字是 422 VALIDATION_FAILED、明细恰好一项 keyword/SIZE（SRCH-I29）")
+  void keywordOver200CharactersIsSizeViolation() throws Exception {
+    mockMvc
+        .perform(get(PATH, ledgerId).queryParam("keyword", "字".repeat(201)))
+        .andExpect(status().is(422))
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+        .andExpect(jsonPath("$.details.length()").value(1))
+        .andExpect(jsonPath("$.details[0].field").value("keyword"))
+        .andExpect(jsonPath("$.details[0].code").value("SIZE"));
+    // 校验失败在进应用服务之前：没有查过仓储
+    verify(transactions, never()).search(any(), any(), anyInt(), anyInt());
+  }
+
+  @Test
+  @DisplayName("关键词恰好 200 个字：过了上限的边界，请求走到应用服务、查到了仓储（SRCH-I29 的边界）")
+  void keywordOfExactly200CharactersReachesTheService() throws Exception {
+    when(accounts.findAllByLedgerId(any(), anyBoolean())).thenReturn(List.of());
+    when(categories.findAllByLedgerId(any())).thenReturn(List.of());
+    when(transactions.search(any(), any(TransactionFilter.class), anyInt(), anyInt()))
+        .thenReturn(
+            new TransactionSearchPage(
+                List.of(), 0, new BigDecimal("0.00"), new BigDecimal("0.00")));
+
+    mockMvc
+        .perform(get(PATH, ledgerId).queryParam("keyword", "字".repeat(200)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(0));
+
+    // 恰好 200 个字放行：应用服务走到了仓储，恰好一次
+    verify(transactions).search(any(), any(TransactionFilter.class), anyInt(), anyInt());
   }
 }

@@ -1,8 +1,8 @@
 package io.github.cwowhappy.familyfinance.bookkeeping;
 
+import static io.github.cwowhappy.familyfinance.support.IntegrationHttp.suffix;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.cwowhappy.familyfinance.account.api.SessionCookies;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionDefaultsResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
@@ -12,32 +12,26 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
-import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.IntegrationHttp;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
-import io.github.cwowhappy.familyfinance.support.TestNames;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -78,7 +72,12 @@ class TransactionDefaultsIntegrationTest extends AbstractIntegrationTest {
   /** 注入的时钟（测试配置里是可拨动的 TestClock）：删交易、归档账户用。 */
   @Autowired private Clock clock;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  private IntegrationHttp http;
+
+  @BeforeEach
+  void setUpHttp() {
+    http = IntegrationHttp.create(port, objectMapper);
+  }
 
   @AfterEach
   void resetClock() {
@@ -90,9 +89,9 @@ class TransactionDefaultsIntegrationTest extends AbstractIntegrationTest {
   void mustChangePasswordBlocksDefaults() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("txnd" + suffix(), true);
 
-    HttpResponse<String> response = get(defaultsPath(account.ledgerId()), account.token());
+    HttpResponse<String> response = http.get(defaultsPath(account.ledgerId()), account.token());
 
-    assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -101,11 +100,11 @@ class TransactionDefaultsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount zhang = testAccounts.create("txnd" + suffix());
     TestAccounts.TestAccount li = testAccounts.create("txnd" + suffix());
 
-    HttpResponse<String> response = get(defaultsPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> response = http.get(defaultsPath(li.ledgerId()), zhang.token());
 
-    ErrorResponse body = assertError(response, 403, "FORBIDDEN");
+    ErrorResponse body = http.assertError(response, 403, "FORBIDDEN");
     assertThat(body.message()).isEqualTo("没有权限做这个操作");
-    assertThat(bodyKeys(response))
+    assertThat(http.bodyKeys(response))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
   }
 
@@ -299,52 +298,12 @@ class TransactionDefaultsIntegrationTest extends AbstractIntegrationTest {
   /** 读记账的默认值并断言是 200。 */
   private TransactionDefaultsResponse fetchDefaults(TestAccounts.TestAccount owner)
       throws Exception {
-    HttpResponse<String> response = get(defaultsPath(owner.ledgerId()), owner.token());
+    HttpResponse<String> response = http.get(defaultsPath(owner.ledgerId()), owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), TransactionDefaultsResponse.class);
+    return http.read(response, TransactionDefaultsResponse.class);
   }
 
   private String defaultsPath(UUID ledgerId) {
     return "/api/v1/ledgers/" + ledgerId + "/transaction-defaults";
-  }
-
-  /** 发一个带会话 Cookie 的 GET 请求。 */
-  private HttpResponse<String> get(String path, String token) throws Exception {
-    HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).GET();
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
-  }
-
-  /** 断言这是一个统一的错误响应，返回解析后的内容。 */
-  private ErrorResponse assertError(HttpResponse<String> response, int status, String code)
-      throws Exception {
-    assertThat(response.statusCode()).isEqualTo(status);
-    assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE))
-        .hasValueSatisfying(contentType -> assertThat(contentType).startsWith("application/json"));
-    ErrorResponse body = objectMapper.readValue(response.body(), ErrorResponse.class);
-    assertThat(body.code()).isEqualTo(code);
-    assertThat(body.message()).isNotBlank();
-    assertThat(body.details()).isNotNull();
-    assertThat(body.requestId())
-        .isEqualTo(response.headers().firstValue(RequestIdFilter.HEADER).orElse(null));
-    return body;
-  }
-
-  /** 把错误响应的正文解析成键的集合（“没有任何数据”的断言用）。 */
-  private Set<String> bodyKeys(HttpResponse<String> response) throws Exception {
-    return objectMapper
-        .readValue(response.body(), new TypeReference<java.util.Map<String, Object>>() {})
-        .keySet();
-  }
-
-  /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */
-  private static String suffix() {
-    return TestNames.randomSuffix();
   }
 }

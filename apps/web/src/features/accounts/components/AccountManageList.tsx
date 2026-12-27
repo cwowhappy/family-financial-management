@@ -2,26 +2,18 @@
 
 import { Button, Card, Empty, Flex, Listy, Popconfirm, Typography } from "antd";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
-import { ApiError } from "@/lib/api-client";
 import type { AccountListResponse, AccountResponse } from "@/lib/api/types.gen";
+import { useItemAction } from "@/lib/use-item-action";
 import { archiveAccount } from "../api";
 import { AccountListItem } from "./AccountListItem";
 import { ArchivedAccounts } from "./ArchivedAccounts";
 
-/** 一项动作的失败说明和它所属的账户，显示在这一项旁边（WEB-U17）。 */
-interface ActionError {
-  accountId: string;
-  message: string;
-}
-
 /**
  * 账户管理（设计 4.2）：正常的账户一行一个（共用的 `AccountListItem`），
  * 每项可以编辑和归档；已归档的一栏折起来，交给 `ArchivedAccounts`。
- * 归档是客户端动作：先确认，接口成功后 `router.refresh()` 让服务端页面
- * 重新取数；失败时把接口的说明显示在这一项旁边，不自己写死文案。
+ * 归档是客户端动作：先确认，成功后刷新服务端的取数、失败时把接口的说明
+ * 显示在这一项旁边（「动作失败」的骨架在共用的 `useItemAction` 里）。
  */
 export function AccountManageList({
   accounts,
@@ -29,26 +21,10 @@ export function AccountManageList({
   accounts: AccountListResponse;
 }) {
   const ledger = useCurrentLedger();
-  const router = useRouter();
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<ActionError | null>(null);
+  const { pendingId, actionError, run } = useItemAction();
 
-  const archive = async (account: AccountResponse) => {
-    setPendingId(account.id);
-    setActionError(null);
-    try {
-      await archiveAccount(ledger.id, account.id);
-      // 服务端重新取数后，这一项从正常的列表挪进已归档的一栏
-      router.refresh();
-    } catch (error) {
-      setActionError({
-        accountId: account.id,
-        message: error instanceof ApiError ? error.message : "请求没有成功",
-      });
-    } finally {
-      setPendingId(null);
-    }
-  };
+  const archive = (account: AccountResponse) =>
+    run(account.id, () => archiveAccount(ledger.id, account.id));
 
   // 接口已经按 sortOrder、创建时间排好，前端只按状态分成两组，不再排
   const active = accounts.items.filter(
@@ -85,7 +61,7 @@ export function AccountManageList({
                 account={account}
                 actions={
                   <>
-                    {actionError?.accountId === account.id && (
+                    {actionError?.id === account.id && (
                       <Typography.Text type="danger">
                         {actionError.message}
                       </Typography.Text>

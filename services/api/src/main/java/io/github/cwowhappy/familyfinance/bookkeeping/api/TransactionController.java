@@ -7,6 +7,8 @@ import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.RecordTrans
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionDefaultsResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionResponse;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -18,7 +20,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -66,28 +73,65 @@ public class TransactionController {
   }
 
   /**
-   * 流水的列表（FS-TXN-05，TXN-I05 到 I09）：按交易日期倒序、记账时间倒序、标识倒序； {@code accountId} 带了它只看一个账户的流水（转出转入都算）。
+   * 流水的列表（FS-TXN-05，TXN-I05 到 I09；F-003 的查找 SRCH-I04 到 I28）：按交易日期倒序、记账时间倒序、标识倒序； 条件之间是“并且” （设计 2.3
+   * 节），可多选的 {@code accountId}、{@code categoryId}、{@code type} 之内是“或者”—— 同一个参数重复出现就全收（决策 08： {@code
+   * accountId} 从单个改成可重复，只传一个的调用方不受影响）。关键词最长 200，日期和金额的区间前后颠倒 由应用服务拦成 {@code VALIDATION_FAILED} 的
+   * {@code RANGE}。响应在总数之外带收入、支出两个合计。
    *
-   * <p>operationId 显式声明：不占“list”这个名字，别的列表接口生成的 {@code operationId} 不会被顺延改名（API-C01）。 页码和每页条数的约束不满足时
-   * Spring 抛 {@code HandlerMethodValidationException}（这个版本不需要 {@code @Validated}， 由 {@code
-   * GlobalExceptionHandler} 转成 422，TXN-I08）。
+   * <p>operationId 显式声明：不占“list”这个名字，别的列表接口生成的 {@code operationId} 不会被顺延改名（API-C01）。 约束不满足时 Spring
+   * 抛 {@code HandlerMethodValidationException}（这个版本不需要 {@code @Validated}， 由 {@code
+   * GlobalExceptionHandler} 转成 422，TXN-I08）； 参数的值转换不了（类型、标识、日期的写法不对）抛 {@code
+   * MethodArgumentTypeMismatchException}， 也是 422（SRCH-I26）。日期参数没有可参照的先例， 显式声明 ISO 的 {@code
+   * yyyy-MM-dd}。
+   *
+   * <p>{@code TransactionFilter.of} 在这里调（接口边缘的规范化），应用服务收的是规范化的条件。接口层可以引用领域类型 （代码规范 3.6 说的是应用服务返回给
+   * Controller 的一律是 DTO，入参不受这条限制）。
    *
    * @param current 当前的用户
    * @param ledgerId 账本的标识，从路径里取
-   * @param accountId 只看一个账户的流水时传，可空
+   * @param accountId 只看这些账户的流水（转出转入都算），可空、可重复
+   * @param categoryId 只看这些分类及其下级（含已隐藏的下级）的流水，可空、可重复
+   * @param type 只看这些类型的流水，可空、可重复
+   * @param keyword 备注或分类、账户名称的包含，不区分大小写，最长 200 字，可空
+   * @param dateFrom 交易日期区间的起点，闭区间，可空
+   * @param dateTo 交易日期区间的终点，闭区间，可空
+   * @param amountMin 原币金额区间的起点，闭区间，可空
+   * @param amountMax 原币金额区间的终点，闭区间，可空
+   * @param principal 本金往来：{@code true} 只看是，{@code false} 只看不是，可空是全部
    * @param page 第几页，从 1 起
    * @param pageSize 每页几条，默认 20，最大 100
-   * @return 一页交易和总数
+   * @return 一页交易、总数和两个合计
    */
   @Operation(operationId = "listTransactions")
   @GetMapping(PATH_TRANSACTIONS)
   public TransactionListResponse list(
       CurrentUser current,
       @PathVariable UUID ledgerId,
-      @RequestParam(required = false) UUID accountId,
+      @RequestParam(required = false) List<UUID> accountId,
+      @RequestParam(required = false) List<UUID> categoryId,
+      @RequestParam(required = false) List<TransactionType> type,
+      @RequestParam(required = false) @Size(max = 200) String keyword,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate dateFrom,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate dateTo,
+      @RequestParam(required = false) BigDecimal amountMin,
+      @RequestParam(required = false) BigDecimal amountMax,
+      @RequestParam(required = false) Boolean principal,
       @RequestParam(defaultValue = "1") @Min(1) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize) {
-    return transactionService.list(current.userId(), ledgerId, accountId, page, pageSize);
+    TransactionFilter filter =
+        TransactionFilter.of(
+            accountId,
+            categoryId,
+            type,
+            keyword,
+            dateFrom,
+            dateTo,
+            amountMin,
+            amountMax,
+            principal);
+    return transactionService.list(current.userId(), ledgerId, filter, page, pageSize);
   }
 
   /**

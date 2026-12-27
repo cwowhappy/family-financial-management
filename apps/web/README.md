@@ -48,7 +48,9 @@ apps/web/
 │   │   ├── account-settings/       修改密码、会话列表
 │   │   ├── ledger/                 账本概览、账本切换、首页的账户总览
 │   │   ├── accounts/               资金账户：合计、列表、添加和编辑的表单
-│   │   ├── transactions/           流水：列表、详情、记一笔、转账（带幂等键）
+│   │   ├── categories/             分类与标签的管理页，新增、编辑、合并分类的页面
+│   │   ├── tags/                   标签的管理
+│   │   ├── transactions/           流水：带筛选的列表、详情、记一笔、转账（带幂等键）
 │   │   ├── app-shell/              登录后的页头、导航、用户菜单
 │   │   └── system-status/          登录页页脚的接口服务状态
 │   ├── components/                 多个功能共用的组件（按需新建）
@@ -64,9 +66,12 @@ apps/web/
 │   │   ├── amount-rules.ts         金额的格式和校验，各表单共用一份
 │   │   ├── format-amount.ts        金额的显示格式（千分位、保留两位）
 │   │   ├── ledger-date.ts          账本时区（Asia/Shanghai）的“今天”
+│   │   ├── query-params.ts         地址栏参数的读法（只该有一个值的取第一个，可重复的全收）
+│   │   ├── use-form-submit.ts      表单提交的骨架：提交中不再提交，成功失败都复位
+│   │   ├── use-item-action.ts      列表上单项动作的失败状态
 │   │   └── api/types.gen.ts        从 OpenAPI 生成的类型（纳入版本管理，不手改）
 │   └── proxy.ts                    内容安全策略：每个请求生成 nonce
-├── e2e/                            端到端测试：登录、冒烟、记第一笔账、日常记账、转账的用例和公共的辅助
+├── e2e/                            端到端测试：登录、冒烟、记第一笔账、日常记账、转账、分类与流水查找的用例和公共的辅助
 ├── Dockerfile                      镜像的构建，见[部署](../../deploy/README.md)
 ├── next.config.ts
 ├── eslint.config.mjs
@@ -83,6 +88,7 @@ apps/web/
 - 页面里不直接写 `fetch`，一律走 `src/lib/api-client.ts`：同源的 `/api/v1`、Cookie、超时、错误的转换都在那里。接口返回的错误会转换成 `ApiError`，它的 `message` 可以直接展示给用户。
 - 服务端渲染时要取数，用 `src/lib/server-request.ts`：它走容器网络里的内部地址，并带上用户的 Cookie。
 - 金额在接口里是字符串，原样接收，不用浮点数；输入用文本框加共用的校验规则（`src/lib/amount-rules.ts`，整数最多 15 位、小数最多两位、要大于 0），显示用 `src/lib/format-amount.ts` 的 `formatAmount`。业务日期的“今天”按账本的时区（Asia/Shanghai）算（`src/lib/ledger-date.ts`），不用浏览器本机的日期。
+- 读地址栏的参数统一用 `src/lib/query-params.ts`（只该有一个值的取第一个、可重复的全收），不各写一份。
 - 不写 `console`：生产构建不输出控制台的日志，ESLint 会拦下（[安全设计](../../docs/technical/安全设计.md)第 7 章）。
 
 ### 组件库、表单和数据请求

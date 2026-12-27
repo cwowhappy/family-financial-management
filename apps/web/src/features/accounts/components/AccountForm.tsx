@@ -21,6 +21,7 @@ import {
   positiveAmount,
 } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
+import { useFormSubmit } from "@/lib/use-form-submit";
 import type {
   AccountResponse,
   CreateAccountRequest,
@@ -122,7 +123,6 @@ export function AccountForm({
   const ledger = useCurrentLedger();
   const router = useRouter();
   const [form] = Form.useForm<AccountFormValues>();
-  const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [openingTransactions, setOpeningTransactions] =
     useState<OpeningTransactionsError | null>(null);
@@ -172,31 +172,31 @@ export function AccountForm({
           minPaymentRatio: "10",
         };
 
-  const submit = async (values: AccountFormValues) => {
-    setPending(true);
-    setFormError(null);
-    setOpeningTransactions(null);
-    const shared = {
-      name: values.name,
-      type: values.type,
-      currency: values.currency,
-      icon: values.icon,
-      openingBalance: values.openingBalance,
-      openingDate: values.openingDate,
-    };
-    // 条款字段只在信用卡的请求里出现：从信用卡改成别的类型时正文里不带
-    // （缺省的比例（选填）由接口按 10% 补，空着就不传）
-    const creditTerms = isCredit
-      ? {
-          creditLimit: values.creditLimit,
-          statementDay: Number(values.statementDay),
-          dueDay: Number(values.dueDay),
-          ...(values.minPaymentRatio?.trim()
-            ? { minPaymentRatio: ratioOf(values.minPaymentRatio) }
-            : {}),
-        }
-      : {};
-    try {
+  const { pending, submit } = useFormSubmit<AccountFormValues>({
+    // 只管发请求和成功之后的事（跳转、刷新）
+    onSubmit: async (values) => {
+      setFormError(null);
+      setOpeningTransactions(null);
+      const shared = {
+        name: values.name,
+        type: values.type,
+        currency: values.currency,
+        icon: values.icon,
+        openingBalance: values.openingBalance,
+        openingDate: values.openingDate,
+      };
+      // 条款字段只在信用卡的请求里出现：从信用卡改成别的类型时正文里不带
+      // （缺省的比例（选填）由接口按 10% 补，空着就不传）
+      const creditTerms = isCredit
+        ? {
+            creditLimit: values.creditLimit,
+            statementDay: Number(values.statementDay),
+            dueDay: Number(values.dueDay),
+            ...(values.minPaymentRatio?.trim()
+              ? { minPaymentRatio: ratioOf(values.minPaymentRatio) }
+              : {}),
+          }
+        : {};
       if (mode === "create") {
         const body: CreateAccountRequest = { ...shared, ...creditTerms };
         await createAccount(ledger.id, body);
@@ -211,8 +211,9 @@ export function AccountForm({
       // 成功后回到账户管理，刷新让服务端重新取数（设计 4.2）
       router.push("/accounts");
       router.refresh();
-    } catch (error) {
-      setPending(false);
+    },
+    // 失败时错误的落位（WEB-U15、WEB-U16 各有自己的位置）
+    onError: (error) => {
       if (!(error instanceof ApiError)) {
         setFormError("请求没有成功");
         return;
@@ -231,8 +232,8 @@ export function AccountForm({
         return;
       }
       setFormError(applyApiErrorToForm(form, error, FIELDS));
-    }
-  };
+    },
+  });
 
   return (
     <>

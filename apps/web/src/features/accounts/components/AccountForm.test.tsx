@@ -1,5 +1,11 @@
 import type { ReactElement } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
@@ -62,7 +68,7 @@ async function chooseIcon(user: UserEvent, icon: string) {
   await user.click(await screen.findByRole("option", { name: icon }));
 }
 
-describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16）", () => {
+describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16、WEB-U19）", () => {
   beforeEach(() => {
     vi.mocked(createAccount).mockReset();
     vi.mocked(updateAccount).mockReset();
@@ -366,5 +372,38 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16）", () => {
     expect(body).not.toHaveProperty("statementDay");
     expect(body).not.toHaveProperty("dueDay");
     expect(body).not.toHaveProperty("minPaymentRatio");
+  });
+
+  it("提交中再触发一次提交事件（回车会派发的 submit 事件，这里直接注入）：接口只被调一次，成功后照旧回到账户管理（WEB-U19）", async () => {
+    const user = userEvent.setup();
+    let resolveSubmit!: (value: AccountResponse) => void;
+    vi.mocked(createAccount).mockImplementation(
+      () =>
+        new Promise<AccountResponse>((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+    const view = renderForm(<AccountForm mode="create" />);
+
+    await user.type(screen.getByLabelText("名称"), "钱包现金");
+    // 在输入框里按回车提交（隐式提交会去点默认的提交按钮）
+    await user.type(screen.getByLabelText("名称"), "{enter}");
+    await waitFor(() => expect(createAccount).toHaveBeenCalledTimes(1));
+    // 提交函数还没有返回时再触发一次提交：把回车会派发的 submit 事件直接
+    // 派发到表单上（这一刻按钮已禁用，不经过按钮）——函数上的护栏要挡的正是这条路
+    const formElement = view.container.querySelector("form");
+    expect(formElement).not.toBeNull();
+    fireEvent.submit(formElement as HTMLFormElement);
+    // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(createAccount).toHaveBeenCalledTimes(1);
+
+    resolveSubmit(anAccount());
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/accounts"));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

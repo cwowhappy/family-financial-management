@@ -44,11 +44,13 @@ public interface TransactionRepository {
   Optional<RecordedRefs> findLastRecorded(UUID ledgerId, UUID userId, TransactionType type);
 
   /**
-   * 流水列表的一页（FS-TXN-05 处理逻辑第 3 步；接口设计 3.6）：不含已删除的；{@code accountId} 不为空时转出和转入都算（按账户看流水，进和出都是它上面的交易）；
-   * 排序固定是交易日期倒序、记账时间倒序、标识倒序（TXN-D06：日期和记账时间都相同时按标识兜底）， 翻页由 {@code page}（从 0 起）和 {@code pageSize}
-   * 控制；总数按同样的条件算。
+   * 流水的查找（FS-TXN-05；F-003 设计 1.4 节）：按传入的条件（之间是“并且”、为空的项不筛）返回一页和合计。 不含已删除的；分类的条件是应用服务已经展开成含下级的集合（决策
+   * 03）；账户的条件转出和转入都算； 合计是全部符合条件的结果（不是当前页）的本位币金额（决策 02），转账不计、没有符合条件的行时两个合计是 0.00。
+   *
+   * <p>排序固定是交易日期倒序、记账时间倒序、标识倒序（TXN-D06：日期和记账时间都相同时按标识兜底）， 翻页由 {@code page}（从 0 起）和 {@code pageSize}
+   * 控制；总数和两个合计按同样的条件算（三条查询共用同一组条件，决策 01）。
    */
-  TransactionPage findAllByLedgerId(UUID ledgerId, UUID accountId, int page, int pageSize);
+  TransactionSearchPage search(UUID ledgerId, TransactionFilter filter, int page, int pageSize);
 
   /**
    * 期初日期要挪到 {@code openingDate} 时受影响的交易（FS-ACT-02 异常第 1 条，ACT-I33 的口径）：
@@ -64,4 +66,33 @@ public interface TransactionRepository {
    * 每一批删哪些是确定的；返回这一批删掉的行数（一批删了 0 行就是删完了）。
    */
   int deleteDeletedBefore(Instant threshold, int limit);
+
+  /**
+   * 把 {@code fromCategoryId} 名下的交易全部改归 {@code toCategoryId}（合并分类，F-003 设计 1.4 节；决策 05）：
+   * 含已删除但还没清除的（条件里不过滤 {@code deletedAt}，F-002 遗留的“已删除的交易”一条），返回改了几笔。
+   *
+   * <p>批量更新（{@code @Modifying} 的 JPQL）绕过持久化上下文，所在事务的两侧都要守： 读侧——不要把 {@link Transaction}
+   * 的聚合当成最新的来读，要最新值就从数据库再读，或者用返回的行数而不是聚合的字段（合并的编排 Task 6 会用到）； 写侧——不要在同一个事务里先改动并保存 {@link
+   * Transaction} 的聚合再调批量更新：挂着的写要等提交时才刷出去（{@code @Modifying} 默认不先 flush）， 会把批量更新刚写的行又盖回去（按设计，
+   * 合并和重算只经批量更新碰交易的行，所以不加 {@code flushAutomatically}）。
+   */
+  int recategorize(UUID ledgerId, UUID fromCategoryId, UUID toCategoryId);
+
+  /**
+   * 把 {@code categoryId} 名下交易的本金金额全部置成等于金额（改了分类的本金往来标记为真之后、合并到带标记的目标之后， F-003 设计 1.4 节；决策
+   * 05）：含已删除但还没清除的，返回改了几笔。绕过持久化上下文的说明同 {@link #recategorize}。
+   */
+  int applyPrincipalAmount(UUID ledgerId, UUID categoryId);
+
+  /**
+   * 把 {@code categoryId} 名下交易的本金金额全部置成空（改了分类的本金往来标记为假之后、合并到不带标记的目标之后， F-003 设计 1.4 节；决策
+   * 05）：含已删除但还没清除的，返回改了几笔。绕过持久化上下文的说明同 {@link #recategorize}。
+   */
+  int clearPrincipalAmount(UUID ledgerId, UUID categoryId);
+
+  /**
+   * 这个分类名下有没有交易（F-003；删除分类之前的核对，CAT_HAS_TRANSACTIONS）： 含已删除但还没清除的（先例 {@link
+   * #existsByAccount}，全局约束的“已删除的交易”一条）。
+   */
+  boolean existsByCategory(UUID ledgerId, UUID categoryId);
 }

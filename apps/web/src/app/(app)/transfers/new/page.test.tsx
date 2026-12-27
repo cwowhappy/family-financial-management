@@ -146,7 +146,7 @@ describe("转账页", () => {
     expect(recordTransaction).toHaveBeenCalledTimes(1);
   });
 
-  it("next 是数组时当没传，提交成功后回到首页", async () => {
+  it("next 是数组时取第一个，提交成功后回到 /transactions", async () => {
     requireUser.mockResolvedValue(aUser());
     mockFetches();
     recordTransaction.mockResolvedValue(aTransaction());
@@ -158,7 +158,23 @@ describe("转账页", () => {
     await user.type(screen.getByLabelText("金额"), "60");
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
+    expect(recordTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("next 重复出现时取第一个：?next=a&next=b 按 a，提交成功后回到 /transactions", async () => {
+    requireUser.mockResolvedValue(aUser());
+    mockFetches();
+    recordTransaction.mockResolvedValue(aTransaction());
+
+    await renderPage({ next: ["/transactions", "/"] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "转入账户" }));
+    await user.click(await screen.findByRole("option", { name: "B" }));
+    await user.type(screen.getByLabelText("金额"), "60");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
     expect(recordTransaction).toHaveBeenCalledTimes(1);
   });
 });

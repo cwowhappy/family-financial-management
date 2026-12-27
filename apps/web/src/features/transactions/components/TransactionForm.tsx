@@ -9,6 +9,8 @@ import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type
 import { plainAmount } from "@/lib/amount-rules";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
+import { safeNextPath } from "@/lib/routing";
+import { useFormSubmit } from "@/lib/use-form-submit";
 import type {
   AccountResponse,
   CategoryResponse,
@@ -36,21 +38,24 @@ import {
  *
  * 这一笔现在用的账户或分类即使后来不可用了（归档、隐藏），也保留为选中的
  * 选项、提交时原样带回（需求第 40 条：接口只检查改动过的引用）。提交成功后
- * 回到流水列表并刷新；接口的错误照 AccountForm 的写法落回表单。
+ * 回到流水列表并刷新——`next` 是列表放进地址里的返回地址（需求第 43 条），
+ * 不是站内路径或缺省时回 `/transactions`；接口的错误照 AccountForm 的写法落
+ * 回表单。
  */
 export function TransactionForm({
   transaction,
   accounts,
   categories,
+  next,
 }: {
   transaction: TransactionResponse;
   accounts: AccountResponse[];
   categories: CategoryResponse[];
+  next?: string;
 }) {
   const ledger = useCurrentLedger();
   const router = useRouter();
   const [form] = Form.useForm<TransactionFormValues>();
-  const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const isTransfer = transaction.type === "TRANSFER";
@@ -92,44 +97,47 @@ export function TransactionForm({
     note: transaction.note ?? undefined,
   };
 
-  const submit = async (values: TransactionFormValues) => {
-    setPending(true);
-    setFormError(null);
-    // 类型带这一笔原来的值（WEB-U12：类型的控件是禁用的，接口也不接受别的值）；
-    // 金额原样作为字符串（设计 4.3）；备注空着就不传（照 AccountForm 的比例字段）
-    const shared = {
-      type: transaction.type,
-      amount: values.amount,
-      transactionDate: values.transactionDate,
-    };
-    const note = values.note && values.note.trim() ? { note: values.note } : {};
-    const body: TransactionFormBody = isTransfer
-      ? {
-          ...shared,
-          fromAccountId: values.fromAccountId,
-          toAccountId: values.toAccountId,
-          ...note,
-        }
-      : {
-          ...shared,
-          accountId: values.accountId,
-          categoryId: values.categoryId,
-          ...note,
-        };
-    try {
+  const { pending, submit } = useFormSubmit<TransactionFormValues>({
+    // 只管发请求和成功之后的事（跳转、刷新）
+    onSubmit: async (values) => {
+      setFormError(null);
+      // 类型带这一笔原来的值（WEB-U12：类型的控件是禁用的，接口也不接受别的值）；
+      // 金额原样作为字符串（设计 4.3）；备注空着就不传（照 AccountForm 的比例字段）
+      const shared = {
+        type: transaction.type,
+        amount: values.amount,
+        transactionDate: values.transactionDate,
+      };
+      const note =
+        values.note && values.note.trim() ? { note: values.note } : {};
+      const body: TransactionFormBody = isTransfer
+        ? {
+            ...shared,
+            fromAccountId: values.fromAccountId,
+            toAccountId: values.toAccountId,
+            ...note,
+          }
+        : {
+            ...shared,
+            accountId: values.accountId,
+            categoryId: values.categoryId,
+            ...note,
+          };
       await updateTransaction(ledger.id, transaction.id, body);
-      // 成功后回到流水列表，刷新让服务端重新取数（设计 4.2）
-      router.push("/transactions");
+      // 成功后回到流水列表（带了 next 时是带条件的列表地址），刷新让服务端
+      // 重新取数（设计 4.2）
+      router.push(safeNextPath(next, "/transactions"));
       router.refresh();
-    } catch (error) {
-      setPending(false);
+    },
+    // 失败时错误的落位
+    onError: (error) => {
       if (!(error instanceof ApiError)) {
         setFormError("请求没有成功");
         return;
       }
       setFormError(applyApiErrorToForm(form, error, TRANSACTION_FIELDS));
-    }
-  };
+    },
+  });
 
   return (
     <>

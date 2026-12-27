@@ -1,36 +1,35 @@
 package io.github.cwowhappy.familyfinance.bookkeeping;
 
+import static io.github.cwowhappy.familyfinance.support.IntegrationHttp.suffix;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.cwowhappy.familyfinance.account.api.SessionCookies;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CategoryListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CategoryResponse;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
-import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
+import io.github.cwowhappy.familyfinance.support.IntegrationHttp;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
-import io.github.cwowhappy.familyfinance.support.TestNames;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -56,21 +55,160 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private ObjectMapper objectMapper;
 
-  private final HttpClient client = HttpClient.newHttpClient();
+  @Autowired private CategoryRepository categoryRepository;
+
+  private IntegrationHttp http;
+
+  @BeforeEach
+  void setUpHttp() {
+    http = IntegrationHttp.create(port, objectMapper);
+  }
 
   @AfterEach
   void resetClock() {
     TestClock.reset();
   }
 
+  // ---------------------------------------------------------------- CAT-I01 到 I06（F-003）
+
+  @Test
+  @DisplayName("没有登录时分类列表是 401（CAT-I01）")
+  void categoriesWithoutLoginAreUnauthorized() throws Exception {
+    HttpResponse<String> response = http.get(categoriesPath(UUID.randomUUID()), null);
+
+    http.assertError(response, 401, "UNAUTHORIZED");
+  }
+
+  @Test
+  @DisplayName("必须先改密码时，分类列表是 403、ACC_PASSWORD_CHANGE_REQUIRED（CAT-I02）")
+  void mustChangePasswordBlocksCategories() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("catr" + suffix(), true);
+
+    HttpResponse<String> response = http.get(categoriesPath(account.ledgerId()), account.token());
+
+    http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+  }
+
+  @Test
+  @DisplayName("别人的账本：带和不带 includeHidden 都是 403，正文里没有任何分类的字段（CAT-I03）")
+  void othersLedgerCategoriesAre403WithoutData() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("catr" + suffix());
+    TestAccounts.TestAccount li = testAccounts.create("catr" + suffix());
+
+    HttpResponse<String> plain = http.get(categoriesPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> withHidden =
+        http.get(categoriesPath(li.ledgerId()) + "?includeHidden=true", zhang.token());
+
+    ErrorResponse plainBody = http.assertError(plain, 403, "FORBIDDEN");
+    assertThat(plainBody.message()).isEqualTo("没有权限做这个操作");
+    http.assertError(withHidden, 403, "FORBIDDEN");
+    assertThat(http.bodyKeys(plain))
+        .containsExactlyInAnyOrder("code", "message", "details", "requestId");
+    assertThat(http.bodyKeys(withHidden))
+        .containsExactlyInAnyOrder("code", "message", "details", "requestId");
+  }
+
+  @Test
+  @DisplayName("刚建的账本看到 53 个预置分类：都是预置、状态正常、一级（CAT-I04）")
+  void freshLedgerListsPresetCategoriesWithStatusAndPreset() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("catr" + suffix());
+
+    CategoryListResponse body = listCategories(account);
+
+    assertThat(body.items()).hasSize(53);
+    assertThat(body.items())
+        .allSatisfy(item -> {
+          assertThat(item.isPreset()).as("%s 的 isPreset", item.name()).isTrue();
+          assertThat(item.status()).as("%s 的 status", item.name()).isEqualTo(CategoryStatus.ACTIVE);
+          assertThat(item.parentId()).as("%s 的 parentId", item.name()).isNull();
+        });
+    // 收入在前、支出在后，同一类型里按 sortOrder：整条列表按类型、排序值（I05 排序值相同的再按标识）有序；
+    // 预置的收入 24 项、支出 29 项（《总览》5.1 节），收入段恰好在前 24 项
+    assertThat(body.items()).isSortedAccordingTo(listOrder());
+    assertThat(body.items().stream().filter(item -> item.type() == CategoryType.INCOME).toList())
+        .hasSize(24);
+    assertThat(body.items().stream().filter(item -> item.type() == CategoryType.EXPENSE).toList())
+        .hasSize(29);
+    assertThat(body.items().get(23).type()).isEqualTo(CategoryType.INCOME);
+    assertThat(body.items().get(24).type()).isEqualTo(CategoryType.EXPENSE);
+    // 《总览》5.1 节的两个标记：餐饮两个标记都是假；利息收入、租金收入是被动收入；收回借款带本金往来
+    CategoryResponse dining = categoryByName(body.items(), "餐饮");
+    assertThat(dining.isPassiveIncome()).isFalse();
+    assertThat(dining.isPrincipalFlow()).isFalse();
+    assertThat(categoryByName(body.items(), "利息收入").isPassiveIncome()).isTrue();
+    assertThat(categoryByName(body.items(), "租金收入").isPassiveIncome()).isTrue();
+    assertThat(categoryByName(body.items(), "收回借款").isPrincipalFlow()).isTrue();
+  }
+
+  @Test
+  @DisplayName("带 includeHidden 的列表：已隐藏的预置和自定义的都在，字段照实（CAT-I05）")
+  void includeHiddenReturnsHiddenPresetAndCustomCategories() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("catr" + suffix());
+    UUID ledgerId = account.ledgerId();
+    UUID dining = categoryId(ledgerId, "餐饮");
+    // 隐藏预置的宠物；自定义咖啡（一级支出、排序 30）和早茶（挂在餐饮下、排序 1）
+    hideCategory(ledgerId, "宠物");
+    createCustomCategory(ledgerId, account.userId(), CategoryType.EXPENSE, "咖啡", null, 30);
+    createCustomCategory(ledgerId, account.userId(), CategoryType.EXPENSE, "早茶", dining, 1);
+
+    HttpResponse<String> response =
+        http.get(categoriesPath(ledgerId) + "?includeHidden=true", account.token());
+    assertThat(response.statusCode()).isEqualTo(200);
+    CategoryListResponse body = http.read(response, CategoryListResponse.class);
+
+    assertThat(body.items()).hasSize(55);
+    CategoryResponse pet = categoryByName(body.items(), "宠物");
+    assertThat(pet.status()).isEqualTo(CategoryStatus.HIDDEN);
+    assertThat(pet.isPreset()).isTrue();
+    CategoryResponse coffee = categoryByName(body.items(), "咖啡");
+    assertThat(coffee.isPreset()).isFalse();
+    assertThat(coffee.status()).isEqualTo(CategoryStatus.ACTIVE);
+    assertThat(coffee.sortOrder()).isEqualTo(30);
+    CategoryResponse morningTea = categoryByName(body.items(), "早茶");
+    assertThat(morningTea.isPreset()).isFalse();
+    assertThat(morningTea.parentId()).isEqualTo(dining);
+    // 收入在前、支出在后，同一类型里按 sortOrder、排序值相同的（餐饮和它下面的早茶都是 1）再按标识
+    assertThat(body.items()).isSortedAccordingTo(listOrder());
+  }
+
+  /**
+   * 分类列表的次序（设计 2.1 节）：类型按枚举的声明顺序（收入在前、支出在后），同一类型里按 {@code sortOrder}， 排序值相同的再按标识——整条列表是一个 {@code
+   * Comparator}，用例里对它断言有序。
+   */
+  private static Comparator<CategoryResponse> listOrder() {
+    return Comparator.comparing((CategoryResponse item) -> item.type())
+        .thenComparingInt(CategoryResponse::sortOrder)
+        .thenComparing(CategoryResponse::id);
+  }
+
+  @Test
+  @DisplayName("includeHidden=false 只有正常的；值不是布尔是 422、includeHidden/INVALID_FORMAT（CAT-I06）")
+  void includeHiddenFalseListsOnlyActiveAndBadValueIsRejected() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("catr" + suffix());
+    hideCategory(account.ledgerId(), "宠物");
+
+    HttpResponse<String> explicitFalse =
+        http.get(categoriesPath(account.ledgerId()) + "?includeHidden=false", account.token());
+    assertThat(explicitFalse.statusCode()).isEqualTo(200);
+    CategoryListResponse body = http.read(explicitFalse, CategoryListResponse.class);
+    assertThat(body.items()).hasSize(52);
+
+    HttpResponse<String> badValue =
+        http.get(categoriesPath(account.ledgerId()) + "?includeHidden=abc", account.token());
+    ErrorResponse error = http.assertError(badValue, 422, "VALIDATION_FAILED");
+    assertThat(error.details()).hasSize(1);
+    assertThat(error.details().getFirst().field()).isEqualTo("includeHidden");
+    assertThat(error.details().getFirst().code()).isEqualTo("INVALID_FORMAT");
+  }
+
   @Test
   @DisplayName("没有登录时分类和默认值都是 401（TXN-I51）")
   void bothEndpointsRequireLogin() throws Exception {
-    HttpResponse<String> categories = get(categoriesPath(UUID.randomUUID()), null);
-    HttpResponse<String> defaults = get(defaultsPath(UUID.randomUUID()), null);
+    HttpResponse<String> categories = http.get(categoriesPath(UUID.randomUUID()), null);
+    HttpResponse<String> defaults = http.get(defaultsPath(UUID.randomUUID()), null);
 
-    assertError(categories, 401, "UNAUTHORIZED");
-    assertError(defaults, 401, "UNAUTHORIZED");
+    http.assertError(categories, 401, "UNAUTHORIZED");
+    http.assertError(defaults, 401, "UNAUTHORIZED");
   }
 
   @Test
@@ -78,11 +216,11 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
   void mustChangePasswordBlocksBoth() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("txnc" + suffix(), true);
 
-    HttpResponse<String> categories = get(categoriesPath(account.ledgerId()), account.token());
-    HttpResponse<String> defaults = get(defaultsPath(account.ledgerId()), account.token());
+    HttpResponse<String> categories = http.get(categoriesPath(account.ledgerId()), account.token());
+    HttpResponse<String> defaults = http.get(defaultsPath(account.ledgerId()), account.token());
 
-    assertError(categories, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
-    assertError(defaults, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(categories, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    http.assertError(defaults, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
   }
 
   @Test
@@ -91,16 +229,16 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestAccounts.TestAccount zhang = testAccounts.create("txnc" + suffix());
     TestAccounts.TestAccount li = testAccounts.create("txnc" + suffix());
 
-    HttpResponse<String> categories = get(categoriesPath(li.ledgerId()), zhang.token());
-    HttpResponse<String> defaults = get(defaultsPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> categories = http.get(categoriesPath(li.ledgerId()), zhang.token());
+    HttpResponse<String> defaults = http.get(defaultsPath(li.ledgerId()), zhang.token());
 
-    ErrorResponse categoriesBody = assertError(categories, 403, "FORBIDDEN");
+    ErrorResponse categoriesBody = http.assertError(categories, 403, "FORBIDDEN");
     assertThat(categoriesBody.message()).isEqualTo("没有权限做这个操作");
-    ErrorResponse defaultsBody = assertError(defaults, 403, "FORBIDDEN");
+    ErrorResponse defaultsBody = http.assertError(defaults, 403, "FORBIDDEN");
     assertThat(defaultsBody.message()).isEqualTo("没有权限做这个操作");
-    assertThat(bodyKeys(categories))
+    assertThat(http.bodyKeys(categories))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
-    assertThat(bodyKeys(defaults))
+    assertThat(http.bodyKeys(defaults))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
   }
 
@@ -154,14 +292,53 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   /** 读自己的分类列表并断言是 200。 */
   private CategoryListResponse listCategories(TestAccounts.TestAccount owner) throws Exception {
-    HttpResponse<String> response = get(categoriesPath(owner.ledgerId()), owner.token());
+    HttpResponse<String> response = http.get(categoriesPath(owner.ledgerId()), owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), CategoryListResponse.class);
+    return http.read(response, CategoryListResponse.class);
   }
 
   /** 列表里第一个指定名称的分类。 */
   private CategoryResponse categoryByName(List<CategoryResponse> items, String name) {
     return items.stream().filter(item -> item.name().equals(name)).findFirst().orElseThrow();
+  }
+
+  /** 账本里第一个指定名称的分类的标识。 */
+  private UUID categoryId(UUID ledgerId, String name) {
+    return categoryRepository.findAllByLedgerId(ledgerId).stream()
+        .filter(category -> category.getName().equals(name))
+        .findFirst()
+        .orElseThrow()
+        .getId();
+  }
+
+  /** 造数：隐藏一个预置分类（不经接口，聚合加仓储，照 TransactionDefaultsIntegrationTest 的做法）。 */
+  private void hideCategory(UUID ledgerId, String name) {
+    Category category =
+        categoryRepository.findAllByLedgerId(ledgerId).stream()
+            .filter(candidate -> candidate.getName().equals(name))
+            .findFirst()
+            .orElseThrow();
+    category.hide(Instant.now());
+    categoryRepository.save(category);
+  }
+
+  /** 造数：直接建一个自定义分类（不经接口），名称、父分类和排序照参数。 */
+  private void createCustomCategory(
+      UUID ledgerId, UUID createdBy, CategoryType type, String name, UUID parentId, int sortOrder) {
+    Category category =
+        Category.create(
+            UUID.randomUUID(),
+            ledgerId,
+            type,
+            name,
+            Optional.ofNullable(parentId),
+            Optional.empty(),
+            false,
+            false,
+            createdBy,
+            sortOrder,
+            Instant.now());
+    categoryRepository.save(category);
   }
 
   private String categoriesPath(UUID ledgerId) {
@@ -170,45 +347,5 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   private String defaultsPath(UUID ledgerId) {
     return "/api/v1/ledgers/" + ledgerId + "/transaction-defaults";
-  }
-
-  /** 发一个带会话 Cookie 的 GET 请求；token 为空时不带。 */
-  private HttpResponse<String> get(String path, String token) throws Exception {
-    HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).GET();
-    if (token != null) {
-      builder.header(HttpHeaders.COOKIE, SessionCookies.NAME + "=" + token);
-    }
-    return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  private URI uri(String path) {
-    return URI.create("http://localhost:" + port + path);
-  }
-
-  /** 断言这是一个统一的错误响应，返回解析后的内容。 */
-  private ErrorResponse assertError(HttpResponse<String> response, int status, String code)
-      throws Exception {
-    assertThat(response.statusCode()).isEqualTo(status);
-    assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE))
-        .hasValueSatisfying(contentType -> assertThat(contentType).startsWith("application/json"));
-    ErrorResponse body = objectMapper.readValue(response.body(), ErrorResponse.class);
-    assertThat(body.code()).isEqualTo(code);
-    assertThat(body.message()).isNotBlank();
-    assertThat(body.details()).isNotNull();
-    assertThat(body.requestId())
-        .isEqualTo(response.headers().firstValue(RequestIdFilter.HEADER).orElse(null));
-    return body;
-  }
-
-  /** 把错误响应的正文解析成键的集合（“没有任何数据”的断言用）。 */
-  private Set<String> bodyKeys(HttpResponse<String> response) throws Exception {
-    return objectMapper
-        .readValue(response.body(), new TypeReference<java.util.Map<String, Object>>() {})
-        .keySet();
-  }
-
-  /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */
-  private static String suffix() {
-    return TestNames.randomSuffix();
   }
 }

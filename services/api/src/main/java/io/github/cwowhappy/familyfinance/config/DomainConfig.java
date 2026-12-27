@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.config;
 
 import io.github.cwowhappy.familyfinance.account.domain.service.PasswordPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.AccountBalanceDomainService;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
 import io.github.cwowhappy.familyfinance.shared.domain.MicrosecondClock;
@@ -54,5 +55,11 @@ public class DomainConfig {
   @Bean
   AccountBalanceDomainService accountBalanceDomainService() {
     return new AccountBalanceDomainService();
+  }
+
+  /** 分类跨聚合规则的领域服务（设计 1.2 节）。领域层不加 Spring 的注解，在这里装配（全局约束的分层一节）。 */
+  @Bean
+  CategoryPolicyDomainService categoryPolicyDomainService() {
+    return new CategoryPolicyDomainService();
   }
 }

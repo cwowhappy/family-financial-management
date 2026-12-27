@@ -18,12 +18,14 @@ import {
  * 这个文件每条用例自己注册一个账号，共 4 次，互不共用，也不在用例里
  * 为了取数据反复注册。注册次数的预算（口径见 playwright.config.ts、
  * global-setup.ts、auth.spec.ts 和 .github/workflows/ci.yml）：
- * - 本机一整套 8 次（auth.spec.ts 的 4 次 + 这里的 4 次；globalSetup
- *   的 1 次算在 auth 的 4 次里），本机不重试；
+ * - 本机一整套 9 次（auth.spec.ts 的 4 次 + 这里的 4 次 +
+ *   categories-and-search.spec.ts 的 1 次；globalSetup 的 1 次算在 auth
+ *   的 4 次里），本机不重试；
  * - 持续集成设了 E2E_BASE_URL，globalSetup 注册两个账号（共用、接口用
- *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 7 次，带重试
- *   最坏 11 次；合并后的全量是 10 次，带重试最坏 17 次，都在 20 以内
- *   （重试只加倍会注册的用例：E2E-02 加 1、E2E-03 加 2、本文件加 4）。
+ *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 8 次，带重试
+ *   最坏 13 次；合并后的全量是 11 次，带重试最坏 19 次，都在 20 以内
+ *   （重试只加倍会注册的用例：E2E-02 加 1、E2E-03 加 2、本文件加 4、
+ *   categories-and-search.spec.ts 的串行组整组重试加 1）。
  *
  * E2E-11 照操作流程 F-01 从注册页走起；E2E-12 到 E2E-14 经接口注册并
  * 造数（registerThroughApi、createAccountThroughApi），页面上再登录
@@ -143,6 +145,7 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await expect(page.getByText("共 1 笔")).toBeVisible();
     const entryRow = page.getByRole("link").filter({ hasText: "工资收入" });
     await entryRow.click();
+    await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
     await page.getByLabel("备注").fill("改过备注");
     await page.getByRole("button", { name: "保存" }).click();
 
@@ -152,9 +155,12 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await expect(savedRow).toContainText("改过备注");
     await expect(savedRow).toContainText("500.00");
 
-    // 再进详情，把金额改成 800
+    // 再进详情，把金额改成 800。地址先变、页面内容后换，按“金额”定位要
+    // 精确匹配：流水页的筛选栏（F-003）里也有带“金额”的输入框，子串匹配
+    // 会落在旧页面上
     await savedRow.click();
-    await page.getByLabel("金额").fill("800");
+    await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
+    await page.getByLabel("金额", { exact: true }).fill("800");
     await page.getByRole("button", { name: "保存" }).click();
 
     // 流水里这一行是 800.00，首页的合计是 1,800.00
@@ -168,10 +174,12 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     // 再进详情点“删除”，确认后列表里没有这一笔，余额回到 1000.00
     await page.getByRole("link", { name: "流水", exact: true }).click();
     await page.getByRole("link").filter({ hasText: "工资收入" }).click();
+    await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
     await page.getByRole("button", { name: "删除" }).click();
     await page.getByRole("button", { name: "确认删除" }).click();
     await expect(page).toHaveURL(/\/transactions$/);
-    await expect(page.getByText("还没有流水")).toBeVisible();
+    // 流水页默认只显示本月（F-003），这个月没有流水时的空态
+    await expect(page.getByText("本月还没有流水")).toBeVisible();
     await expect(
       page.getByRole("link").filter({ hasText: "工资收入" }),
     ).toHaveCount(0);

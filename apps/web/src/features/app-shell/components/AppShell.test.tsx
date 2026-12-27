@@ -49,7 +49,7 @@ function aLedger(): LedgerResponse {
 }
 
 describe("应用外壳", () => {
-  it("页头有产品名、四个导航项和账本的名称", () => {
+  it("页头有产品名、五个导航项和账本的名称", () => {
     renderShell(
       <AppShell user={aUser()} ledger={aLedger()}>
         <p>页面内容</p>
@@ -71,11 +71,15 @@ describe("应用外壳", () => {
       "href",
       "/accounts",
     );
+    expect(screen.getByRole("link", { name: "分类与标签" })).toHaveAttribute(
+      "href",
+      "/settings/categories",
+    );
     expect(screen.getByRole("link", { name: "设置" })).toHaveAttribute(
       "href",
       "/settings/account",
     );
-    // 导航的顺序：首页、流水、账户、设置（设计 4.2）
+    // 导航的顺序：首页、流水、账户、分类与标签、设置（设计 4.1）
     const navLinks = Array.from(
       screen.getByRole("navigation").querySelectorAll("a"),
     );
@@ -83,10 +87,29 @@ describe("应用外壳", () => {
       "首页",
       "流水",
       "账户",
+      "分类与标签",
       "设置",
     ]);
     expect(screen.getByText("我的账本")).toBeInTheDocument();
     expect(screen.getByText("页面内容")).toBeInTheDocument();
+  });
+
+  it("WEB-U30：导航在账户后面有分类与标签，指向 /settings/categories", () => {
+    renderShell(
+      <AppShell user={aUser()} ledger={aLedger()}>
+        <p>页面内容</p>
+      </AppShell>,
+    );
+
+    const navLinks = Array.from(
+      screen.getByRole("navigation").querySelectorAll("a"),
+    );
+    const labels = navLinks.map((link) => link.textContent);
+    expect(labels.indexOf("分类与标签")).toBe(labels.indexOf("账户") + 1);
+    expect(screen.getByRole("link", { name: "分类与标签" })).toHaveAttribute(
+      "href",
+      "/settings/categories",
+    );
   });
 
   it("把当前账本交给子组件的客户端组件", () => {

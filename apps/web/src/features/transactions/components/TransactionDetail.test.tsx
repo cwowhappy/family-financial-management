@@ -1,5 +1,12 @@
 import type { ReactElement } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
@@ -29,6 +36,9 @@ const ACCOUNT_A_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
 const ACCOUNT_B_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51";
 const ACCOUNT_ARCHIVED_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c55";
 const CATEGORY_DINING_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
+const CATEGORY_BREAKFAST_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74";
+const CATEGORY_SOYMILK_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c75";
+const CATEGORY_HIDDEN_COFFEE_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c78";
 
 /** 造一个启用了人民币的账本。 */
 function aLedger(): LedgerResponse {
@@ -57,6 +67,28 @@ function expenseCategories() {
   return [aCategory({ id: CATEGORY_DINING_ID, name: "餐饮", type: "EXPENSE" })];
 }
 
+/**
+ * WEB-U20 的选项：餐饮 → 早餐 → 豆浆 三级。编辑页取分类的选项还是
+ * GET /categories（只有状态正常的），所以已隐藏的分类不在里面。
+ */
+function threeLevelCategories() {
+  return [
+    aCategory({ id: CATEGORY_DINING_ID, name: "餐饮", type: "EXPENSE" }),
+    aCategory({
+      id: CATEGORY_BREAKFAST_ID,
+      name: "早餐",
+      type: "EXPENSE",
+      parentId: CATEGORY_DINING_ID,
+    }),
+    aCategory({
+      id: CATEGORY_SOYMILK_ID,
+      name: "豆浆",
+      type: "EXPENSE",
+      parentId: CATEGORY_BREAKFAST_ID,
+    }),
+  ];
+}
+
 /** 测试用的渲染：表单要读当前账本的上下文，照账户表单的测试包一层。 */
 function renderDetail(ui: ReactElement) {
   return render(
@@ -76,7 +108,7 @@ async function changeAmountAndSave(user: UserEvent, amount: string) {
   await user.click(screen.getByRole("button", { name: "保存" }));
 }
 
-describe("流水详情（WEB-U12）", () => {
+describe("流水详情（WEB-U12、WEB-U19）", () => {
   beforeEach(() => {
     vi.mocked(updateTransaction).mockReset();
     vi.mocked(deleteTransaction).mockReset();
@@ -205,6 +237,44 @@ describe("流水详情（WEB-U12）", () => {
     expect(body.accountId).toBe(ACCOUNT_ARCHIVED_ID);
   });
 
+  it("这一笔的分类已隐藏时，选项里保留它并注明已隐藏、其余是状态正常的三级选项；提交时原样带回（WEB-U20、需求第 40 条）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    const hiddenCoffee = aTransaction({
+      id: TXN_ID,
+      amount: "30",
+      categoryId: CATEGORY_HIDDEN_COFFEE_ID,
+      categoryName: "咖啡",
+    });
+    renderDetail(
+      <TransactionDetail
+        transaction={hiddenCoffee}
+        accounts={cashAccounts()}
+        categories={threeLevelCategories()}
+      />,
+    );
+
+    // 当前值没有被清掉，作为选项保留并注明已隐藏
+    expect(screen.getByText("咖啡（已隐藏）")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    // 正常的选项按层级到三级，加上当前值的咖啡（已隐藏）；别的已隐藏分类不在
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "餐饮",
+      "　早餐",
+      "　　豆浆",
+      "咖啡（已隐藏）",
+    ]);
+
+    // 只改金额保存：接口只检查改动过的引用，正文的分类还是 咖啡
+    await changeAmountAndSave(user, "40");
+
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.amount).toBe("40");
+    expect(body.categoryId).toBe(CATEGORY_HIDDEN_COFFEE_ID);
+  });
+
   it("编辑转账时是转出、转入两个账户，没有分类；提交带 fromAccountId 和 toAccountId", async () => {
     const user = userEvent.setup();
     vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
@@ -300,6 +370,46 @@ describe("流水详情（WEB-U12）", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("编辑表单提交中再触发一次提交事件（回车会派发的 submit 事件，这里直接注入）：接口只被调一次，成功后照旧回到列表（WEB-U19）", async () => {
+    const user = userEvent.setup();
+    let resolveSubmit!: (value: TransactionResponse) => void;
+    vi.mocked(updateTransaction).mockImplementation(
+      () =>
+        new Promise<TransactionResponse>((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+    const view = renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "15");
+    // 在输入框里按回车提交（隐式提交会去点默认的提交按钮）
+    await user.type(screen.getByLabelText("金额"), "{enter}");
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    // 提交函数还没有返回时再触发一次提交：把回车会派发的 submit 事件直接
+    // 派发到表单上（这一刻按钮已禁用，不经过按钮）——函数上的护栏要挡的正是这条路
+    const formElement = view.container.querySelector("form");
+    expect(formElement).not.toBeNull();
+    fireEvent.submit(formElement as HTMLFormElement);
+    // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(updateTransaction).toHaveBeenCalledTimes(1);
+
+    resolveSubmit(aTransaction());
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("点“删除”先出现确认，确认后才调删除的接口并回到列表（WEB-U12）", async () => {
     const user = userEvent.setup();
     vi.mocked(deleteTransaction).mockResolvedValue(undefined);
@@ -344,5 +454,73 @@ describe("流水详情（WEB-U12）", () => {
 
     expect(await screen.findByText("接口的说明")).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("详情之后回到带条件的列表（需求第 43 条，评审 H）", () => {
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  it("保存成功后回到 next 指的列表地址（评审 H）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        next="/transactions?q=午饭&page=2"
+      />,
+    );
+
+    await changeAmountAndSave(user, "15");
+
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/transactions?q=午饭&page=2"),
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("删除成功后回到 next 指的列表地址（评审 H）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(deleteTransaction).mockResolvedValue(undefined);
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        next="/transactions?q=午饭"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(await screen.findByRole("button", { name: "确认删除" }));
+
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/transactions?q=午饭"),
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("next 是站外地址时照 safeNextPath 的口径回退到 /transactions（评审 H）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        next="https://evil.example.com/list"
+      />,
+    );
+
+    await changeAmountAndSave(user, "15");
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

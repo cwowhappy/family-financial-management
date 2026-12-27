@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readSearch, toHref, type TransactionSearch } from "../search-params";
 import { aTransaction, aTransactionListResponse } from "../test-fixtures";
 import { TransactionList } from "./TransactionList";
 
@@ -11,6 +12,13 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh: vi.fn() }),
 }));
+
+/** 造一份当前的条件，缺省什么都不筛（地址栏是 /transactions 的形态）。 */
+function aSearch(
+  overrides: Partial<TransactionSearch> = {},
+): TransactionSearch {
+  return { ...readSearch({}, "2027-01-01"), ...overrides };
+}
 
 /** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
 function renderList(ui: ReactElement) {
@@ -31,41 +39,50 @@ function detailLinks(): HTMLElement[] {
     .filter((link) => link.getAttribute("href")?.startsWith("/transactions/"));
 }
 
-describe("流水列表（WEB-U10、WEB-U11）", () => {
+/** WEB-U10 的三笔：收入 500（带本金金额）、支出 12.50、转账 60（A → B）。 */
+function theThreeTransactions() {
+  const income = aTransaction({
+    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c61",
+    type: "INCOME",
+    amount: "500",
+    transactionDate: "2026-12-25",
+    accountName: "A",
+    categoryId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c71",
+    categoryName: "工资",
+    isPrincipalFlow: true,
+    principalAmount: "500",
+  });
+  const expense = aTransaction({
+    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c62",
+    transactionDate: "2026-12-26",
+  });
+  const transfer = aTransaction({
+    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c63",
+    type: "TRANSFER",
+    amount: "60",
+    transactionDate: "2026-12-20",
+    accountName: "A",
+    categoryId: null,
+    categoryName: null,
+    toAccountId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51",
+    toAccountName: "B",
+  });
+  return { income, expense, transfer };
+}
+
+describe("流水列表（WEB-U10）", () => {
   beforeEach(() => {
     push.mockClear();
   });
 
-  it("三笔按接口的顺序显示：收入正数带收入的样式、支出是负数、转账显示两个账户，带本金的那行有标记，共 3 笔（WEB-U10）", () => {
-    const income = aTransaction({
-      id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c61",
-      type: "INCOME",
-      amount: "500",
-      transactionDate: "2026-12-25",
-      accountName: "A",
-      categoryId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c71",
-      categoryName: "工资",
-      isPrincipalFlow: true,
-      principalAmount: "500",
-    });
-    const expense = aTransaction({
-      id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c62",
-      transactionDate: "2026-12-26",
-    });
-    const transfer = aTransaction({
-      id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c63",
-      type: "TRANSFER",
-      amount: "60",
-      transactionDate: "2026-12-20",
-      accountName: "A",
-      categoryId: null,
-      categoryName: null,
-      toAccountId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51",
-      toAccountName: "B",
-    });
+  it("三笔按接口的顺序显示：收入正数带收入的样式、支出是负数、转账没选账户时按转出视角是负数，带本金的那行有标记，共 3 笔（WEB-U10）", () => {
+    const { income, expense, transfer } = theThreeTransactions();
     renderList(
       <TransactionList
         list={aTransactionListResponse([income, expense, transfer], 1, 50, 3)}
+        accountIds={[]}
+        hasUserFilter={false}
+        search={aSearch()}
       />,
     );
 
@@ -88,57 +105,114 @@ describe("流水列表（WEB-U10、WEB-U11）", () => {
     expect(within(expenseLink).getByText("-12.50")).not.toHaveClass(
       "ant-typography-danger",
     );
-    // 转账一行的分类位置显示“转出账户 → 转入账户”，金额是转出视角的负数
+    // 转账一行的分类位置显示“转出账户 → 转入账户”，没选账户时照 F-002 是负数
     expect(within(transferLink).getByText("A → B")).toBeInTheDocument();
     expect(within(transferLink).getByText("-60.00")).toBeInTheDocument();
     // 账户一列显示转出账户的名称
     expect(within(transferLink).getByText("A")).toBeInTheDocument();
   });
 
-  it("空列表显示“还没有流水”和“记一笔”的入口（WEB-U11）", () => {
+  it("按账户筛选时转账的正负按所选账户定：只选转入账户是正数，转出转入都选了不带正负号（WEB-U26 经由列表）", () => {
+    const { transfer } = theThreeTransactions();
+    const view = renderList(
+      <TransactionList
+        list={aTransactionListResponse([transfer], 1, 50, 1)}
+        accountIds={["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51"]}
+        hasUserFilter
+        search={aSearch({
+          accountIds: ["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51"],
+        })}
+      />,
+    );
+    // 只选了转入账户 B：钱进来，是正数
+    expect(screen.getByText("60.00")).toBeInTheDocument();
+    expect(screen.queryByText("-60.00")).not.toBeInTheDocument();
+
+    view.rerender(
+      <ConfigProvider
+        wave={{ disabled: true }}
+        button={{ autoInsertSpace: false }}
+      >
+        <TransactionList
+          list={aTransactionListResponse([transfer], 1, 50, 1)}
+          accountIds={[
+            "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
+            "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51",
+          ]}
+          hasUserFilter
+          search={aSearch({
+            accountIds: [
+              "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
+              "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51",
+            ],
+          })}
+        />
+      </ConfigProvider>,
+    );
+    // 转出和转入都在所选范围里：不带正负号
+    expect(screen.getByText("60.00")).toBeInTheDocument();
+  });
+});
+
+describe("流水列表的空态（WEB-U27）", () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  it("没有条件、一笔都没有：显示“本月还没有流水”，带“记一笔”和“查看全部”（WEB-U27）", () => {
     renderList(
-      <TransactionList list={aTransactionListResponse([], 1, 50, 0)} />,
+      <TransactionList
+        list={aTransactionListResponse([], 1, 50, 0)}
+        accountIds={[]}
+        hasUserFilter={false}
+        search={aSearch()}
+      />,
     );
 
-    expect(screen.getByText("还没有流水")).toBeInTheDocument();
+    expect(screen.getByText("本月还没有流水")).toBeInTheDocument();
+    expect(
+      screen.queryByText("没有找到符合条件的结果"),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "记一笔" })).toHaveAttribute(
       "href",
       "/transactions/new?next=%2Ftransactions",
     );
-  });
-
-  it("越界的页码提示“这一页没有流水”，分页还在，没有记一笔的入口", () => {
-    renderList(
-      <TransactionList list={aTransactionListResponse([], 5, 50, 60)} />,
+    expect(screen.getByRole("link", { name: "查看全部" })).toHaveAttribute(
+      "href",
+      "/transactions?range=all",
     );
-
-    expect(screen.getByText("这一页没有流水")).toBeInTheDocument();
-    // 分页照常显示，让人能点回有数据的页
-    expect(screen.getByText("共 60 笔")).toBeInTheDocument();
-    expect(screen.getByText("第 5 页，共 2 页")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "上一页" })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "记一笔" }),
-    ).not.toBeInTheDocument();
-    // “还没有流水”是账本里一笔都没有时的提示，这里不该出现
-    expect(screen.queryByText("还没有流水")).not.toBeInTheDocument();
   });
 
-  it("带账户筛选时，“记一笔”的入口带上这个账户（WEB-U11）", () => {
+  it("有条件、没有结果：显示“没有找到符合条件的结果”，带“清除筛选”，没有记一笔的入口（WEB-U27）", () => {
     renderList(
       <TransactionList
         list={aTransactionListResponse([], 1, 50, 0)}
-        accountId="0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"
+        accountIds={[]}
+        hasUserFilter
+        search={aSearch()}
       />,
     );
 
-    expect(screen.getByRole("link", { name: "记一笔" })).toHaveAttribute(
+    expect(screen.getByText("没有找到符合条件的结果")).toBeInTheDocument();
+    expect(screen.queryByText("本月还没有流水")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "清除筛选" })).toHaveAttribute(
       "href",
-      "/transactions/new?next=%2Ftransactions&accountId=0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
+      "/transactions",
     );
+    expect(
+      screen.queryByRole("link", { name: "记一笔" }),
+    ).not.toBeInTheDocument();
+    // 空态里没有分页
+    expect(screen.queryByText(/第 \d+ 页/)).not.toBeInTheDocument();
+  });
+});
+
+describe("流水列表（WEB-U11）", () => {
+  beforeEach(() => {
+    push.mockClear();
   });
 
-  it("60 笔时第一页 50 行，有“下一页”没有“上一页”，点它后换到第 2 页（WEB-U11）", async () => {
+  it("60 笔时第一页 50 行，有“下一页”，分页把条件原样带上、只换 page（WEB-U11）", async () => {
     const user = userEvent.setup();
     const all = Array.from({ length: 60 }, (_, index) =>
       aTransaction({
@@ -148,35 +222,82 @@ describe("流水列表（WEB-U10、WEB-U11）", () => {
     renderList(
       <TransactionList
         list={aTransactionListResponse(all.slice(0, 50), 1, 50, 60)}
+        accountIds={[]}
+        hasUserFilter={false}
+        search={aSearch({ page: 1 })}
       />,
     );
 
     expect(detailLinks()).toHaveLength(50);
     expect(screen.getByText("共 60 笔")).toBeInTheDocument();
     expect(screen.getByText("第 1 页，共 2 页")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "上一页" }),
-    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "下一页" }));
     expect(push).toHaveBeenCalledWith("/transactions?page=2");
   });
 
-  it("第 2 页有“上一页”没有“下一页”，换页时带上账户的筛选（WEB-U11）", async () => {
+  it("第 2 页换页时把地址栏的条件（关键词、账户）原样带上（WEB-U28 的前一半）", async () => {
     const user = userEvent.setup();
     renderList(
       <TransactionList
         list={aTransactionListResponse([aTransaction()], 2, 50, 60)}
-        accountId="0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"
+        accountIds={["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"]}
+        hasUserFilter
+        search={aSearch({
+          page: 2,
+          keyword: "午饭",
+          accountIds: ["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"],
+        })}
       />,
     );
 
-    expect(screen.getByRole("button", { name: "上一页" })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "下一页" }),
-    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "上一页" }));
-    expect(push).toHaveBeenCalledWith(
-      "/transactions?page=1&accountId=0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
+    // 第 1 页不写 page（toHref 的口径，WEB-U21）：地址不带 page 就是第 1 页；
+    // 浏览器地址栏显示解码后的文字，比较前先解码
+    expect(decodeURIComponent(push.mock.calls[0][0])).toBe(
+      `/transactions?q=午饭&accountId=0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50`,
     );
+  });
+});
+
+describe("流水列表的详情链接（需求第 43 条，评审 H）", () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  it("列表带了条件时，行链接把列表的地址编码进 next，保存或删除后回到带条件的列表（评审 H）", () => {
+    const { income } = theThreeTransactions();
+    const search = aSearch({
+      keyword: "午饭",
+      accountIds: ["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"],
+      page: 2,
+    });
+    renderList(
+      <TransactionList
+        list={aTransactionListResponse([income], 2, 50, 1)}
+        accountIds={["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"]}
+        hasUserFilter
+        search={search}
+      />,
+    );
+
+    expect(detailLinks().map((link) => link.getAttribute("href"))).toEqual([
+      `/transactions/${income.id}?next=${encodeURIComponent(toHref(search))}`,
+    ]);
+  });
+
+  it("列表没有任何条件（地址就是 /transactions）时，行链接保持原样、不带 next（评审 H）", () => {
+    const { income } = theThreeTransactions();
+    renderList(
+      <TransactionList
+        list={aTransactionListResponse([income], 1, 50, 1)}
+        accountIds={[]}
+        hasUserFilter={false}
+        search={aSearch()}
+      />,
+    );
+
+    expect(detailLinks().map((link) => link.getAttribute("href"))).toEqual([
+      `/transactions/${income.id}`,
+    ]);
   });
 });

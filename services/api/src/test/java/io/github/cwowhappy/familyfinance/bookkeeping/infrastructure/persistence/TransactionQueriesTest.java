@@ -6,8 +6,9 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RecordedRefs;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
-import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionPage;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPage;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSums;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.AccountBalanceDomainService;
@@ -329,21 +330,23 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
             null);
 
     // 全部：12-26 的支出、12-20 18:00 的转账、12-20 12:00 的支出（日期倒序、记账时间倒序）；已删除的收入不在
-    TransactionPage all = transactionRepository.findAllByLedgerId(ledgerP, null, 0, 50);
+    TransactionSearchPage all = transactionRepository.search(ledgerP, noFilter(), 0, 50);
     assertThat(all.total()).isEqualTo(3);
     assertThat(all.items())
         .extracting(Transaction::getId)
         .containsExactly(expenseLatest.getId(), transferOut.getId(), expenseAtNoon.getId());
 
     // 按 A 筛选：A 是转出方，转账也算（TXN-I09）
-    TransactionPage byA = transactionRepository.findAllByLedgerId(ledgerP, accountA, 0, 50);
+    TransactionSearchPage byA =
+        transactionRepository.search(ledgerP, filterByAccount(accountA), 0, 50);
     assertThat(byA.total()).isEqualTo(2);
     assertThat(byA.items())
         .extracting(Transaction::getId)
         .containsExactly(transferOut.getId(), expenseAtNoon.getId());
 
     // 按 B 筛选：B 是转入方，转账也在（TXN-I09）
-    TransactionPage byB = transactionRepository.findAllByLedgerId(ledgerP, accountB, 0, 50);
+    TransactionSearchPage byB =
+        transactionRepository.search(ledgerP, filterByAccount(accountB), 0, 50);
     assertThat(byB.total()).isEqualTo(2);
     assertThat(byB.items())
         .extracting(Transaction::getId)
@@ -389,7 +392,7 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
         accountA,
         foodCategory);
 
-    TransactionPage page = transactionRepository.findAllByLedgerId(ledgerP, null, 0, 50);
+    TransactionSearchPage page = transactionRepository.search(ledgerP, noFilter(), 0, 50);
     assertThat(page.total()).isEqualTo(3);
     assertThat(page.items()).extracting(Transaction::getId).containsExactly(t3, t2, t1);
   }
@@ -434,21 +437,33 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
         foodCategory,
         null);
 
-    TransactionPage firstPage = transactionRepository.findAllByLedgerId(ledgerP, null, 0, 2);
+    TransactionSearchPage firstPage = transactionRepository.search(ledgerP, noFilter(), 0, 2);
     assertThat(firstPage.total()).isEqualTo(3);
     assertThat(firstPage.items()).hasSize(2);
     assertThat(firstPage.items().get(0).getTransactionDate()).isEqualTo(LocalDate.of(2026, 12, 22));
-    TransactionPage secondPage = transactionRepository.findAllByLedgerId(ledgerP, null, 1, 2);
+    TransactionSearchPage secondPage = transactionRepository.search(ledgerP, noFilter(), 1, 2);
     assertThat(secondPage.total()).isEqualTo(3);
     assertThat(secondPage.items()).hasSize(1);
     assertThat(secondPage.items().get(0).getTransactionDate())
         .isEqualTo(LocalDate.of(2026, 12, 20));
     // 翻过最后一页：空页，总数不变
-    assertThat(transactionRepository.findAllByLedgerId(ledgerP, null, 2, 2).items()).isEmpty();
+    assertThat(transactionRepository.search(ledgerP, noFilter(), 2, 2).items()).isEmpty();
     // 按没有交易的账户筛选：空页零总数
-    TransactionPage none = transactionRepository.findAllByLedgerId(ledgerP, accountB, 0, 50);
+    TransactionSearchPage none =
+        transactionRepository.search(ledgerP, filterByAccount(accountB), 0, 50);
     assertThat(none.total()).isZero();
     assertThat(none.items()).isEmpty();
+  }
+
+  /** 不筛任何条件的查找条件（F-003 的 search 用）。 */
+  private static TransactionFilter noFilter() {
+    return TransactionFilter.of(null, null, null, null, null, null, null, null, null);
+  }
+
+  /** 只按一个账户筛选的查找条件（F-003 的 search 用）。 */
+  private static TransactionFilter filterByAccount(UUID accountId) {
+    return TransactionFilter.of(
+        List.of(accountId), List.of(), List.of(), null, null, null, null, null, null);
   }
 
   /** 造一个用户和一本个人账本，返回账本的标识（归属用户就是这个新用户）。 */

@@ -38,17 +38,22 @@ export function aTransaction(
   };
 }
 
-/** 造一个列表的响应：顺序照接口给的（前端不再排），缺省第一页、每页 50。 */
+/**
+ * 造一个列表的响应：顺序照接口给的（前端不再排），缺省第一页、每页 50、
+ * 没有筛选时两个合计都是 0（接口把 0 输出成两位小数）。
+ */
 export function aTransactionListResponse(
   items: TransactionResponse[],
   page = 1,
   pageSize = 50,
   total = items.length,
+  incomeTotal = "0.00",
+  expenseTotal = "0.00",
 ): TransactionListResponse {
-  return { items, page, pageSize, total };
+  return { items, page, pageSize, total, incomeTotal, expenseTotal };
 }
 
-/** 造一个分类，缺省是一级的支出分类。 */
+/** 造一个分类，缺省是一级、状态正常的自定义支出分类。 */
 export function aCategory(
   overrides: Partial<CategoryResponse> = {},
 ): CategoryResponse {
@@ -58,9 +63,11 @@ export function aCategory(
     parentId: null,
     name: "餐饮",
     icon: null,
+    isPreset: false,
     isPassiveIncome: false,
     isPrincipalFlow: false,
     sortOrder: 0,
+    status: "ACTIVE",
     ...overrides,
   };
 }

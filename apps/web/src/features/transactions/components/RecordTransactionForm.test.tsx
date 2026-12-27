@@ -1,5 +1,11 @@
 import type { ComponentProps, ReactElement } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
@@ -36,6 +42,11 @@ const ACCOUNT_D_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c55";
 const CATEGORY_FOOD_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
 const CATEGORY_TRAFFIC_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c71";
 const CATEGORY_SALARY_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c72";
+const CATEGORY_BREAKFAST_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74";
+const CATEGORY_SOYMILK_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c75";
+const CATEGORY_PET_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c76";
+const CATEGORY_LITTER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c77";
+const CATEGORY_HIDDEN_COFFEE_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c78";
 
 /** UUID 的形状（WEB-U07：请求头的幂等键）。 */
 const UUID_PATTERN =
@@ -88,6 +99,45 @@ function theCategories() {
       sortOrder: 1,
     }),
     aCategory({ id: CATEGORY_SALARY_ID, name: "c工资", type: "INCOME" }),
+  ];
+}
+
+/**
+ * WEB-U20 的分类：餐饮 → 早餐 → 豆浆 三级；宠物（已隐藏）下有猫砂（已隐藏）；
+ * 咖啡（已隐藏）。页面取的是 GET /categories（只有状态正常的），这里连已
+ * 隐藏的一起传进去，正好核实施工时防御性筛选：带不带都不影响结果。
+ */
+function theThreeLevelCategories() {
+  return [
+    aCategory({ id: CATEGORY_FOOD_ID, name: "餐饮" }),
+    aCategory({
+      id: CATEGORY_BREAKFAST_ID,
+      name: "早餐",
+      parentId: CATEGORY_FOOD_ID,
+    }),
+    aCategory({
+      id: CATEGORY_SOYMILK_ID,
+      name: "豆浆",
+      parentId: CATEGORY_BREAKFAST_ID,
+    }),
+    aCategory({
+      id: CATEGORY_PET_ID,
+      name: "宠物",
+      sortOrder: 1,
+      status: "HIDDEN",
+    }),
+    aCategory({
+      id: CATEGORY_LITTER_ID,
+      name: "猫砂",
+      parentId: CATEGORY_PET_ID,
+      status: "HIDDEN",
+    }),
+    aCategory({
+      id: CATEGORY_HIDDEN_COFFEE_ID,
+      name: "咖啡",
+      sortOrder: 2,
+      status: "HIDDEN",
+    }),
   ];
 }
 
@@ -216,6 +266,63 @@ describe("记一笔表单（WEB-U05、WEB-U06）", () => {
     expect(options.map((option) => option.textContent)).toEqual(["c工资"]);
   });
 
+  it("分类的选项按层级到三级：餐饮、　早餐、　　豆浆；已隐藏的宠物、猫砂、咖啡不在里面（WEB-U20）", async () => {
+    const user = userEvent.setup();
+    renderForm(
+      theForm({
+        categories: theThreeLevelCategories(),
+        defaults: {
+          expense: { accountId: ACCOUNT_B_ID, categoryId: null },
+          income: { accountId: null, categoryId: null },
+          transfer: { accountId: ACCOUNT_A_ID },
+        },
+      }),
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "餐饮",
+      "　早餐",
+      "　　豆浆",
+    ]);
+  });
+
+  it("有图标的分类选项带图标，没有图标的不带（设计 4.2：有图标的显示图标）", async () => {
+    const user = userEvent.setup();
+    renderForm(
+      theForm({
+        categories: [
+          aCategory({ id: CATEGORY_FOOD_ID, name: "餐饮" }),
+          aCategory({
+            id: CATEGORY_BREAKFAST_ID,
+            name: "早餐",
+            parentId: CATEGORY_FOOD_ID,
+            icon: "coffee",
+          }),
+        ],
+        defaults: {
+          expense: { accountId: null, categoryId: null },
+          income: { accountId: null, categoryId: null },
+          transfer: { accountId: null },
+        },
+      }),
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "餐饮",
+      "　早餐",
+    ]);
+    // 早餐的选项里带 coffee 的图标（照分类管理页测试的断法）
+    const breakfastOption = options.find(
+      (option) => option.textContent === "　早餐",
+    );
+    expect(breakfastOption?.querySelector(".anticon-coffee")).not.toBeNull();
+    expect(options[0]?.querySelector(".anticon")).toBeNull();
+  });
+
   it("依次输入 0、-5、1.005、abc 后提交，金额下方恰好一条提示，都没有调接口（WEB-U06）", async () => {
     const user = userEvent.setup();
     renderForm(theForm());
@@ -274,7 +381,7 @@ describe("记一笔表单（WEB-U05、WEB-U06）", () => {
   });
 });
 
-describe("记一笔表单的提交（WEB-U07、WEB-U08）", () => {
+describe("记一笔表单的提交（WEB-U07、WEB-U08、WEB-U19）", () => {
   beforeEach(() => {
     vi.mocked(recordTransaction).mockReset();
     push.mockClear();
@@ -403,6 +510,42 @@ describe("记一笔表单的提交（WEB-U07、WEB-U08）", () => {
     // 失败后 pending 复位：按钮上的图标没了，名字恢复成“保存”
     expect(saveButton).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("提交中再触发一次提交事件（回车会派发的 submit 事件，这里直接注入）：接口只被调一次，成功后照旧回到首页（WEB-U19）", async () => {
+    const user = userEvent.setup();
+    let resolveSubmit!: (value: TransactionResponse) => void;
+    vi.mocked(recordTransaction).mockImplementation(
+      () =>
+        new Promise<TransactionResponse>((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+    const view = renderForm(theForm());
+
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "12.50");
+    await chooseOption(user, "资金账户", "A");
+    await chooseOption(user, "分类", "c餐饮");
+    // 在输入框里按回车提交（隐式提交会去点默认的提交按钮）
+    await user.type(screen.getByLabelText("金额"), "{enter}");
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    // 提交函数还没有返回时再触发一次提交：把回车会派发的 submit 事件直接
+    // 派发到表单上（这一刻按钮已禁用，不经过按钮）——函数上的护栏要挡的正是这条路
+    const formElement = view.container.querySelector("form");
+    expect(formElement).not.toBeNull();
+    fireEvent.submit(formElement as HTMLFormElement);
+    // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(recordTransaction).toHaveBeenCalledTimes(1);
+
+    resolveSubmit(aTransaction());
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
 
