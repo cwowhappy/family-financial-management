@@ -98,6 +98,7 @@ public class TransactionPolicyDomainService {
       boolean checkAccountUsable,
       boolean checkToAccountUsable,
       boolean checkCategoryUsable) {
+    checkSnapshotsMatchReferences(transaction, toAccount, category);
     checkAccount(transaction, account, checkAccountUsable);
     if (toAccount != null) {
       checkAccount(transaction, toAccount, checkToAccountUsable);
@@ -111,6 +112,26 @@ public class TransactionPolicyDomainService {
     checkAmountScale(transaction, account, currencyDecimals);
     checkDate(transaction, today);
     checkOpeningDate(transaction, account, toAccount);
+  }
+
+  /**
+   * 快照和交易的引用要对得上（评审后的修复）：交易带着转入账户而快照是 null、带着分类而快照是 null， 这个引用的检查会被静默跳过；反过来快照传多了，检查对象也不是交易所引用的。
+   * 两种都是调用方的程序错误（应用服务按交易的类型取快照），抛 {@code NullPointerException}， 不静默放行——checkForRecord 和 checkForChange 都经过这里。
+   */
+  private static void checkSnapshotsMatchReferences(
+      Transaction transaction, AccountSnapshot toAccount, CategorySnapshot category) {
+    if (transaction.getToAccountId().isPresent() && toAccount == null) {
+      throw new NullPointerException("转入账户的快照不能为空");
+    }
+    if (!transaction.getToAccountId().isPresent() && toAccount != null) {
+      throw new NullPointerException("交易没有转入账户，转入账户的快照必须是空");
+    }
+    if (transaction.getCategoryId().isPresent() && category == null) {
+      throw new NullPointerException("分类的快照不能为空");
+    }
+    if (!transaction.getCategoryId().isPresent() && category != null) {
+      throw new NullPointerException("交易没有分类，分类的快照必须是空");
+    }
   }
 
   /** 资金账户必须是本账本里状态正常的现金账户（FS-TXN-01 第 1 步、异常第 3 条）；错因不区分，都是同一个码。 */
