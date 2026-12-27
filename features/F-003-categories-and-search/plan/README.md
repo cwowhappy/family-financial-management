@@ -565,6 +565,7 @@ export function hasUserFilter(search: TransactionSearch): boolean;         // �
 ### Task 16：文档同步
 
 - **改哪些文件**（照技术设计第 6 章的清单，产品负责人已确认）：`docs/product/问题与澄清记录.md`（新增一条：7 个产品规则的决定、US-TXN-02 的“多级”在 M1 的状态、这份清单的确认；升到 v0.11）、`docs/product/specs/13-通用与设置.md`（2.3 节和 FS-SET-02 的标签名称长度改成 1 到 20 个字；升到 v0.2）、`docs/technical/数据模型.md`（标签的里程碑、3.9 节、第 5 章；升到 v0.5）、`docs/technical/接口契约.md`（第 3 章、2.2 节的“乐观锁”、第 5 章；升到 v0.7）、`docs/technical/总体架构.md`（3.3、3.7 节；升到 v0.5）、`standards/代码规范.md`（3.9 节补一句；升到 v0.6）、`services/api/README.md`、`apps/web/README.md`、`CLAUDE.md`（目录、页面、导航和说法）。
+  （执行时的调整，2026-12-28：① 问题与澄清记录和数据模型各多升一个小版本——写计划时它们是 v0.11 和 v0.5，PR #25 已经升过，实际升到 v0.12 和 v0.6；② 顺带更正本 feature 技术设计 4.1 节合并页的取数（补上 `includeHidden=true`），技术设计升到 v0.5，它的评审记录补记 v0.4、v0.5 的来历；③ 评审之后控制者补了一处：数据模型 3.9 节加锁的操作里有“新增”。）
 - **做什么**：逐条照清单改，每处升一个小版本、在修订记录里记一行；清单之外发现的连带问题不改，报告里列出来。产品文档的改法照 Q-41 那次的写法。
 - **怎么验证**：`python3 scripts/check-docs.py` 四项核对通过（先导出 UTF-8 的 `LANG`）。
 - **步骤**：
