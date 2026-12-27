@@ -801,7 +801,10 @@ class TransactionServiceTest {
   /** 造一个分类（从预置的种子行复制）。 */
   private static Category category(String name, CategoryType type, boolean principalFlow) {
     return Category.copyOfTemplate(
-        UUID.randomUUID(), LEDGER, new CategoryTemplateView(type, name, false, principalFlow, 1));
+        UUID.randomUUID(),
+        LEDGER,
+        new CategoryTemplateView(type, name, false, principalFlow, 1),
+        T0);
   }
 
   /** 造一笔支出（真的聚合，不落库）。 */

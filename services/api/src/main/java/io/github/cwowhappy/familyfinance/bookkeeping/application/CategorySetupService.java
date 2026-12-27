@@ -5,6 +5,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateView;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -39,14 +40,16 @@ public class CategorySetupService {
    * 把全部预置分类复制进指定的账本（BR-09）：读出 53 行种子，逐行生成新的标识（决策 13）， 一次批量写入，都是一级分类、预置标记为真、创建人为空。
    *
    * @param ledgerId 归属的账本
+   * @param now 复制的时刻（调用方创建账本的那个时刻，BR-09 的同一个事务里）
    */
   @Transactional
-  public void copyPresetCategories(UUID ledgerId) {
+  public void copyPresetCategories(UUID ledgerId, Instant now) {
     Objects.requireNonNull(ledgerId, "归属的账本不能为空");
+    Objects.requireNonNull(now, "复制的时刻不能为空");
     List<CategoryTemplateView> seeds = templates.findAllOrdered();
     List<Category> copied = new ArrayList<>(seeds.size());
     for (CategoryTemplateView template : seeds) {
-      copied.add(Category.copyOfTemplate(idGenerator.next(), ledgerId, template));
+      copied.add(Category.copyOfTemplate(idGenerator.next(), ledgerId, template, now));
     }
     categories.saveAll(copied);
   }

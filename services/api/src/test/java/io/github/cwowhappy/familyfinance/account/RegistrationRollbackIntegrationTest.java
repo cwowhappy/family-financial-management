@@ -56,7 +56,7 @@ class RegistrationRollbackIntegrationTest extends AbstractIntegrationTest {
   void failedRegistrationLeavesNothingBehind() throws Exception {
     doThrow(new IllegalStateException("复制预置分类失败"))
         .when(categorySetupService)
-        .copyPresetCategories(any());
+        .copyPresetCategories(any(), any());
     String username = "rollback" + TestNames.randomSuffix();
     Map<String, Object> body =
         Map.of("inviteCode", INVITE_CODE, "username", username, "password", PASSWORD);

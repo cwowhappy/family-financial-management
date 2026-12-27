@@ -48,7 +48,7 @@ public class LedgerService {
         Ledger.createPersonal(
             idGenerator.next(), idGenerator.next(), ownerUserId, ownerUserId, now);
     Ledger saved = ledgers.save(ledger);
-    categorySetup.copyPresetCategories(saved.getId());
+    categorySetup.copyPresetCategories(saved.getId(), now);
     return LedgerResponse.of(saved);
   }
 

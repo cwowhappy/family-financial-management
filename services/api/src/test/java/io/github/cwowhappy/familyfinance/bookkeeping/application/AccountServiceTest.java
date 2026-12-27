@@ -818,7 +818,7 @@ class AccountServiceTest {
   /** 造一个支出分类（从预置的种子行复制）。 */
   private static Category category(UUID id, String name) {
     return Category.copyOfTemplate(
-        id, LEDGER, new CategoryTemplateView(CategoryType.EXPENSE, name, false, false, 1));
+        id, LEDGER, new CategoryTemplateView(CategoryType.EXPENSE, name, false, false, 1), T0);
   }
 
   /** 没有交易的账户的合计：四项全 0（summarizeByAccount 的口径）。 */

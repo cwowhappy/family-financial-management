@@ -50,7 +50,7 @@ class CategorySetupServiceTest {
             templates, categories, new UuidV7Generator(Clock.fixed(T0, ZoneOffset.UTC)));
     UUID ledgerId = UUID.randomUUID();
 
-    service.copyPresetCategories(ledgerId);
+    service.copyPresetCategories(ledgerId, T0);
 
     // 一次批量写入：saveAll 恰好调用一次，53 行，顺序和种子一致
     assertThat(categories.calls).isEqualTo(1);
@@ -77,6 +77,9 @@ class CategorySetupServiceTest {
       assertThat(category.isPassiveIncome()).isEqualTo(template.passiveIncome());
       assertThat(category.isPrincipalFlow()).isEqualTo(template.principalFlow());
       assertThat(category.getSortOrder()).isEqualTo(template.sortOrder());
+      // 传入的时刻顺着调用链写进了每一行
+      assertThat(category.getCreatedAt()).isEqualTo(T0);
+      assertThat(category.getUpdatedAt()).isEqualTo(T0);
     }
   }
 

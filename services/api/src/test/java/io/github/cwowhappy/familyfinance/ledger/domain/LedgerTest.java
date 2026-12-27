@@ -44,6 +44,18 @@ class LedgerTest {
     assertThat(ledger.getCreatedAt()).isEqualTo(T0);
   }
 
+  @Test
+  @DisplayName("创建时间和修改时间都写成传入的 now，不由回调取时间")
+  void timestampsComeFromTheGivenNow() {
+    // 全局约束的“时间”一条：工厂方法把两个时间戳都定下来，@PrePersist、@PostLoad 只补“已保存”的标记
+    Ledger ledger =
+        Ledger.createPersonal(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), T0);
+
+    assertThat(ledger.getCreatedAt()).isEqualTo(T0);
+    assertThat(ledger.getUpdatedAt()).isEqualTo(T0);
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("ownershipThatViolatesTheInvariant")
   @DisplayName("个人账本必须有归属用户且不归属家庭，家庭账本必须有归属家庭且不归属用户")

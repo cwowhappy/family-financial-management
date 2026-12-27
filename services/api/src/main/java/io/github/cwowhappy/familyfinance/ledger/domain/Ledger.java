@@ -1,6 +1,5 @@
 package io.github.cwowhappy.familyfinance.ledger.domain;
 
-import io.github.cwowhappy.familyfinance.shared.domain.MicrosecondClock;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -10,12 +9,9 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.PostLoad;
 import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,9 +80,6 @@ public class Ledger {
   @OneToMany(mappedBy = "ledger", cascade = CascadeType.ALL, orphanRemoval = true)
   private Set<EnabledCurrency> enabledCurrencies = new LinkedHashSet<>();
 
-  /** 取当前时间用的时钟。不保存。 */
-  @Transient private transient Clock clock;
-
   /** 是否已经保存过。不保存：主键由应用赋值（决策 13），仓储的实现用它区分 persist 和 merge。 */
   @Transient private transient boolean persisted;
 
@@ -102,7 +95,7 @@ public class Ledger {
    * @param enabledCurrencyId 人民币那一行的标识，由应用生成（决策 13，ledger_currencies 的主键）
    * @param ownerUserId 归属的用户，注册的用户自己
    * @param createdBy 创建人，注册的用户自己，必填
-   * @param now 创建的时刻
+   * @param now 创建的时刻，创建时间和修改时间都取它
    */
   public static Ledger createPersonal(
       UUID id, UUID enabledCurrencyId, UUID ownerUserId, UUID createdBy, Instant now) {
@@ -158,8 +151,6 @@ public class Ledger {
     ledger.createdBy = createdBy;
     ledger.createdAt = now;
     ledger.updatedAt = now;
-    // 创建时的时钟固定在 now 上：首次保存时 @PrePersist 重算出的时间就是创建那一刻；更新用的时钟由 @PostLoad 补回
-    ledger.clock = Clock.fixed(now, ZoneOffset.UTC);
     ledger.enabledCurrencies = new LinkedHashSet<>();
     for (EnabledCurrency currency : enabledCurrencies) {
       currency.attachTo(ledger, now);
@@ -218,6 +209,10 @@ public class Ledger {
     return createdAt;
   }
 
+  public Instant getUpdatedAt() {
+    return updatedAt;
+  }
+
   /** 聚合是否还没有保存过：仓储的实现用它决定 persist 还是 merge（主键由应用赋值，决策 13）。 */
   public boolean isNew() {
     return !persisted;
@@ -225,20 +220,12 @@ public class Ledger {
 
   @PrePersist
   void onCreate() {
-    createdAt = Instant.now(clock);
-    updatedAt = createdAt;
     persisted = true;
   }
 
-  @PreUpdate
-  void onUpdate() {
-    updatedAt = Instant.now(clock);
-  }
-
-  /** 从数据库读出时不经过构造方法，时钟要在这里补回来，否则修改之后保存会出错。 */
+  /** 从数据库读出时不经过构造方法，“已保存”的标记要在这里补回来。 */
   @PostLoad
   void onLoad() {
-    clock = new MicrosecondClock(Clock.systemUTC());
     persisted = true;
   }
 

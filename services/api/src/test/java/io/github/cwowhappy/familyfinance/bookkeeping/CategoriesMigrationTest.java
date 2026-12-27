@@ -12,6 +12,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Comparator;
@@ -164,7 +165,7 @@ class CategoriesMigrationTest extends AbstractIntegrationTest {
     // 复制这条链路（BR-09 的第 2 步）在真实的表上走一遍：服务的批量写入、主键由应用赋值的 persist/merge、
     // 读回的排序。也顺带覆盖了聚合“是否已保存”标记的两个分支（插入和更新）
     UUID ledgerId = newLedger();
-    categorySetupService.copyPresetCategories(ledgerId);
+    categorySetupService.copyPresetCategories(ledgerId, Instant.now());
 
     List<Category> copied = categoryRepository.findAllByLedgerId(ledgerId);
     assertThat(copied).hasSize(53);

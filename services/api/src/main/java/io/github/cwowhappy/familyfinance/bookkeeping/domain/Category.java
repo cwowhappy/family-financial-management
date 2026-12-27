@@ -1,6 +1,5 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 
-import io.github.cwowhappy.familyfinance.shared.domain.MicrosecondClock;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -8,10 +7,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PostLoad;
 import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,9 +72,6 @@ public class Category {
 
   private Instant updatedAt;
 
-  /** 取当前时间用的时钟。不保存。 */
-  @Transient private transient Clock clock;
-
   /** 是否已经保存过。不保存：主键由应用赋值（决策 13），仓储的实现用它区分 persist 和 merge。 */
   @Transient private transient boolean persisted;
 
@@ -90,11 +84,14 @@ public class Category {
    * @param id 分类的标识，由应用生成（决策 13）
    * @param ledgerId 归属的账本
    * @param template 预置分类的种子行
+   * @param now 复制的时刻（创建账本的事务里的那个时刻），创建时间和修改时间都取它
    */
-  public static Category copyOfTemplate(UUID id, UUID ledgerId, CategoryTemplateView template) {
+  public static Category copyOfTemplate(
+      UUID id, UUID ledgerId, CategoryTemplateView template, Instant now) {
     Objects.requireNonNull(id, "标识不能为空");
     Objects.requireNonNull(ledgerId, "归属的账本不能为空");
     Objects.requireNonNull(template, "预置分类的种子行不能为空");
+    Objects.requireNonNull(now, "当前时间不能为空");
     Category category = new Category();
     category.id = id;
     category.ledgerId = ledgerId;
@@ -108,8 +105,8 @@ public class Category {
     category.status = CategoryStatus.ACTIVE;
     category.sortOrder = template.sortOrder();
     category.createdBy = null;
-    // 复制发生在创建账本的同一个事务里（BR-09），创建时刻就是保存那一刻：时钟不固定，@PrePersist 取当前时刻
-    category.clock = new MicrosecondClock(Clock.systemUTC());
+    category.createdAt = now;
+    category.updatedAt = now;
     return category;
   }
 
@@ -171,6 +168,10 @@ public class Category {
     return createdAt;
   }
 
+  public Instant getUpdatedAt() {
+    return updatedAt;
+  }
+
   /** 聚合是否还没有保存过：仓储的实现用它决定 persist 还是 merge（主键由应用赋值，决策 13）。 */
   public boolean isNew() {
     return !persisted;
@@ -178,20 +179,12 @@ public class Category {
 
   @PrePersist
   void onCreate() {
-    createdAt = Instant.now(clock);
-    updatedAt = createdAt;
     persisted = true;
   }
 
-  @PreUpdate
-  void onUpdate() {
-    updatedAt = Instant.now(clock);
-  }
-
-  /** 从数据库读出时不经过构造方法，时钟要在这里补回来，否则修改之后保存会出错。 */
+  /** 从数据库读出时不经过构造方法，“已保存”的标记要在这里补回来。 */
   @PostLoad
   void onLoad() {
-    clock = new MicrosecondClock(Clock.systemUTC());
     persisted = true;
   }
 }

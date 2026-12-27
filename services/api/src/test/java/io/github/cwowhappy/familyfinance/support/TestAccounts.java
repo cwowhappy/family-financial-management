@@ -109,7 +109,7 @@ public class TestAccounts {
     Instant now = Instant.now(clock);
     User user = User.register(idGenerator.next(), Username.of(username), passwordHash, null, now);
     if (passwordChangeRequired) {
-      user.resetPasswordByOperator(passwordHash);
+      user.resetPasswordByOperator(passwordHash, now);
     }
     users.save(user);
 
