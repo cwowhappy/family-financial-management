@@ -164,7 +164,7 @@
 - **提交**：`b845bfd` `feat(api): 加上分类的管理接口`；修复轮 `b308516` `test(api): 更新契约清单并重新导出分类接口的文档`、`14933ee` `test(api): 补上分类列表排序和合并目标的断言`、`3500a5b` `docs(api): 写准分类应用服务的几处注释`；控制者补一处 `4bfddca` `docs(api): 补上注释里代码标记的括号`。
 - **产出的接口**（Task 7 到 14 照这个用）：
   - `CategoryService` 七个方法：`list(userId, ledgerId, includeHidden)`、`create`、`update`、`hide`、`unhide`、`merge`（返回来源，已隐藏）、`delete`；原来的 `CategoryQueryService` 并进来之后删掉了。每个公开方法第一行是权限判定（`list` 是 `requireRead`，其余是 `LedgerAccessService.requireManageCategory`），事务的边界在公开方法上。
-  - 编排里两处后来者要知道的：`create` 先用生成的标识和占位的排序构造实例做 `checkParent`、`checkName`、`nextSortOrder`，算出排序再 `change` 落位；`update` 先在一个只用于检查的候选实例上落位新值、过了检查再改锁住的真正实例——锁住的实例和读回来的全账本列表是同一批受管实例，先改再算排序会把自己数进去（单元测试试出来的）。本金往来标记变了才调交易的批量更新。
+  - 编排里两处后来者要知道的：`create` 先用生成的标识和一个临时的排序值（0）构造实例做 `checkParent`、`checkName`、`nextSortOrder`，算出真正的排序再 `change` 落位；`update` 先在一个只用于检查的候选实例上落位新值、过了检查再改锁住的真正实例——锁住的实例和读回来的全账本列表是同一批受管实例，先改再算排序会把自己数进去（单元测试试出来的）。本金往来标记变了才调交易的批量更新。
   - 请求对象里两个标记（`passiveIncome`、`principalFlow`）是包装的 `Boolean`，缺省是假（见下面第 2 条）。控制器七个接口：列表多了 `includeHidden`，六个写接口的 `operationId` 是 `createCategory`、`updateCategory`、`hideCategory`、`unhideCategory`、`mergeCategory`、`deleteCategory`，状态码 201、200、200、200、200、204；`CategoryResponse` 多了 `status`、`isPreset`。
   - `services/api/openapi.json` 已经按这些接口重新导出（Task 10 的 `pnpm gen:api` 可以用），契约测试的端点清单是 29 个。
 - **测试的命令和结果**：实现者：`./gradlew test --tests '*bookkeeping*'` BUILD SUCCESSFUL（563 条），修复轮之后 `./gradlew spotlessApply check` 全绿（1018 条）。控制者独立重跑 `./gradlew cleanTest spotlessCheck check` 三次：`b845bfd` 上 90 个测试类 1018 条、只红契约测试 API-C01 一条（导出文件过期）；`3500a5b` 上全绿；`4bfddca` 上（只改了一处注释）全绿，都是 90 个测试类 1018 条 0 失败，覆盖率门槛通过，输出里没有告警。
