@@ -113,6 +113,11 @@ class CategorySetupServiceTest {
     }
 
     @Override
+    public Category save(Category category) {
+      throw new UnsupportedOperationException("这个用例用不到单个保存");
+    }
+
+    @Override
     public List<Category> findAllByLedgerId(UUID ledgerId) {
       return List.of();
     }
@@ -125,6 +130,16 @@ class CategorySetupServiceTest {
     @Override
     public Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
       return Optional.empty();
+    }
+
+    @Override
+    public List<Category> findAllForUpdate(UUID ledgerId, java.util.Collection<UUID> ids) {
+      throw new UnsupportedOperationException("这个用例用不到行锁");
+    }
+
+    @Override
+    public void delete(Category category) {
+      throw new UnsupportedOperationException("这个用例用不到删除");
     }
   }
 }

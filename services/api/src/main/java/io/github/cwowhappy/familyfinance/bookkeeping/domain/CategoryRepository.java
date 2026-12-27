@@ -1,5 +1,6 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,7 +15,16 @@ public interface CategoryRepository {
    */
   List<Category> saveAll(List<Category> categories);
 
-  /** 一个账本的全部分类，按类型和排序。 */
+  /**
+   * 保存单个：没保存过的插入（persist），保存过的更新（merge），返回受管实例。
+   *
+   * <p>写操作立即刷出（flush）：账本内不重名的唯一约束（ux_categories_ledger_id_type_parent_id_name）的违例 在 save 处抛出（注入的
+   * EntityManager 是 Spring 的共享代理，违例在这里已被翻译）， 应用服务的 try/catch 才接得住、翻成 {@code
+   * CAT_NAME_DUPLICATE}；没有这一步，违例要等外层事务提交时才冒出来， 应用服务拦不住，并发的重名会变成 500（设计 1.6 节）。
+   */
+  Category save(Category category);
+
+  /** 一个账本的全部分类，按类型和排序（排序相同时按标识兜底，结果稳定）。 */
   List<Category> findAllByLedgerId(UUID ledgerId);
 
   /**
@@ -25,4 +35,13 @@ public interface CategoryRepository {
 
   /** 按账本和标识读一个分类：不在这一账本里时为空（账本的隔离）；记账时要核对引用的分类能不能用（FS-TXN-01）。 */
   Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id);
+
+  /**
+   * 锁住并取回账本里指定的这些分类（设计 1.5 节；决策 04）：悲观写锁（这个版本发到 PostgreSQL 的是 “for no key update”），按标识从小到大排——
+   * 两个事务各锁多个分类时按同一个顺序拿锁，才不会互相等着。 锁在事务结束才放开，所以只在应用服务的事务里调用（不在事务里调用会被拒绝，不会静默地不加锁）。 空集合直接返回空列表，不发查询。
+   */
+  List<Category> findAllForUpdate(UUID ledgerId, Collection<UUID> ids);
+
+  /** 删除：物理删除（分类没有已删除的状态）。在外层事务里删，有外层事务时加入，没有时（集成测试）自己开一个。 */
+  void delete(Category category);
 }
