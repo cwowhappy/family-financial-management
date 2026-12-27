@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 10 个，共 17 个 |
+| 整体进度 | 已完成 11 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起；2026-12-27 把 `main` 的 `74543b0`（F-001、F-002 文档更正的 PR #25）并了进来（`4160826`） |
 | PR | 开发中，合并后填 |
 
@@ -255,5 +255,24 @@
   1. 图标键：任务说明建议的 17 个键里去掉 `drink`、`transport`（图标库 6.3.4 里没有饮品、公共交通的图形，两个键共用一个图形在选择器里像缺陷），加上用例 WEB-U01 用到的 `coffee`，一共 16 个；控制者和评审者各自对着库核过。
   2. `features/transactions/test-fixtures.ts` 的两个工厂补字段：重新生成类型之后 `aCategory` 缺 `status`、`isPreset`，`aTransactionListResponse` 缺两个合计，类型检查过不了；实现者中途请示，控制者同意补上，现有用例没有因此变。
   3. 流水列表页原来内联的一处读法（`accountIdFilter`）也换成 `firstParam`，行为不变。
+- **遗留的问题**：无。
+
+### Task 11：分类与标签的管理页
+
+- **执行人**：实现它的子代理；另一个子代理评审；控制者在真实运行的应用里核对了这一页。
+- **时间**：2026-12-28。
+- **提交**：`76c124f` `refactor(web): 收拢列表上动作失败的状态`、`fee6025` `feat(web): 加上分类与标签的管理页`；控制者补两处：`92dbe8a` `test(web): 清掉表单提交钩子测试里没用到的参数`、`f4f4aba` `fix(web): 改输入时撤掉新增标签的失败提示，补上管理页的几处断言`。
+- **产出的接口**（Task 12 照这个用）：
+  - 路由 `/settings/categories`：服务端取数（`requireUser`、`currentLedgerId`，并行取带 `?includeHidden=true` 的分类和标签），交给客户端组件。页头“新增分类”和每一项的“编辑”“合并”指向 `/settings/categories/new`、`/settings/categories/{id}/edit`、`/settings/categories/{id}/merge`（Task 12 实现）。
+  - `features/categories/api.ts` 八个函数：`listCategories(ledgerId, { includeHidden })`、`hideCategory`、`unhideCategory`、`deleteCategory`、`listTags`、`createTag`、`renameTag`、`deleteTag`（给客户端组件用；服务端取数照旧走 `serverRequest`）。
+  - 组件：`features/categories/components/CategoryManageList.tsx`（收入组在前、支出组在后，下级缩进，预置的标“预置”，状态正常的每一项有“编辑”“合并”“隐藏”，自定义的还有“删除”）、`HiddenCategories.tsx`（折叠的“已隐藏（N）”，每一项有“取消隐藏”“编辑”“合并”；没有已隐藏的时不显示）、`features/tags/components/TagManager.tsx`（标签列表、就地改名、删除、新增、“N / 50”）。`features/tags/test-fixtures.ts` 新建；分类的夹具用 Task 10 建的。
+  - `lib/use-item-action.ts`：`useItemAction()` 返回 `pendingId`、`actionError`、`run(id, action)`，成功后 `router.refresh()`、失败时把接口的说明显示在这一项旁边；账户的两个列表也换成它，行为不变。确认框（`Popconfirm`）在调用方。
+  - 导航多一项“分类与标签”。
+- **测试的命令和结果**：实现者：52 个文件 261 条，七项退出码都是 0。控制者独立重跑（`fee6025` 和 `f4f4aba` 上）：`format:check`、`lint`、`typecheck`、`test`、`build`、`gen:api:check` 退出码都是 0，261 条全过。
+- **在真实应用里核对**（本地的数据库、接口服务和前端开发服务器，在浏览器里实际操作）：导航里“账户”后面有“分类与标签”；页面的布局看过截图（组标题、“预置”标记、每一项的动作）。标签：新增成功后列表和“N / 50”刷新、输入框清空；重名时接口的说明显示在输入框旁边；改名是就地改，保存后列表更新；删除先弹确认，确认后才删。分类：隐藏“宠物”要先确认，成功后它进入“已隐藏（1）”一栏（带“取消隐藏”“编辑”“合并”），取消隐藏后回到正常列表。接口日志里对应的请求都在。发现一处：新增失败后的说明会一直留到下一次点“新增”，已改成输入框一有改动就撤掉（`f4f4aba`）。
+- **评审结果**：通过，没有必须修的。四条轻微由控制者改了（`f4f4aba`）：hook 的注释把“先确认”写成了骨架的一部分，改成写明确认框在调用方；合并入口的地址没有断言；页面取数没有断言次数；WEB-U05 没断言输入框清空。实现者对 WEB-U01“咖啡还有删除”的读法（自定义的都有“删除”，带下级的也有，点了服务端会以 `CAT_HAS_CHILDREN` 拒绝）评审者认为符合设计 4.2 节。
+- **和计划不一致的地方及原因**：
+  1. 公共的“动作失败”状态做成了 hook `useItemAction`（放在 `src/lib/`），不是组件；任务原文把形态留给实现者定。
+  2. `pnpm lint` 的 3 条警告是 Task 1 的测试文件里没用到的参数，控制者顺手清掉（`92dbe8a`），现在 lint 没有警告。
 - **遗留的问题**：无。
 
