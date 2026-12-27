@@ -1,7 +1,8 @@
-# 九张业务表的索引名的期望：照技术设计（F-001 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
+# 十张业务表的索引名的期望：照技术设计（F-001 design/README.md 和 F-002 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
 # 两列：table、index。
 # 设计只写了约束和索引、没写名字的，按数据库规范 2.4 的命名规则取：ux_currencies_code、
-# ux_category_templates_type_name、ux_categories_id_ledger_id、ux_categories_ledger_id_type_parent_id_name（带 COALESCE 的唯一索引）。
+# ux_category_templates_type_name、ux_categories_id_ledger_id、ux_categories_ledger_id_type_parent_id_name（带 COALESCE 的唯一索引）、
+# accounts 的两个唯一约束 ux_accounts_id_ledger_id、ux_accounts_ledger_id_name。
 # 设计没给名字的两个带条件的唯一索引，用的是迁移 V0006 里的名字（迁移里按规范加 _active 后缀）：
 #   ux_ledgers_owner_user_id_active：每个用户最多一个正常的个人账本（BR-02）
 #   ux_ledgers_family_id_active：每个家庭最多一个正常的家庭账本（BR-02）
@@ -37,3 +38,9 @@ categories,ix_categories_ledger_id
 categories,ix_categories_parent_id_ledger_id
 categories,ix_categories_created_by
 categories,ux_categories_ledger_id_type_parent_id_name
+accounts,accounts_pkey
+accounts,ux_accounts_id_ledger_id
+accounts,ix_accounts_ledger_id
+accounts,ix_accounts_currency_code
+accounts,ux_accounts_ledger_id_name
+accounts,ix_accounts_created_by
