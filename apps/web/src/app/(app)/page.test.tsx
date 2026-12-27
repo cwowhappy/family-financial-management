@@ -1,10 +1,10 @@
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import type {
   AccountListResponse,
-  AccountResponse,
   LedgerListResponse,
   LedgerResponse,
 } from "@/lib/api/types.gen";
@@ -32,35 +32,6 @@ function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
     baseCurrency: "CNY",
     enabledCurrencies: ["CNY"],
     createdAt: "2026-12-27T08:00:00Z",
-    ...overrides,
-  };
-}
-
-/** 造一个账户，缺省是一张正常的现金账户。 */
-function anAccount(overrides: Partial<AccountResponse> = {}): AccountResponse {
-  return {
-    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
-    ledgerId: LEDGER_ID,
-    name: "钱包现金",
-    type: "CASH",
-    category: "CASH",
-    currency: "CNY",
-    icon: "cash",
-    openingBalance: "0",
-    openingDate: "2026-12-01",
-    creditLimit: null,
-    statementDay: null,
-    dueDay: null,
-    minPaymentRatio: null,
-    status: "ACTIVE",
-    sortOrder: 0,
-    hasTransactions: false,
-    balance: "0",
-    outstanding: null,
-    usedCredit: null,
-    availableCredit: null,
-    createdAt: "2026-12-27T08:00:00Z",
-    updatedAt: "2026-12-27T08:00:00Z",
     ...overrides,
   };
 }

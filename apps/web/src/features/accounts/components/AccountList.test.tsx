@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { AccountResponse } from "@/lib/api/types.gen";
+import { anAccount, anAccountList } from "../test-fixtures";
 import { AccountList } from "./AccountList";
 
 /** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
@@ -15,40 +15,6 @@ function renderList(ui: ReactElement) {
       {ui}
     </ConfigProvider>,
   );
-}
-
-/** 造一个账户，缺省是一张正常的现金账户。 */
-function anAccount(overrides: Partial<AccountResponse> = {}): AccountResponse {
-  return {
-    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
-    ledgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
-    name: "钱包现金",
-    type: "CASH",
-    category: "CASH",
-    currency: "CNY",
-    icon: "cash",
-    openingBalance: "0",
-    openingDate: "2026-12-01",
-    creditLimit: null,
-    statementDay: null,
-    dueDay: null,
-    minPaymentRatio: null,
-    status: "ACTIVE",
-    sortOrder: 0,
-    hasTransactions: false,
-    balance: "0",
-    outstanding: null,
-    usedCredit: null,
-    availableCredit: null,
-    createdAt: "2026-12-27T08:00:00Z",
-    updatedAt: "2026-12-27T08:00:00Z",
-    ...overrides,
-  };
-}
-
-/** 造一个列表：顺序照接口给的（sortOrder 升序、创建时间升序），不再排。 */
-function anAccountList(...items: AccountResponse[]): AccountResponse[] {
-  return items;
 }
 
 describe("首页的账户列表（WEB-U02、WEB-U03）", () => {

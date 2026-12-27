@@ -2,13 +2,12 @@ import type { ReactElement } from "react";
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import {
+  anAccount,
+  anAccountListResponse,
+} from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
-import type {
-  AccountListResponse,
-  AccountResponse,
-  AccountTotals,
-  LedgerResponse,
-} from "@/lib/api/types.gen";
+import type { LedgerResponse } from "@/lib/api/types.gen";
 import { LedgerOverview } from "./LedgerOverview";
 
 // 概览里的四个入口是 next/link 的 Link，要 useRouter：换成替身（这里不测跳转）
@@ -43,51 +42,11 @@ function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
   };
 }
 
-/** 造一个账户，缺省是一张正常的现金账户。 */
-function anAccount(overrides: Partial<AccountResponse> = {}): AccountResponse {
-  return {
-    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
-    ledgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
-    name: "钱包现金",
-    type: "CASH",
-    category: "CASH",
-    currency: "CNY",
-    icon: "cash",
-    openingBalance: "0",
-    openingDate: "2026-12-01",
-    creditLimit: null,
-    statementDay: null,
-    dueDay: null,
-    minPaymentRatio: null,
-    status: "ACTIVE",
-    sortOrder: 0,
-    hasTransactions: false,
-    balance: "0",
-    outstanding: null,
-    usedCredit: null,
-    availableCredit: null,
-    createdAt: "2026-12-27T08:00:00Z",
-    updatedAt: "2026-12-27T08:00:00Z",
-    ...overrides,
-  };
-}
-
-/** 造一个账户列表的响应（顺序照接口给的，不再排），合计缺省是 0。 */
-function anAccountList(
-  items: AccountResponse[] = [],
-  totals: Partial<AccountTotals> = {},
-): AccountListResponse {
-  return {
-    items,
-    totals: { cashBalance: "0", creditOutstanding: "0", ...totals },
-  };
-}
-
 describe("账本概览（WEB-U01、WEB-U02）", () => {
   it("显示账本的名称、类型和本位币", () => {
     renderOverview(
       <CurrentLedgerProvider ledger={aLedger()}>
-        <LedgerOverview accounts={anAccountList()} />
+        <LedgerOverview accounts={anAccountListResponse()} />
       </CurrentLedgerProvider>,
     );
 
@@ -100,7 +59,7 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
   it("还没有资金账户时显示提示和添加的入口，不显示合计；四个记账入口照旧（WEB-U01）", () => {
     renderOverview(
       <CurrentLedgerProvider ledger={aLedger()}>
-        <LedgerOverview accounts={anAccountList()} />
+        <LedgerOverview accounts={anAccountListResponse()} />
       </CurrentLedgerProvider>,
     );
 
@@ -139,10 +98,13 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
     renderOverview(
       <CurrentLedgerProvider ledger={aLedger()}>
         <LedgerOverview
-          accounts={anAccountList([anAccount({ balance: "1234.50" })], {
-            cashBalance: "1234.50",
-            creditOutstanding: "0",
-          })}
+          accounts={anAccountListResponse(
+            [anAccount({ balance: "1234.50" })],
+            {
+              cashBalance: "1234.50",
+              creditOutstanding: "0",
+            },
+          )}
         />
       </CurrentLedgerProvider>,
     );
@@ -163,8 +125,8 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
       <CurrentLedgerProvider
         ledger={aLedger({ type: "FAMILY", baseCurrency: "USD" })}
       >
-        <LedgerOverview accounts={anAccountList()} />
-      </CurrentLedgerProvider>,
+        <LedgerOverview accounts={anAccountListResponse()} />
+      </CurrentLedgerProvider>
     );
 
     expect(screen.getByText("FAMILY")).toBeInTheDocument();
