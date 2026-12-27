@@ -66,8 +66,7 @@ apps/web/
 │   │   ├── ledger-date.ts          账本时区（Asia/Shanghai）的“今天”
 │   │   └── api/types.gen.ts        从 OpenAPI 生成的类型（纳入版本管理，不手改）
 │   └── proxy.ts                    内容安全策略：每个请求生成 nonce
-├── e2e/                            端到端测试
-│   └── accounts.spec.ts            记第一笔账、日常记账、转账的用例
+├── e2e/                            端到端测试：登录、冒烟、记第一笔账、日常记账、转账的用例和公共的辅助
 ├── Dockerfile                      镜像的构建，见[部署](../../deploy/README.md)
 ├── next.config.ts
 ├── eslint.config.mjs
