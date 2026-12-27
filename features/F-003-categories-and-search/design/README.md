@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.2 |
+| 版本 | v0.3 |
 | 日期 | 2026-12-27 |
 | 状态 | 已通过（2026-12-27） |
 
@@ -63,7 +63,7 @@
 | `Tag.create(id, ledgerId, name, createdBy, now)` | 新增 | 名称去掉首尾空白后 1 到 20 个字 |
 | `rename(name, now)` | 改名 | 同上 |
 
-`TagService`（每个公开方法第一行是权限判定）：`list`、`create`、`rename`、`delete`。重名是 `TAG_NAME_DUPLICATE`；一个账本满了 50 个再新增是 `TAG_LIMIT_EXCEEDED`；标识不在路径里的账本时返回 404。M1 里没有交易引用标签，删除是物理删除（决策 10）。`TagRepository`：`findByLedgerId`（按名称排）、`findByLedgerIdAndName`、`countByLedgerId`、`save`、`delete`。
+`TagService`（每个公开方法第一行是权限判定）：`list`、`create`、`rename`、`delete`。重名是 `TAG_NAME_DUPLICATE`；一个账本满了 50 个再新增是 `TAG_LIMIT_EXCEEDED`；标识不在路径里的账本时返回 404。M1 里没有交易引用标签，删除是物理删除（决策 10）。`TagRepository`：`findByLedgerId`（按名称排）、`findByLedgerIdAndId`（改名和删除时按账本和标识读一条）、`findByLedgerIdAndName`、`countByLedgerId`、`save`、`delete`。
 
 ### 1.4 `bookkeeping`：流水的查找和本金金额的重算
 
