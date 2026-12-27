@@ -41,8 +41,8 @@ class AccountLockingTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  /** 等被挡住的会话出现的上限：慢的运行器上事务二从提交任务到走到锁等待可能要一会儿。 */
-  private static final long BLOCKED_SESSION_TIMEOUT_SECONDS = 3;
+  /** 等被挡住的会话出现的上限：很慢的运行器上事务二从提交任务到走到锁等待可能要一会儿，放宽一些只会在真出问题时多等，不会放过问题。 */
+  private static final long BLOCKED_SESSION_TIMEOUT_SECONDS = 10;
 
   /** 轮询 pg_stat_activity 的间隔。 */
   private static final long BLOCKED_SESSION_POLL_MILLIS = 50;
