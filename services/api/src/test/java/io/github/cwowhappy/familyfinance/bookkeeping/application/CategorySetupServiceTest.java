@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -114,8 +115,8 @@ class CategorySetupServiceTest {
     }
 
     @Override
-    public java.util.Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
-      return java.util.Optional.empty();
+    public Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
+      return Optional.empty();
     }
   }
 }
