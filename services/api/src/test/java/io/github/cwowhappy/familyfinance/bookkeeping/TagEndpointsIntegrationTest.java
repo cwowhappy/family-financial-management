@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TagListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TagResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionListResponse;
-import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
@@ -128,6 +127,10 @@ class TagEndpointsIntegrationTest extends AbstractIntegrationTest {
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(http.bodyKeys(created))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
+    assertThat(http.bodyKeys(renamed))
+        .containsExactlyInAnyOrder("code", "message", "details", "requestId");
+    assertThat(http.bodyKeys(deleted))
+        .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     // li 的账本里没有多出来的标签，报销没有变
     TagListResponse liTags = listTags(li);
     assertThat(liTags.items()).hasSize(1);
@@ -154,6 +157,11 @@ class TagEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(firstBody.createdAt()).isNotNull();
     assertThat(firstBody.updatedAt()).isNotNull();
     assertThat(second.statusCode()).isEqualTo(201);
+    TagResponse secondBody = http.read(second, TagResponse.class);
+    assertThat(secondBody.id()).isNotNull();
+    assertThat(secondBody.name()).isEqualTo("出差");
+    assertThat(secondBody.createdAt()).isNotNull();
+    assertThat(secondBody.updatedAt()).isNotNull();
 
     TagListResponse list = listTags(account);
     // 按名称排：出（51FA）在可（53EF）之前
@@ -269,9 +277,8 @@ class TagEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(listTags(account).items()).isEmpty();
     TransactionListResponse after = listTransactions(account);
     assertThat(after.total()).isEqualTo(before.total()).isEqualTo(2);
-    assertThat(after.items())
-        .extracting(TransactionResponse::id)
-        .isEqualTo(before.items().stream().map(TransactionResponse::id).toList());
+    // 内容逐项相等（金额、类型、备注都在里面）；合计字段随 F-003 的查找接口才加进列表，到时补上
+    assertThat(after.items()).isEqualTo(before.items());
   }
 
   // ---------------------------------------------------------------- TAG-I12：上限 50 个

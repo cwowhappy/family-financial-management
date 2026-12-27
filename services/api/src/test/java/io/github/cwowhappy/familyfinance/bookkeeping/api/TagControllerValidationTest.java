@@ -71,7 +71,7 @@ class TagControllerValidationTest {
         Arguments.of("{\"name\":\"" + twentyOneChars + "\"}", "name", "SIZE"));
   }
 
-  @ParameterizedTest(name = "字段 {2} 的约束 {3}")
+  @ParameterizedTest(name = "字段 {1} 的约束 {2}")
   @MethodSource("invalidTagBodies")
   @DisplayName("新建标签的名称空、只有空白、21 个字：422 VALIDATION_FAILED，明细写明字段和约束名（TAG-I06）")
   void invalidCreateBodyIsValidationFailedWithConstraintDetail(
@@ -86,7 +86,7 @@ class TagControllerValidationTest {
         .andExpect(jsonPath("$.details[0].code").value(code));
   }
 
-  @ParameterizedTest(name = "字段 {2} 的约束 {3}")
+  @ParameterizedTest(name = "字段 {1} 的约束 {2}")
   @MethodSource("invalidTagBodies")
   @DisplayName("改名的名称空、只有空白、21 个字：422 VALIDATION_FAILED，明细写明字段和约束名（TAG-I06）")
   void invalidRenameBodyIsValidationFailedWithConstraintDetail(

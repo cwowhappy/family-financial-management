@@ -77,7 +77,7 @@ class CategoryControllerValidationTest {
             "SIZE"));
   }
 
-  @ParameterizedTest(name = "字段 {2} 的约束 {3}")
+  @ParameterizedTest(name = "字段 {1} 的约束 {2}")
   @MethodSource("invalidCreateBodies")
   @DisplayName("新建的格式不对是 422 VALIDATION_FAILED，明细写明字段和约束名（CAT-I23）")
   void invalidCreateBodyIsValidationFailedWithConstraintDetail(
@@ -126,7 +126,7 @@ class CategoryControllerValidationTest {
         Arguments.of("{\"name\":\"" + elevenChars + "\"}", "name", "SIZE"));
   }
 
-  @ParameterizedTest(name = "字段 {2} 的约束 {3}")
+  @ParameterizedTest(name = "字段 {1} 的约束 {2}")
   @MethodSource("invalidUpdateBodies")
   @DisplayName("编辑的名称空或超长是 422 VALIDATION_FAILED，明细写明字段和约束名（CAT-I48）")
   void invalidUpdateBodyIsValidationFailedWithConstraintDetail(
