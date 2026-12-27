@@ -236,6 +236,29 @@ describe("记一笔表单（WEB-U05、WEB-U06）", () => {
     expect(recordTransaction).not.toHaveBeenCalled();
   });
 
+  it("金额的其它写法各只报一条：空、.5、1e3 报数字的提示，整数 16 位报整数位的提示", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm());
+    const cases: [string, string][] = [
+      ["", "请输入金额"],
+      [".5", "请输入数字"],
+      ["1e3", "请输入数字"],
+      ["1234567890123456", "金额的整数部分最多 15 位"],
+    ];
+
+    for (const [input, message] of cases) {
+      await user.clear(screen.getByLabelText("金额"));
+      // userEvent 不接受空的按键串：空着就是“什么都没输入”
+      if (input) {
+        await user.type(screen.getByLabelText("金额"), input);
+      }
+      await user.click(screen.getByRole("button", { name: "保存" }));
+      await waitFor(() => expect(fieldMessages("金额")).toEqual([message]));
+    }
+
+    expect(recordTransaction).not.toHaveBeenCalled();
+  });
+
   it("金额填对、分类没选时提交，分类下方提示“请选择分类”，不调接口（WEB-U06）", async () => {
     const user = userEvent.setup();
     renderForm(theForm());

@@ -350,6 +350,8 @@ export function AccountForm({
             <Form.Item
               name="creditLimit"
               label="额度"
+              // 带负号的输入同时不符合格式、也不大于 0，只报命中的第一条
+              validateFirst
               rules={[
                 { required: true, message: "请输入额度" },
                 {
