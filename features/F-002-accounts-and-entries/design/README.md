@@ -120,10 +120,10 @@ bookkeeping/
 │                   TransactionMaintenanceJobs（清除已删除的交易和过期的幂等键）、dto/
 ├── domain/         Account、CreditTerms、Transaction、AccountType、AccountStatus、
 │                   TransactionType、TransactionSource、Category（已有）、*Repository、
-│                   IdempotencyGateway、exception/
+│                   IdempotencyGateway、RequestFingerprint、exception/
 │   └── service/    TransactionPolicyDomainService、AccountBalanceDomainService
 └── infrastructure/
-    ├── persistence/   Jpa*、*RepositoryImpl、JdbcIdempotencyAdapter、事务汇总的查询
+    ├── persistence/   Jpa*、*RepositoryImpl、JdbcIdempotencyAdapter、JacksonRequestFingerprint、事务汇总的查询
     └── （没有别的）
 currency/           这次只有只读查询：application/CurrencyQueryService、domain/Currency、CurrencyRepository、
                     infrastructure/persistence/JpaCurrencies、CurrencyRepositoryImpl

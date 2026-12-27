@@ -266,10 +266,11 @@ public final class AccountBalanceDomainService {
 
 - **改哪些文件**：
   - 新建 `db/migration/V0011__create_idempotency_keys.sql`
-  - 新建 `bookkeeping/domain/IdempotencyGateway.java`、`StoredResponse.java`、`RequestFingerprint.java`
+  - 新建 `bookkeeping/domain/IdempotencyGateway.java`、`StoredResponse.java`、`RequestFingerprint.java`（端口）
+  - 新建 `bookkeeping/infrastructure/persistence/JacksonRequestFingerprint.java`（`RequestFingerprint` 的实现：解析 JSON 要用 Jackson，而架构规则禁止领域层、应用层依赖它）
   - 新建 `bookkeeping/infrastructure/persistence/JdbcIdempotencyAdapter.java`（用 `JdbcTemplate`，没有 JPA 的接口，所以叫 Jdbc）
   - 修改 `schema/SchemaMatchesDesignMigrationTest.java`（表清单加 `idempotency_keys`；外键加 `fk_idempotency_keys_user_id`；类注释里的“十一张”改成“十二张”）、`src/test/resources/schema/expected-columns.csv`、`src/test/resources/schema/expected-indexes.csv`
-  - 测试 `bookkeeping/domain/RequestFingerprintTest.java`、`bookkeeping/IdempotencyKeysMigrationTest.java`、`bookkeeping/infrastructure/persistence/IdempotencyAdapterIntegrationTest.java`
+  - 测试 `bookkeeping/infrastructure/persistence/RequestFingerprintTest.java`（跟着实现走，仍是不连库的单元测试）、`bookkeeping/IdempotencyKeysMigrationTest.java`、`bookkeeping/infrastructure/persistence/IdempotencyAdapterIntegrationTest.java`
 - **产出的接口**：
 
 ```java
@@ -280,8 +281,8 @@ public interface IdempotencyGateway {
   int deleteOlderThan(Instant threshold);
 }
 public record StoredResponse(String fingerprint, Integer status, String body) {}
-public final class RequestFingerprint {
-  public static String of(String method, String path, String jsonBody);    // 方法、路径、正文一起散列；正文解析成树、按键排序后再序列化；解析不了时对原文散列
+public interface RequestFingerprint {                                           // 领域层的端口；实现 JacksonRequestFingerprint 在基础设施层
+  String of(String method, String path, String jsonBody);    // 方法、路径、正文一起散列；正文解析成树、按键排序后再序列化；解析不了时对原文散列
 }
 ```
 
