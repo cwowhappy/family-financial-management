@@ -542,6 +542,7 @@ export function hasUserFilter(search: TransactionSearch): boolean;         // �
   - [ ] 改页面、`TransactionList`、`TransactionAmount`、`TransactionPagination`，实现两个新组件，跑到通过；`pnpm build`
   - [ ] 控制者在真实运行的应用里：默认本月、每个条件各筛一次、从账户页进来、翻页带条件、越界页码
   - [ ] 提交：`feat(web): 加上流水页的筛选、合计和新的空态`
+  （执行时的调整，2026-12-28：① `TransactionSearch` 多了一个 `defaultDates: boolean`。地址栏没带 `from`、`to`、`range` 时页面补的本月，和用户在筛选栏里确认过的本月要分得开：前者翻页时不写进地址、也不算条件，后者照带、算条件。四个函数的签名和口径不变。② 文件清单漏了流水详情：从带条件的列表点进详情，保存或删除之后要回到带条件的列表（需求第 43 条“从详情返回之后条件还在”、E2E-16）。行链接在列表地址不是 `/transactions` 时带上 `next`（编码后的列表地址），详情页用 `firstParam` 读出来交给详情，成功后 `router.push(safeNextPath(next, "/transactions"))`。③ 筛选栏的布局：九个字段纵向排成一列时表单高 837px，改成 antd 的栅格横排（桌面三行、窄屏换行），字段、校验和提交的逻辑不变。④ 日期范围用两个输入框加格式校验，不用 `RangePicker`（`dayjs` 只是 antd 的传递依赖，不引新的依赖）。⑤ 用例表升到 v0.8：WEB-U28 回到第 1 页的地址按 `toHref` 的口径不写 `page`。）
 
 ### Task 15：端到端用例
 
