@@ -7,7 +7,8 @@ import { serverRequest } from "@/lib/server-request";
 /**
  * 首页（设计 4.1）：账本的名称等由外壳放进上下文，概览的客户端组件自己读；
  * 账户的合计和列表是服务端取数：先取当前账本的标识，再取这个账本的账户
- * （不带 `includeArchived`，首页只列正常的账户，已归档的在账户管理里）。
+ * （带 `includeArchived` 取全是为了分清“从来没有过账户”和“账户都在、
+ * 只是都归档了”，概览的列表只显示状态正常的，已归档的在账户管理里）。
  */
 export default async function HomePage() {
   // 页面和布局是并行渲染的：布局里的登录检查还没把人转走，这里的取数就发出去了，
@@ -17,7 +18,7 @@ export default async function HomePage() {
   await requireUser();
   const ledgerId = await currentLedgerId();
   const accounts = await serverRequest<AccountListResponse>(
-    `/ledgers/${ledgerId}/accounts`,
+    `/ledgers/${ledgerId}/accounts?includeArchived=true`,
   );
   return <LedgerOverview accounts={accounts} />;
 }

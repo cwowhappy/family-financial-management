@@ -94,6 +94,32 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
     );
   });
 
+  it("账户都是已归档的：显示“没有状态正常的资金账户”和添加的按钮，不显示合计，也不提示先添加（WEB-U01a）", () => {
+    renderOverview(
+      <CurrentLedgerProvider ledger={aLedger()}>
+        <LedgerOverview
+          accounts={anAccountListResponse([anAccount({ status: "ARCHIVED" })])}
+        />
+      </CurrentLedgerProvider>,
+    );
+
+    // 账户都在、只是全部归档了，不是“还没有资金账户”，文案分开
+    expect(screen.getByText("没有状态正常的资金账户")).toBeInTheDocument();
+    expect(
+      screen.queryByText("还没有资金账户，请先添加资金账户"),
+    ).not.toBeInTheDocument();
+    // 两种空态都保留添加的入口
+    expect(screen.getByRole("link", { name: "添加资金账户" })).toHaveAttribute(
+      "href",
+      "/accounts/new",
+    );
+    // 这时不显示合计（设计 4.2）
+    expect(screen.queryByText(/现金账户余额合计/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/信用账户欠款合计/)).not.toBeInTheDocument();
+    // 已归档的账户不进首页的列表
+    expect(screen.queryByText("钱包现金")).not.toBeInTheDocument();
+  });
+
   it("有账户时显示两项合计，四个记账入口都在（WEB-U02）", () => {
     renderOverview(
       <CurrentLedgerProvider ledger={aLedger()}>

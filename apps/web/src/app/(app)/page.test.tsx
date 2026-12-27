@@ -81,7 +81,7 @@ describe("首页（WEB-U02）", () => {
         };
         return ledgers;
       }
-      if (path === `/ledgers/${LEDGER_ID}/accounts`) {
+      if (path === `/ledgers/${LEDGER_ID}/accounts?includeArchived=true`) {
         const accounts: AccountListResponse = {
           items: [anAccount({ balance: "1234.50" })],
           totals: { cashBalance: "1234.50", creditOutstanding: "0" },
@@ -102,9 +102,10 @@ describe("首页（WEB-U02）", () => {
     // 两次请求是顺序的：先 /ledgers 拿当前账本的标识，再取这个账本的账户
     expect(serverRequest).toHaveBeenCalledTimes(2);
     expect(serverRequest.mock.calls[0]).toEqual(["/ledgers"]);
-    // 不带 includeArchived：首页只列正常的账户，已归档的在账户管理里（设计 4.1）
+    // 取全（带 includeArchived）是为了分清“从来没有过账户”和“都归档了”，
+    // 概览只把状态正常的列出来，已归档的在账户管理里（设计 4.1）
     expect(serverRequest.mock.calls[1]).toEqual([
-      `/ledgers/${LEDGER_ID}/accounts`,
+      `/ledgers/${LEDGER_ID}/accounts?includeArchived=true`,
     ]);
 
     expect(screen.getByText("现金账户余额合计 1,234.50")).toBeInTheDocument();

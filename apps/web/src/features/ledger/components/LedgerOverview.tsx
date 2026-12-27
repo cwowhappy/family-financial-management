@@ -34,8 +34,9 @@ function hasNegativeCashBalance(items: AccountResponse[]): boolean {
 
 /**
  * 首页的账本概览（设计 4.2）：当前账本的名称、类型、本位币；账户的数据由
- * 服务端页面取好、经属性进来（客户端组件不取数），有账户时显示两项合计和
- * 列表，没有时显示先添加资金账户的提示；四个记账入口照旧显示。
+ * 服务端页面取好、经属性进来（客户端组件不取数，带 `includeArchived` 取全，
+ * 为了分清“从来没有过账户”和“账户都在、只是都归档了”），状态正常的显示
+ * 两项合计和列表，没有时显示先添加资金账户的提示；四个记账入口照旧显示。
  */
 export function LedgerOverview({
   accounts,
@@ -43,6 +44,17 @@ export function LedgerOverview({
   accounts: AccountListResponse;
 }) {
   const ledger = useCurrentLedger();
+
+  // 接口已经按 sortOrder、创建时间排好，前端只按状态分成两组，不再排
+  // （照 AccountManageList 的判断）；合计、列表和余额为负的判断都只用
+  // 状态正常的账户——合计仍是接口给的 `totals`（接口的口径含已归档，
+  // 需求第 16 条），前端不重算
+  const active = accounts.items.filter(
+    (account) => account.status === "ACTIVE",
+  );
+  const archived = accounts.items.filter(
+    (account) => account.status === "ARCHIVED",
+  );
 
   return (
     <Card title={ledger.name}>
@@ -62,8 +74,16 @@ export function LedgerOverview({
             },
           ]}
         />
-        {accounts.items.length === 0 ? (
-          <Empty description="还没有资金账户，请先添加资金账户">
+        {active.length === 0 ? (
+          // 账户都归档了和从来没有过账户不是一回事，文案分开；两种空态都
+          // 保留添加的入口，都不显示合计
+          <Empty
+            description={
+              archived.length > 0
+                ? "没有状态正常的资金账户"
+                : "还没有资金账户，请先添加资金账户"
+            }
+          >
             <Link href="/accounts/new">
               <Button type="primary">添加资金账户</Button>
             </Link>
@@ -72,9 +92,9 @@ export function LedgerOverview({
           <>
             <AccountTotals
               totals={accounts.totals}
-              hasNegativeCashBalance={hasNegativeCashBalance(accounts.items)}
+              hasNegativeCashBalance={hasNegativeCashBalance(active)}
             />
-            <AccountList items={accounts.items} />
+            <AccountList items={active} />
           </>
         )}
         <HomeActions />
