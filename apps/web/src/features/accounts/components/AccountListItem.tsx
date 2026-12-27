@@ -74,7 +74,11 @@ export function AccountListItem({
         {account.category === "CREDIT"
           ? creditAmountOf(account)
           : cashAmountOf(account)}
-        {actions && <Flex align="center" gap={8}>{actions}</Flex>}
+        {actions && (
+          <Flex align="center" gap={8}>
+            {actions}
+          </Flex>
+        )}
       </Flex>
     </Flex>
   );

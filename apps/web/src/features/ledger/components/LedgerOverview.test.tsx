@@ -98,13 +98,10 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
     renderOverview(
       <CurrentLedgerProvider ledger={aLedger()}>
         <LedgerOverview
-          accounts={anAccountListResponse(
-            [anAccount({ balance: "1234.50" })],
-            {
-              cashBalance: "1234.50",
-              creditOutstanding: "0",
-            },
-          )}
+          accounts={anAccountListResponse([anAccount({ balance: "1234.50" })], {
+            cashBalance: "1234.50",
+            creditOutstanding: "0",
+          })}
         />
       </CurrentLedgerProvider>,
     );
@@ -126,7 +123,7 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
         ledger={aLedger({ type: "FAMILY", baseCurrency: "USD" })}
       >
         <LedgerOverview accounts={anAccountListResponse()} />
-      </CurrentLedgerProvider>
+      </CurrentLedgerProvider>,
     );
 
     expect(screen.getByText("FAMILY")).toBeInTheDocument();
