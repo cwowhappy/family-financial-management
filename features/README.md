@@ -164,7 +164,7 @@ feature 验收通过后，关闭它在 GitHub 上对应的 issue（见下面的�
 | 编号 | 中文名称 | 所属里程碑 | 涉及的产品模块 | 涉及的代码库 | 状态 |
 |---|---|---|---|---|---|
 | [F-001](F-001-sign-in-and-ledger/README.md) | 注册登录与个人账本 | M1 基础记账 | 账号、家庭与账本；安全与隐私 | `apps/web`、`services/api` | 测试中 |
-| [F-002](F-002-accounts-and-entries/README.md) | 资金账户与记账 | M1 基础记账 | 资金账户；收支管理 | `apps/web`、`services/api` | 开发中 |
+| [F-002](F-002-accounts-and-entries/README.md) | 资金账户与记账 | M1 基础记账 | 资金账户；收支管理 | `apps/web`、`services/api` | 测试中 |
 
 ## 新建一个 feature
 
