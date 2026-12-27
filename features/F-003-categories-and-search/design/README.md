@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.3 |
+| 版本 | v0.4 |
 | 日期 | 2026-12-27 |
 | 状态 | 已通过（2026-12-27） |
 
@@ -206,7 +206,7 @@ boolean existsByCategory(UUID ledgerId, UUID categoryId);
 | 错误码 | 情形 |
 |---|---|
 | `CAT_NAME_DUPLICATE` | 同一父分类下已经有同名的分类（不分状态） |
-| `CAT_DEPTH_EXCEEDED` | 挂到第三级分类下面，超过三级 |
+| `CAT_DEPTH_EXCEEDED` | 挂上去之后超过三级：挂到第三级分类下面，或者带着下级挪动之后下级超过了三级（执行 Task 3 时按需求第 8 条写全：`checkParent` 核对的是新父分类的层数加本分类子树的高度） |
 | `CAT_PARENT_NOT_USABLE` | 父分类不在这个账本里，或者类型和本分类不一致 |
 | `CAT_PARENT_CYCLE` | 父分类是本分类自己或它的下级 |
 | `CAT_HAS_CHILDREN` | 隐藏、合并时还有状态正常的下级；删除时还有下级 |

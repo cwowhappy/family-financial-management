@@ -7,8 +7,8 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 2 个，共 17 个 |
-| 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起 |
+| 整体进度 | 已完成 3 个，共 17 个 |
+| 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起；2026-12-27 把 `main` 的 `74543b0`（F-001、F-002 文档更正的 PR #25）并了进来（`4160826`） |
 | PR | 开发中，合并后填 |
 
 执行的方式是 Superpowers 的子代理驱动（产品负责人在计划评审后选定，和 F-001、F-002 相同）：每个任务由一个新的子代理实现，它提交之后由另一个子代理对照任务说明和全局约束评审，通过了才进下一个；全部完成后对整条分支做一次整体评审。每个任务的记录写明执行人是实现它的子代理、评审的结果、和计划不一致的地方。
@@ -23,7 +23,7 @@
 |---|---|---|
 | 1 → 12 | `useFormSubmit({ onSubmit, onError })` 返回的 `pending`、`submit` | 一致。Task 12 的新表单直接用它 |
 | 2 → 6、7、8 | 集成测试的公共件（请求、解析、断言） | 一致。名字和签名由 Task 2 定下并写进它的报告，后面的任务照报告用；Task 2 还要在现有的 `support/TestRequests` 和新公共件之间二选一（计划评审 P-15） |
-| 3 → 4、6、8 | `Category.create`、`change`、`hide`、`unhide`；`CategoryPolicyDomainService` 的十个方法；`CategoryRepository.save`、`findAllForUpdate`、`delete`；`CategoryErrorCode` | 一致。Task 4 用 `findAllForUpdate`，Task 8 只用 `withDescendants` |
+| 3 → 4、6、8 | `Category.create`、`change`、`hide`、`unhide`；`CategoryPolicyDomainService` 的九个方法；`CategoryRepository.save`、`findAllForUpdate`、`delete`；`CategoryErrorCode` | 一致。Task 4 用 `findAllForUpdate`，Task 8 只用 `withDescendants` |
 | 4 → 6 | `TransactionRepository` 的 `recategorize`、`applyPrincipalAmount`、`clearPrincipalAmount`、`existsByCategory` | 一致 |
 | 5 → 7 | `Tag.create`、`rename`；`TagRepository` 的六个方法；`TagErrorCode` | 一致。计划评审 P-10 之后仓储方法的名字照设计 1.3 节 |
 | 6 → 11、12、13 | `CategoryService`、`CategoryResponse`（加 `status`、`isPreset`）、`LedgerAccessService.requireManageCategory` | 一致 |
@@ -99,4 +99,26 @@
   2. 和 `TestRequests` 的关系（计划评审的 P-15）：另建 `IntegrationHttp`，`TestRequests` 留认证专用的部分（三个请求体、带客户端地址的 POST），通用的几个方法改成一行转调，公开的签名一个没变——解析和断言放进“认证请求”的类里名不副实。
 - **过程中的返工**：实现者把 `postTransaction` 改成转调时，把请求头里的参数 `idempotencyKey` 写成了每次生成新值的 `idempotencyKey()`，5 条幂等用例失败；对照改动前的代码找到后改回。是转写时的错，不是公共件的问题；评审者复核过改对了。
 - **遗留的问题**：无。
+
+### Task 3：分类的聚合、领域服务和仓储的写方法
+
+- **执行人**：实现它的子代理；另一个子代理评审，另一个子代理复审。
+- **时间**：2026-12-27。
+- **提交**：`10e20c8` `feat(api): 加上分类的修改方法、领域服务和行锁`；修复轮 `e30c280` `fix(api): 挪动分类时连同下级一起检查三级上限`；控制者补两处：`6134898` `fix(api): 写准超过三级时给人看的提示`、`3c71ab6` `docs(api): 写准分类领域服务类注释里的一句`。
+- **产出的接口**（Task 4、6、8 照这个用；完整的签名在实现者的报告里）：
+  - `Category`：`create(id, ledgerId, type, name, parentId, icon, passiveIncome, principalFlow, createdBy, sortOrder, now)`、`change(parentId, sortOrder, name, icon, passiveIncome, principalFlow, now)`（类型和状态不改，先全部校验再赋值）、`hide(now)`、`unhide(now)`（已是目标状态时不做任何事，`updatedAt` 不变）。名称先去掉首尾空白，按码点数最多 10 个（和 `Account.checkName` 是同一种数法）。
+  - `CategoryPolicyDomainService`，九个公开方法。`checkParent(category, newParentId, ledgerCategories)`：**挂成一级时 `newParentId` 传 `null`**（没有父分类可查，也不判深度）；层级检查是“新父分类的层数 + 本分类子树的高度大于 3”就抛 `CAT_DEPTH_EXCEEDED`，所以带着下级挪动、下级会超过三级的也被拦下。`checkMergeTarget` 检查的次序是 不在账本里 → 已隐藏 → 类型 → 自己 → 下级（用例 CAT-U10 的表要求同时犯了“已隐藏”和“类型不一致”时报“已隐藏”）。其余是 `checkName`、`checkNoActiveChildren`、`checkNoChildren`、`checkParentActive`、`withDescendants`、`depthOf`、`nextSortOrder`（在内存里算，没有写派生查询）。
+  - `CategoryRepository`：`save`（没保存过的 persist、保存过的 merge，然后 `flush`，唯一约束的违例在这里就抛出来）、`findAllForUpdate(ledgerId, ids)`（悲观写锁，按标识从小到大；空集合不发查询；不自己包事务）、`delete`。Hibernate 7.4 的 `PESSIMISTIC_WRITE` 发到 PostgreSQL 是 `for no key update`，和账户上相同（测试里轮询 `pg_stat_activity` 试出来的）。
+  - `CategoryErrorCode` 九个码、`CategoryException(CategoryErrorCode, message)`；`config/DomainConfig` 里装配了 `categoryPolicyDomainService`。
+- **测试的命令和结果**：实现者：`./gradlew test --tests '*bookkeeping*'` BUILD SUCCESSFUL，`./gradlew spotlessApply check` 通过。控制者先在并进 `main` 之后的 `4160826` 上重跑 `./gradlew cleanTest spotlessCheck check`，84 个测试类 877 条 0 失败；修复轮之后在 `6134898` 上再跑一次，84 个测试类 881 条 0 失败（比 Task 2 多 3 个类、54 条），`Category` 和 `CategoryPolicyDomainService` 的分支覆盖率都是 100%。之后的 `3c71ab6` 只改了一句注释，编译和 `spotlessCheck` 通过。
+- **评审结果**：第一轮“需要修”，修复一轮后复审“全部发现已解决，没有新的严重或重要问题”。
+  - 重要的一条：`checkParent` 的层级检查只看新父分类的深度，漏了“被移动的分类自己有下级”的情形——餐饮 → 早餐 → 豆浆，把 早餐 挪到二级的 公交 下面，豆浆 成了第四级，原来会放行。需求第 8 条写的是“改父分类……造成超过三级……都阻止保存”，设计 1.6 节把“最多三级”指给 `checkParent`，这是这条规则的份内事；改成连同下级一起核对（`e30c280`）。
+  - 轻微五条：`depthOf`、`isDescendantOf` 对父链成环的数据会死循环（写路径造不出环，加了“访问过的标识”做防御）；`findAllForUpdate` 没有 `DEBUG` 日志（设计第 5 章第 7 条，补上）；`Category.create` 的 `createdBy` 没有判空（补上）；CAT-U04 用例表的措辞和设计矛盾（改用例表）；类注释里“其余的检查只看状态正常的”不准（`3c71ab6` 改准）。
+- **和计划不一致的地方及原因**：
+  1. 计划的文件清单漏了 `config/DomainConfig.java`：新的领域服务不加 Spring 的注解，要在这里装配成 bean，Task 6 才注入得到。
+  2. 计划接口块里 `checkParent` 的注释写“挂上去超过三级”，只看了新父分类的深度；需求第 8 条是“造成超过三级”。实现改成连同下级一起核对；计划的那句注释加了一句更正，设计 2.3 节里 `CAT_DEPTH_EXCEEDED` 的说明写全（技术设计升到 v0.4），用例表升到 v0.5：CAT-U05 的前置条件加上二级的 公交、补两行（挪到它下面拒绝、挪到一级 交通 下面通过），加 CAT-U05a（挂成一级不做深度的判断），CAT-I38 的前置条件原来写错了（新父 交通 是一级，挪过去并不超三级）改成二级的 公交，CAT-U04 的“修改时间每次都更新”改成只在状态变化时更新。共 200 条。
+  3. 本记录“开工前的核对”里写“`CategoryPolicyDomainService` 的十个方法”，计划的接口块列的是九个，实现也是九个；已更正。
+  4. `CategorySetupServiceTest` 不在计划的文件清单里：它的替身实现了 `CategoryRepository`，接口加方法后必须补上三个方法的实现。
+- **过程中的发现**：修复轮先写测试时照出两件事——第一版的修复里挂成一级（`newParentId` 为空）会抛空指针（原来这里是对参数判空），所以 `checkParent` 改成“为空就是挂成一级”；环防御的测试没有单独的红阶段（没有保护时是死循环，拿不到干净的红证据），测试和保护同一步落地。
+- **遗留的问题**：`delete` 和它的游离分支没有单元或数据层的测试，Task 6 的删除流程会覆盖到，到时核对。
 
