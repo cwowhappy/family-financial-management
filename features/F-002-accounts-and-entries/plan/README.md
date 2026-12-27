@@ -492,8 +492,8 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 
 ### Task 11：首页的账户总览
 
-- **改哪些文件**：修改 `app/(app)/page.tsx`、`features/ledger/components/LedgerOverview.tsx`（去掉“还没有资金账户”的提示）；新建 `features/accounts/components/AccountTotals.tsx`、`AccountList.tsx`、`HomeActions.tsx`、`features/accounts/api.ts`（客户端用的取数函数）；测试 `features/ledger/components/LedgerOverview.test.tsx`（改）、`features/accounts/components/AccountList.test.tsx`。
-- **用到的接口**：`serverRequest<AccountListResponse>("/ledgers/{ledgerId}/accounts")`（`CurrentLedger` 上下文给账本的标识）；`formatAmount`；`ACCOUNT_ICONS`。
+- **改哪些文件**：修改 `app/(app)/page.tsx`、`features/ledger/components/LedgerOverview.tsx`（去掉“还没有资金账户”的提示）；新建 `features/accounts/components/AccountTotals.tsx`、`AccountList.tsx`、`HomeActions.tsx`、`features/accounts/account-type-names.ts`（类型的中文名）、`features/ledger/server-api.ts`（`currentLedgerId()`，服务端专用）；测试 `features/ledger/components/LedgerOverview.test.tsx`（改）、`features/accounts/components/AccountList.test.tsx`、`AccountTotals.test.tsx`、`app/(app)/page.test.tsx`、`features/ledger/server-api.test.ts`。（执行时调整：这个任务没有客户端取数，`features/accounts/api.ts` 到 Task 12 才建；账本的标识在服务端组件里读不到 `CurrentLedger` 上下文，改成 `currentLedgerId()` 取 `/ledgers` 找当前的账本。）
+- **用到的接口**：`currentLedgerId()` 之后 `serverRequest<AccountListResponse>("/ledgers/{ledgerId}/accounts")`（不带 `includeArchived`）；`formatAmount`；`ACCOUNT_ICONS`、`defaultIconFor`。
 - **要写的测试**：WEB-U01、WEB-U02、WEB-U03（WEB-U02 的断言拆到 `AccountTotals`、`AccountList`）。
 - **怎么验证**：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build`。
 - **步骤**：
