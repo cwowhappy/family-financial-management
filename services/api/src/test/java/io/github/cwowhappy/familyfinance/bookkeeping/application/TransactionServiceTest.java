@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -151,6 +152,7 @@ class TransactionServiceTest {
     stubIdempotencyNewKey(key, "fp1");
     stubReferences(a, dining);
 
+    // record：RECORD_TRANSACTION
     service.record(
         USER,
         LEDGER,
@@ -165,8 +167,27 @@ class TransactionServiceTest {
         recordedExpense(LocalDate.of(2026, 12, 20), a.getId(), dining.getId());
     when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
         .thenReturn(Optional.of(transaction));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
+    when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
+    when(transactions.findAllByLedgerId(eq(LEDGER), eq(a.getId()), eq(0), eq(20)))
+        .thenReturn(new TransactionPage(List.of(transaction), 1));
+
+    // get：READ
     service.get(USER, LEDGER, transaction.getId());
-    verify(ledgerAccess).requireRead(USER, LEDGER);
+    verify(ledgerAccess, times(1)).requireRead(USER, LEDGER);
+    // list：READ（第二档）
+    service.list(USER, LEDGER, a.getId(), 1, 20);
+    verify(ledgerAccess, times(2)).requireRead(USER, LEDGER);
+    // update：MODIFY_TRANSACTION
+    service.update(
+        USER,
+        LEDGER,
+        transaction.getId(),
+        expenseRequest(a.getId(), dining.getId(), "15", LocalDate.of(2026, 12, 20), "晚饭"));
+    verify(ledgerAccess).requireModifyTransaction(USER, LEDGER);
+    // delete：MODIFY_TRANSACTION（第二档）
+    service.delete(USER, LEDGER, transaction.getId());
+    verify(ledgerAccess, times(2)).requireModifyTransaction(USER, LEDGER);
   }
 
   @Test
@@ -319,6 +340,53 @@ class TransactionServiceTest {
         .containsExactly(
             GlobalErrorCode.VALIDATION_FAILED,
             List.of(new ErrorDetail("Idempotency-Key", "INVALID_FORMAT", "幂等键必须是 UUID")));
+
+    // UUID.fromString 接受段长不足的写法（"1-1-1-1-1"、35 个字符），严格的判断按固定位置和段长拦
+    List<String> shortForms =
+        List.of(
+            "1-1-1-1-1",
+            "0000000-0000-0000-0000-00000000000",
+            "123e4567-e89b-42d3-a456-42661417400");
+    for (String shortForm : shortForms) {
+      assertThatThrownBy(() ->
+              service.record(
+                  USER,
+                  LEDGER,
+                  expenseRequest(a.getId(), dining.getId(), "12.50", TODAY, null),
+                  shortForm,
+                  "POST",
+                  PATH,
+                  RAW_BODY))
+          .as("短段的写法 %s 也要被拦", shortForm)
+          .isInstanceOf(DomainException.class)
+          .extracting(
+              e -> ((DomainException) e).getErrorCode(), e -> ((DomainException) e).getDetails())
+          .containsExactly(
+              GlobalErrorCode.VALIDATION_FAILED,
+              List.of(new ErrorDetail("Idempotency-Key", "INVALID_FORMAT", "幂等键必须是 UUID")));
+    }
+
+    verify(idempotency, never()).tryReserve(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("原始的请求正文没留下来：IllegalStateException，不算指纹也不占键（程序错误不静默）")
+  void recordWithoutRawBodyIsAnError() {
+    Account a = cashAccount("现金A", "100", 0);
+    Category dining = category("餐饮", CategoryType.EXPENSE, false);
+    stubIdempotencyNewKey(aKey(), "fp1");
+
+    assertThatThrownBy(() ->
+            service.record(
+                USER,
+                LEDGER,
+                expenseRequest(a.getId(), dining.getId(), "12.50", TODAY, null),
+                aKey(),
+                "POST",
+                PATH,
+                null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("原始的请求正文");
     verify(idempotency, never()).tryReserve(any(), any(), any());
   }
 

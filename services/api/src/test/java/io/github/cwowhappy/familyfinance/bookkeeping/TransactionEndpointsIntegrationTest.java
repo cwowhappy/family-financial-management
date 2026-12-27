@@ -34,10 +34,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -434,18 +436,27 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     TestClock.set(DECEMBER_26_EVENING);
     TestAccounts.TestAccount account = testAccounts.create("txnl" + suffix());
     Account a = createCash(account, "现金A", "100");
+    // "1-1-1-1-1" 和 35 个字符的写法 UUID.fromString 接受，严格的判断按固定位置和段长拦
+    List<String> invalidKeys =
+        List.of(
+            "not-a-uuid",
+            "1-1-1-1-1",
+            "0000000-0000-0000-0000-00000000000",
+            "123e4567-e89b-42d3-a456-42661417400");
 
-    HttpResponse<String> response =
-        postTransaction(
-            account,
-            expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
-            "not-a-uuid");
+    for (String key : invalidKeys) {
+      HttpResponse<String> response =
+          postTransaction(
+              account,
+              expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26"),
+              key);
 
-    ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
-    assertThat(body.details()).hasSize(1);
-    assertThat(body.details().get(0).field()).isEqualTo("Idempotency-Key");
-    assertThat(body.details().get(0).code()).isEqualTo("INVALID_FORMAT");
-    assertThat(totalTransactions(account)).isZero();
+      ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+      assertThat(body.details()).hasSize(1);
+      assertThat(body.details().get(0).field()).isEqualTo("Idempotency-Key");
+      assertThat(body.details().get(0).code()).isEqualTo("INVALID_FORMAT");
+    }
+    assertThat(transactionRows(account.ledgerId())).isZero();
   }
 
   @Test
@@ -744,6 +755,10 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> second = postTransaction(account, body, key);
 
     assertThat(second.statusCode()).isEqualTo(201);
+    // 存下的正文是 jsonb 读回来的文本，Controller 把 Content-Type 设成 application/json（返回 String 时 Spring 默认是
+    // text/plain）
+    assertThat(second.headers().firstValue(HttpHeaders.CONTENT_TYPE))
+        .hasValueSatisfying(contentType -> assertThat(contentType).startsWith("application/json"));
     TransactionResponse secondBody = read(second, TransactionResponse.class);
     assertThat(secondBody.id()).isEqualTo(firstBody.id());
     assertThat(listTransactions(account, null).total()).isEqualTo(1);
@@ -868,25 +883,24 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     String key = idempotencyKey();
     List<HttpResponse<String>> results = new CopyOnWriteArrayList<>();
     CountDownLatch start = new CountDownLatch(1);
+    // 两个请求都交给线程池跑：任务真的在池里执行，“线程应收干净”的断言才有内容
     ExecutorService pool = Executors.newFixedThreadPool(2);
     boolean poolTerminated = false;
     try {
-      Runnable task =
+      Callable<HttpResponse<String>> task =
           () -> {
-            try {
-              start.await();
-              results.add(postTransaction(account, body, key));
-            } catch (Exception e) {
-              throw new IllegalStateException(e);
-            }
+            start.await();
+            return postTransaction(account, body, key);
           };
-      Thread first = new Thread(task);
-      Thread second = new Thread(task);
-      first.start();
-      second.start();
+      List<Future<HttpResponse<String>>> futures = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        futures.add(pool.submit(task));
+      }
+      // 两个任务同时开跑：不管谁先谁后，先提交的 201，后到的返回存下的第一次的结果
       start.countDown();
-      first.join();
-      second.join();
+      for (Future<HttpResponse<String>> future : futures) {
+        results.add(future.get(30, TimeUnit.SECONDS));
+      }
 
       assertThat(results).hasSize(2);
       assertThat(results).extracting(HttpResponse::statusCode).containsExactly(201, 201);
@@ -1188,17 +1202,23 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             TransactionResponse.class);
     UUID transactionId = transaction.id();
 
-    assertError(get(txPath(li.ledgerId(), transactionId), zhang.token()), 403, "FORBIDDEN");
-    assertError(
+    HttpResponse<String> detail = get(txPath(li.ledgerId(), transactionId), zhang.token());
+    assertError(detail, 403, "FORBIDDEN");
+    HttpResponse<String> update =
         put(
             txPath(li.ledgerId(), transactionId),
             zhang.token(),
             expenseBody(a.getId(), categoryId(li.ledgerId(), "餐饮"), "99", "2026-12-26"),
-            Map.of(HttpHeaders.CONTENT_TYPE, "application/json")),
-        403,
-        "FORBIDDEN");
-    assertError(deleteTransaction(zhang, li.ledgerId(), transactionId), 403, "FORBIDDEN");
-    assertThat(bodyKeys(get(txPath(li.ledgerId(), transactionId), zhang.token())))
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+    assertError(update, 403, "FORBIDDEN");
+    HttpResponse<String> removal = deleteTransaction(zhang, li.ledgerId(), transactionId);
+    assertError(removal, 403, "FORBIDDEN");
+    // 三种请求的 403 正文都只有统一的四个字段，没有任何交易的字段
+    assertThat(bodyKeys(detail))
+        .containsExactlyInAnyOrder("code", "message", "details", "requestId");
+    assertThat(bodyKeys(update))
+        .containsExactlyInAnyOrder("code", "message", "details", "requestId");
+    assertThat(bodyKeys(removal))
         .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(balanceOf(li, a.getId())).isEqualByComparingTo("87.50");
   }
@@ -1876,14 +1896,6 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         owner == null ? null : owner.token(),
         body,
         Map.of(HttpHeaders.CONTENT_TYPE, "application/json", "Idempotency-Key", idempotencyKey));
-  }
-
-  /** 读一笔交易的详情并断言是 200。 */
-  private TransactionResponse readTransaction(TestAccounts.TestAccount owner, UUID transactionId)
-      throws Exception {
-    HttpResponse<String> response = get(txPath(owner.ledgerId(), transactionId), owner.token());
-    assertThat(response.statusCode()).isEqualTo(200);
-    return read(response, TransactionResponse.class);
   }
 
   /** 删除一笔交易（默认的请求头）。 */

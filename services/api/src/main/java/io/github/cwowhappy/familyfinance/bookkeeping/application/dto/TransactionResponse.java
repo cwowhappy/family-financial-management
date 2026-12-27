@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -75,7 +76,8 @@ public record TransactionResponse(
       Transaction transaction, Map<UUID, Account> accounts, Map<UUID, Category> categories) {
     UUID toAccountId = transaction.getToAccountId().orElse(null);
     UUID categoryId = transaction.getCategoryId().orElse(null);
-    Category category = categoryId != null ? categories.get(categoryId) : null;
+    // 复合外键保证交易引用的账户和分类都在同一个账本里，映射里取不到是数据损坏，让它带说明地炸出来而不是静默给 null
+    Category category = categoryId != null ? requireIn(categories, categoryId) : null;
     return new TransactionResponse(
         transaction.getId(),
         transaction.getLedgerId(),
@@ -87,9 +89,9 @@ public record TransactionResponse(
         transaction.getPrincipalAmount().orElse(null),
         transaction.getTransactionDate(),
         transaction.getAccountId(),
-        accounts.get(transaction.getAccountId()).getName(),
+        requireIn(accounts, transaction.getAccountId()).getName(),
         toAccountId,
-        toAccountId != null ? accounts.get(toAccountId).getName() : null,
+        toAccountId != null ? requireIn(accounts, toAccountId).getName() : null,
         categoryId,
         category != null ? category.getName() : null,
         category != null && category.isPrincipalFlow(),
@@ -97,5 +99,10 @@ public record TransactionResponse(
         transaction.getSource(),
         transaction.getCreatedAt(),
         transaction.getUpdatedAt());
+  }
+
+  /** 按标识取引用的账户或分类，取不到是数据损坏（复合外键本应保证在），带着说明失败。 */
+  private static <T> T requireIn(Map<UUID, T> byId, UUID id) {
+    return Objects.requireNonNull(byId.get(id), "交易引用的账户或分类不在账本里，数据损坏：" + id);
   }
 }

@@ -58,12 +58,17 @@ public class RawBodyCachingAdvice implements RequestBodyAdvice {
       Type targetType,
       Class<? extends HttpMessageConverter<?>> converterType) {
     // afterBodyRead 收到的就是 beforeBodyRead 返回的包装（Spring Framework 7.0.12 的
-    // AbstractMessageConverterMethodArgumentResolver#readWithMessageConverters 里同一局部变量）
-    if (inputMessage instanceof CachingHttpInputMessage caching
-        && RequestContextHolder.getRequestAttributes()
-            instanceof ServletRequestAttributes attributes) {
-      attributes.getRequest().setAttribute(RAW_BODY_ATTRIBUTE, caching.cachedText());
+    // AbstractMessageConverterMethodArgumentResolver#readWithMessageConverters 里同一局部变量）。
+    // 两个“不可能”的分支都不静默：原始正文没留下来，幂等的指纹就会被当空正文算，同一个键的不同请求会拿到第一次的结果
+    if (!(inputMessage instanceof CachingHttpInputMessage caching)) {
+      throw new IllegalStateException(
+          "beforeBodyRead 返回的包装在 afterBodyRead 里不见了，是程序错误：参数 " + parameter.getParameterName());
     }
+    if (!(RequestContextHolder.getRequestAttributes()
+        instanceof ServletRequestAttributes attributes)) {
+      throw new IllegalStateException("当前线程上没有绑着请求，原始正文放不进请求属性，是程序错误");
+    }
+    attributes.getRequest().setAttribute(RAW_BODY_ATTRIBUTE, caching.cachedText());
     return body;
   }
 

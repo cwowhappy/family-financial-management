@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +59,13 @@ public class TransactionService {
 
   /** 幂等键的请求头名（接口设计第 6 章）。 */
   private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+
+  /**
+   * 严格写法的 UUID：36 个字符、连字符在固定位置、五段都是十六进制（大小写都算）。 {@code UUID.fromString} 在这个 JDK 上接受段长不足的写法，不用它判断。
+   */
+  private static final Pattern UUID_PATTERN =
+      Pattern.compile(
+          "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
   private final AccountRepository accounts;
 
@@ -131,6 +139,11 @@ public class TransactionService {
       String rawBody) {
     ledgerAccess.requireRecordTransaction(userId, ledgerId);
     checkIdempotencyKey(idempotencyKey);
+    if (rawBody == null) {
+      // 正常路径下 RawBodyCachingAdvice 一定把原始正文留在请求属性里；缺了就是装配或链路的程序错误。
+      // 绝不能静默降级：指纹会被当空正文算成只和方法、路径有关，同一个键的不同请求会拿到第一次的结果（幂等合同里最要紧的一条）
+      throw new IllegalStateException("原始的请求正文没有留下来，是程序错误：请求 " + method + " " + path);
+    }
     String fingerprint = fingerprints.of(method, path, rawBody);
     if (!idempotency.tryReserve(userId, idempotencyKey, fingerprint)) {
       return storedResultOrThrow(userId, idempotencyKey, fingerprint);
@@ -343,7 +356,13 @@ public class TransactionService {
 
   // ---------------------------------------------------------------- 幂等和校验
 
-  /** 幂等键必填且是 UUID（接口设计第 6 章；TXN-I14、I14a）：缺了 REQUIRED，不是 UUID 是 INVALID_FORMAT。 */
+  /**
+   * 幂等键必填且是严格写法的 UUID（接口设计第 6 章；TXN-I14、I14a）：缺了 REQUIRED，不是 UUID 是 INVALID_FORMAT。
+   *
+   * <p>用正则按“36 个字符、连字符在固定位置、五段都是十六进制”判断，不用 {@code UUID.fromString}——这个 JDK （Corretto 21.0.13.1.2）的
+   * {@code UUID.fromString} 只要求恰好 4 个连字符、每段是十六进制、总长不超过 36， {@code "1-1-1-1-1"} 和 35
+   * 个字符的写法都被接受（2026-12-27 实测，样本见任务报告）。键仍然是不透明的字符串，不把它规范化——大小写不同的两个写法就是两个键， 客户端重试时带的是同一个字符串。
+   */
   private static void checkIdempotencyKey(String idempotencyKey) {
     if (idempotencyKey == null || idempotencyKey.isBlank()) {
       throw new DomainException(
@@ -351,9 +370,7 @@ public class TransactionService {
           "幂等键必须提供",
           List.of(new ErrorDetail(IDEMPOTENCY_KEY_HEADER, "REQUIRED", "幂等键必须提供")));
     }
-    try {
-      UUID.fromString(idempotencyKey);
-    } catch (IllegalArgumentException notUuid) {
+    if (!UUID_PATTERN.matcher(idempotencyKey).matches()) {
       throw new DomainException(
           GlobalErrorCode.VALIDATION_FAILED,
           "幂等键必须是 UUID",

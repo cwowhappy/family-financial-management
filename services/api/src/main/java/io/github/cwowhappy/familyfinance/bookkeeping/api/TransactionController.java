@@ -97,7 +97,10 @@ public class TransactionController {
   @ApiResponse(
       responseCode = "201",
       description = "记好的交易；带过幂等键的重复请求返回第一次的结果",
-      content = @Content(schema = @Schema(implementation = TransactionResponse.class)))
+      content =
+          @Content(
+              mediaType = "application/json",
+              schema = @Schema(implementation = TransactionResponse.class)))
   @PostMapping(value = PATH_TRANSACTIONS, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<?> record(
       CurrentUser current,
