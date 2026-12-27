@@ -64,4 +64,31 @@ public interface TransactionRepository {
    * 每一批删哪些是确定的；返回这一批删掉的行数（一批删了 0 行就是删完了）。
    */
   int deleteDeletedBefore(Instant threshold, int limit);
+
+  /**
+   * 把 {@code fromCategoryId} 名下的交易全部改归 {@code toCategoryId}（合并分类，F-003 设计 1.4 节；决策 05）：
+   * 含已删除但还没清除的（条件里不过滤 {@code deletedAt}，F-002 遗留的“已删除的交易”一条），返回改了几笔。
+   *
+   * <p>批量更新（{@code @Modifying} 的 JPQL）绕过持久化上下文：这个方法所在的事务里， 不要把 {@link Transaction}
+   * 的聚合当成最新的来读——要最新值就从数据库再读，或者用返回的行数而不是聚合的字段（合并的编排 Task 6 会用到）。
+   */
+  int recategorize(UUID ledgerId, UUID fromCategoryId, UUID toCategoryId);
+
+  /**
+   * 把 {@code categoryId} 名下交易的本金金额全部置成等于金额（改了分类的本金往来标记为真之后、合并到带标记的目标之后， F-003 设计 1.4 节；决策
+   * 05）：含已删除但还没清除的，返回改了几笔。绕过持久化上下文的说明同 {@link #recategorize}。
+   */
+  int applyPrincipalAmount(UUID ledgerId, UUID categoryId);
+
+  /**
+   * 把 {@code categoryId} 名下交易的本金金额全部置成空（改了分类的本金往来标记为假之后、合并到不带标记的目标之后， F-003 设计 1.4 节；决策
+   * 05）：含已删除但还没清除的，返回改了几笔。绕过持久化上下文的说明同 {@link #recategorize}。
+   */
+  int clearPrincipalAmount(UUID ledgerId, UUID categoryId);
+
+  /**
+   * 这个分类名下有没有交易（F-003；删除分类之前的核对，CAT_HAS_TRANSACTIONS）： 含已删除但还没清除的（先例 {@link
+   * #existsByAccount}，全局约束的“已删除的交易”一条）。
+   */
+  boolean existsByCategory(UUID ledgerId, UUID categoryId);
 }

@@ -48,9 +48,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>每个接口都先过 {@link LedgerAccessService} 的统一校验（GR-02、GR-03；设计 2.5 节）： 读的用 {@code READ}，记账用 {@code
  * RECORD_TRANSACTION}，改和删用 {@code MODIFY_TRANSACTION}。 事务的边界在公开方法上（代码规范 3.8）：记一笔、编辑、删除之前先 {@code
- * findAllForUpdate} 锁涉及的账户的行（设计 1.5 节，决策 04），锁和检查在同一个事务里。 请求体按类型有字段集（设计 2.2
- * 节的接口表）：缺该有的引用字段和带类型用不到的引用字段 都归 {@code VALIDATION_FAILED}（明细码 {@code REQUIRED}、{@code
- * UNEXPECTED}，见 {@code checkConditionalRequired}）。
+ * findAllForUpdate} 锁涉及的账户的行（设计 1.5 节，决策 04），记账和编辑再锁引用的分类的行（次序固定为先账户、后分类， F-003 决策 04），锁和检查在同一个事务里。
+ * 请求体按类型有字段集（设计 2.2 节的接口表）：缺该有的引用字段和带类型用不到的引用字段 都归 {@code VALIDATION_FAILED}（明细码 {@code
+ * REQUIRED}、{@code UNEXPECTED}，见 {@code checkConditionalRequired}）。
  *
  * <p>记一笔要求幂等键（接口设计第 6 章）：键的行和业务在同一个事务里提交或回滚（设计 1.4 节）， 业务失败时键一起回滚，客户端可以重试；提交了的键带着第一次的结果，
  * 重复请求内容一样时原样返回。金额的币种取自资金账户，小数位从 currency 模块取了传给领域服务（决策 12）； “今天”按账本的时区算（GR-26，{@code
@@ -114,8 +114,8 @@ public class TransactionService {
   }
 
   /**
-   * 记一笔（FS-TXN-01、FS-TXN-03，TXN-I15 到 I37）：顺序是判权限 → 核幂等键 → 占键 → 条件必填 → 锁账户 → 取快照 → 组装交易 → 领域服务的检查 →
-   * 保存 → 存第一次的结果。所有步骤在同一个事务里，业务失败时键的行一起回滚（TXN-I28）。
+   * 记一笔（FS-TXN-01、FS-TXN-03，TXN-I15 到 I37）：顺序是判权限 → 核幂等键 → 占键 → 条件必填 → 锁账户 → 锁分类 → 取快照 → 组装交易 →
+   * 领域服务的检查 → 保存 → 存第一次的结果。所有步骤在同一个事务里，业务失败时键的行一起回滚（TXN-I28）。
    *
    * <p>幂等（设计 1.4 节）：键已占用时比指纹（方法、路径、正文），相同返回存下的结果（不再做任何业务）， 不同抛 {@code
    * IDEMPOTENCY_KEY_REUSED}。指纹的三个输入由 Controller 传来——方法、带账本标识的路径、原始的请求正文（{@code RequestBodyAdvice}
@@ -169,11 +169,9 @@ public class TransactionService {
     }
     CategorySnapshot categorySnapshot = null;
     if (!transfer) {
-      categorySnapshot =
-          categories
-              .findByLedgerIdAndId(ledgerId, request.categoryId())
-              .map(TransactionService::snapshotOf)
-              .orElseThrow(TransactionService::categoryNotUsable);
+      // 锁引用的分类的行（设计 1.5 节；F-003 决策 04）：次序固定为先账户、后分类，都放在改任何一行之前；
+      // 合并进行时这里会等到合并结束，再读到已隐藏的分类，按原来的规则拒绝
+      categorySnapshot = snapshotOf(lockedCategory(ledgerId, request.categoryId()));
     }
     int decimals = currencies.decimalsOf(account.getCurrencyCode());
     // 汇率这个 feature 里恒为 1（币种取自账户，等于本位币）；金额的币种取自账户
@@ -220,7 +218,8 @@ public class TransactionService {
 
   /**
    * 编辑流水（FS-TXN-06 处理逻辑第 1、2 步，TXN-I43 到 I47）：类型不能改（TXN-R03，条件必填之前判—— 改成转账的请求本来就缺转入账户，错误得是类型不能改）；
-   * 改前和改后涉及的账户合起来一次锁住；只有改动了的引用才查“能不能用”（设计 1.3 节）， 所以账户归档后只改金额和备注能通过（TXN-I46a）。
+   * 改前和改后涉及的账户合起来一次锁住，非转账再锁这一笔的分类的行（改没改都锁，F-003 决策 04）； 只有改动了的引用才查“能不能用”（设计 1.3 节），
+   * 所以账户归档后只改金额和备注能通过（TXN-I46a）。
    *
    * @param userId 当前的用户
    * @param ledgerId 归属的账本，从路径里取
@@ -263,11 +262,10 @@ public class TransactionService {
         toAccountId != null ? snapshotOf(lockedById(locked, toAccountId)) : null;
     CategorySnapshot categorySnapshot = null;
     if (!transfer) {
-      categorySnapshot =
-          categories
-              .findByLedgerIdAndId(ledgerId, request.categoryId())
-              .map(TransactionService::snapshotOf)
-              .orElseThrow(TransactionService::categoryNotUsable);
+      // 锁这一笔的分类的行（设计 1.5 节；F-003 决策 04）：改没改都锁——不锁的话，和“改分类的本金往来标记后
+      // 批量重算”交错时，change 会带着旧的标记保存，把批量更新刚算好的 principal_amount 又写回旧值；
+      // 次序固定为先账户、后分类。能不能用的检查仍只针对改动的引用（checkForChange 的规则不变）
+      categorySnapshot = snapshotOf(lockedCategory(ledgerId, request.categoryId()));
     }
     // 金额的币种取改后账户的币种；分类的本金往来标记按新分类（FS-TXN-04 第 5 步在聚合的 change 里）
     int decimals = currencies.decimalsOf(account.getCurrencyCode());
@@ -463,6 +461,17 @@ public class TransactionService {
         .filter(account -> account.getId().equals(accountId))
         .findFirst()
         .orElseThrow(TransactionService::accountNotUsable);
+  }
+
+  /**
+   * 锁住并取回引用的分类（设计 1.5 节；F-003 决策 04）：{@code findAllForUpdate} 悲观写锁这一行（先例：账户的同名方法），
+   * 在锁账户之后调用，锁到事务结束才放开。从锁到的列表里按标识取，取不到（不在这一账本里）时和领域服务同一个码、 同一句说明（TXN-I19）。
+   */
+  private Category lockedCategory(UUID ledgerId, UUID categoryId) {
+    return categories.findAllForUpdate(ledgerId, List.of(categoryId)).stream()
+        .filter(category -> category.getId().equals(categoryId))
+        .findFirst()
+        .orElseThrow(TransactionService::categoryNotUsable);
   }
 
   /** 账户的快照（设计 1.3 节）：跨聚合的检查需要的字段，从聚合抄出来。 */

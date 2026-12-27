@@ -59,8 +59,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 /**
- * 记账应用服务的用例编排（计划 Task 6）：幂等的四条分支（TXN-I24、I25、I28 的编排）、锁的调用顺序、 条件必填、找不到的账户或分类、update
- * 里没改动的引用不查、页码换算。领域规则本身在领域聚合和 {@link TransactionPolicyDomainService}（真的实例）里， 这里只核对编排。
+ * 记账应用服务的用例编排（计划 Task 6）：幂等的四条分支（TXN-I24、I25、I28 的编排）、锁的调用顺序（先账户后分类， F-003 决策
+ * 04）、条件必填、找不到的账户或分类、update 里没改动的引用不查、页码换算。领域规则本身在领域聚合和 {@link
+ * TransactionPolicyDomainService}（真的实例）里， 这里只核对编排。
  *
  * <p>仓储、幂等网关、指纹和 ledger、currency 模块的应用服务用 Mockito 替身；聚合用真的实例。“今天”由固定的时钟给出： T0 是 UTC 的 18
  * 点，账本时区（Asia/Shanghai）的今天是 2026-12-27（GR-26）。
@@ -650,7 +651,7 @@ class TransactionServiceTest {
     String key = aKey();
     stubIdempotencyNewKey(key, "fp1");
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
-    when(categories.findByLedgerIdAndId(LEDGER, dining.getId())).thenReturn(Optional.empty());
+    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of());
 
     assertThatThrownBy(() ->
             service.record(
@@ -709,6 +710,68 @@ class TransactionServiceTest {
     order.verify(transactions).save(any(Transaction.class));
   }
 
+  // ---------------------------------------------------------------- 锁分类的次序（F-003 决策 04）
+
+  @Test
+  @DisplayName("record 在锁账户之后锁引用的分类的行、恰好这一个，领域的检查在两把锁之后（F-003 决策 04 的编排）")
+  void recordLocksCategoryAfterAccountsBeforePolicyCheck() {
+    Account a = cashAccount("现金A", "100", 0);
+    Category dining = category("餐饮", CategoryType.EXPENSE, false);
+    String key = aKey();
+    stubIdempotencyNewKey(key, "fp1");
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
+    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
+    when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
+    when(currencies.decimalsOf("CNY")).thenReturn(2);
+
+    service.record(
+        USER,
+        LEDGER,
+        expenseRequest(a.getId(), dining.getId(), "12.50", LocalDate.of(2026, 12, 20), "午饭"),
+        key,
+        "POST",
+        PATH,
+        RAW_BODY);
+
+    // 收入支出恰好锁引用的这一个分类（转账没有分类，不锁，见 transferLocksBothAccountsBeforeSaving）
+    verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    // 次序：先账户、后分类；save 在领域的检查之后，而检查在保存之前——检查夹在两把锁和保存之间（次序传递可得）
+    InOrder order = inOrder(accounts, categories, transactions);
+    order.verify(accounts).findAllForUpdate(any(), anyCollection());
+    order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    order.verify(transactions).save(any(Transaction.class));
+  }
+
+  @Test
+  @DisplayName("update 只要这一笔有分类就锁它的行（改没改都锁），在锁账户之后、领域的检查之前（F-003 决策 04 的编排）")
+  void updateLocksCategoryEvenWhenUnchanged() {
+    Account a = cashAccount("现金A", "100", 0);
+    Category dining = category("餐饮", CategoryType.EXPENSE, false);
+    Transaction transaction =
+        recordedExpense(LocalDate.of(2026, 12, 20), a.getId(), dining.getId());
+    when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
+        .thenReturn(Optional.of(transaction));
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
+    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
+    when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
+    when(currencies.decimalsOf("CNY")).thenReturn(2);
+
+    // 请求里的分类和原来相同：没有改动的分类引用也锁（编辑时只要这一笔有分类就锁它，控制者更正过的口径）
+    service.update(
+        USER,
+        LEDGER,
+        transaction.getId(),
+        expenseRequest(a.getId(), dining.getId(), "15", LocalDate.of(2026, 12, 20), "晚饭"));
+
+    verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    InOrder order = inOrder(accounts, categories, transactions);
+    order.verify(accounts).findAllForUpdate(any(), anyCollection());
+    order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    order.verify(transactions).save(transaction);
+  }
+
   // ---------------------------------------------------------------- update
 
   @Test
@@ -722,7 +785,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
-    when(categories.findByLedgerIdAndId(LEDGER, dining.getId())).thenReturn(Optional.of(dining));
+    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
 
@@ -784,7 +847,7 @@ class TransactionServiceTest {
     a.archive(T0);
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
-    when(categories.findByLedgerIdAndId(LEDGER, dining.getId())).thenReturn(Optional.of(dining));
+    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
 
@@ -812,7 +875,7 @@ class TransactionServiceTest {
     when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
         .thenReturn(Optional.of(transaction));
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a, archived));
-    when(categories.findByLedgerIdAndId(LEDGER, dining.getId())).thenReturn(Optional.of(dining));
+    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
 
     assertThatThrownBy(() ->
@@ -943,15 +1006,15 @@ class TransactionServiceTest {
 
   // ---------------------------------------------------------------- 造数和替身的辅助
 
-  /** 替身：锁回账户（快照从锁到的账户里取）、按标识取回分类，名称的映射也照它们准备（响应的组装）。 */
+  /** 替身：锁回账户和分类（快照都从锁到的实例里取），名称的映射也照它们准备（响应的组装）。 */
   private void stubReferences(Account account, Category category) {
     if (account != null) {
       when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(account));
       when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(account));
     }
     if (category != null) {
-      when(categories.findByLedgerIdAndId(LEDGER, category.getId()))
-          .thenReturn(Optional.of(category));
+      when(categories.findAllForUpdate(LEDGER, List.of(category.getId())))
+          .thenReturn(List.of(category));
       when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(category));
     }
     when(currencies.decimalsOf("CNY")).thenReturn(2);

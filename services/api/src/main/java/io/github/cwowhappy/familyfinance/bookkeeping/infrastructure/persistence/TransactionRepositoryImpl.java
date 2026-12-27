@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,6 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Repository
 class TransactionRepositoryImpl implements TransactionRepository {
+
+  private static final Logger log = LoggerFactory.getLogger(TransactionRepositoryImpl.class);
 
   private final JpaTransactions jpa;
 
@@ -133,6 +137,39 @@ class TransactionRepositoryImpl implements TransactionRepository {
     // 原生查询直接绑 Instant 在这个版本（Hibernate 7.4）上是可行的，不用转 OffsetDateTime（Task 8 探针查证，
     // 和 JdbcTemplate 的 setObject 不同——Hibernate 自己先把 Instant 转换好再交给驱动）
     return transactions.execute(status -> jpa.deleteDeletedBefore(threshold, limit));
+  }
+
+  @Override
+  public int recategorize(UUID ledgerId, UUID fromCategoryId, UUID toCategoryId) {
+    // 事务模板的说明同 deleteDeletedBefore（Task 6 的 merge 有外层事务，加入它）。
+    // 批量更新绕过持久化上下文：这个事务里不要把 Transaction 的聚合当成最新的来读（接口上的注释写全了）
+    int updated =
+        transactions.execute(status -> jpa.recategorize(ledgerId, fromCategoryId, toCategoryId));
+    log.debug("账本 {} 里 {} 笔交易从分类 {} 改归 {}", ledgerId, updated, fromCategoryId, toCategoryId);
+    return updated;
+  }
+
+  @Override
+  public int applyPrincipalAmount(UUID ledgerId, UUID categoryId) {
+    // 事务模板的说明同 recategorize
+    int updated = transactions.execute(status -> jpa.applyPrincipalAmount(ledgerId, categoryId));
+    log.debug("账本 {} 分类 {} 名下 {} 笔交易的本金金额置成等于金额", ledgerId, categoryId, updated);
+    return updated;
+  }
+
+  @Override
+  public int clearPrincipalAmount(UUID ledgerId, UUID categoryId) {
+    // 事务模板的说明同 recategorize
+    int updated = transactions.execute(status -> jpa.clearPrincipalAmount(ledgerId, categoryId));
+    log.debug("账本 {} 分类 {} 名下 {} 笔交易的本金金额置空", ledgerId, categoryId, updated);
+    return updated;
+  }
+
+  @Override
+  public boolean existsByCategory(UUID ledgerId, UUID categoryId) {
+    boolean exists = jpa.countByCategory(ledgerId, categoryId) > 0;
+    log.debug("账本 {} 分类 {} 名下有没有交易：{}", ledgerId, categoryId, exists);
+    return exists;
   }
 
   /** 插入并返回受管实例。 */

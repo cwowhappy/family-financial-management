@@ -142,6 +142,47 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
       nativeQuery = true)
   int deleteDeletedBefore(@Param("threshold") Instant threshold, @Param("limit") int limit);
 
+  /**
+   * 合并分类时的改归（F-003 设计 1.4 节；决策 05）：{@code fromCategoryId} 名下的交易全部改归 {@code toCategoryId}，
+   * 含已删除但还没清除的（不过滤 {@code deleted_at}）。JPQL 的批量更新绕过持久化上下文， 所在事务里不要把 {@code Transaction}
+   * 的聚合当成最新的来读（接口上的注释写全了）； 条件里 {@code category_id = ?} 走 {@code ix_transactions_category_id}。
+   */
+  @Modifying
+  @Query(
+      "update Transaction t set t.categoryId = :toCategoryId"
+          + " where t.ledgerId = :ledgerId and t.categoryId = :fromCategoryId")
+  int recategorize(
+      @Param("ledgerId") UUID ledgerId,
+      @Param("fromCategoryId") UUID fromCategoryId,
+      @Param("toCategoryId") UUID toCategoryId);
+
+  /**
+   * 改了分类的本金往来标记为真之后（合并到带标记的目标之后同）的重算（F-003 设计 1.4 节）： 这个分类名下交易的本金金额全部置成等于金额，含已删除但还没清除的。其余同 {@link
+   * #recategorize}。
+   */
+  @Modifying
+  @Query(
+      "update Transaction t set t.principalAmount = t.amount"
+          + " where t.ledgerId = :ledgerId and t.categoryId = :categoryId")
+  int applyPrincipalAmount(@Param("ledgerId") UUID ledgerId, @Param("categoryId") UUID categoryId);
+
+  /**
+   * 改了分类的本金往来标记为假之后（合并到不带标记的目标之后同）的置空（F-003 设计 1.4 节）： 这个分类名下交易的本金金额全部置成空，含已删除但还没清除的。JPQL 里把一列置成
+   * {@code null} 的写法是 {@code set … = null}，发到 PostgreSQL 是 {@code set principal_amount = NULL} （样本见
+   * Task 4 的报告）。其余同 {@link #recategorize}。
+   */
+  @Modifying
+  @Query(
+      "update Transaction t set t.principalAmount = null"
+          + " where t.ledgerId = :ledgerId and t.categoryId = :categoryId")
+  int clearPrincipalAmount(@Param("ledgerId") UUID ledgerId, @Param("categoryId") UUID categoryId);
+
+  /** 这个分类名下有没有交易（F-003；删除分类之前的核对）：含已删除但还没清除的，先例 {@link #countByAccount}。 */
+  @Query(
+      "select count(t) from Transaction t"
+          + " where t.ledgerId = :ledgerId and t.categoryId = :categoryId")
+  long countByCategory(@Param("ledgerId") UUID ledgerId, @Param("categoryId") UUID categoryId);
+
   /** {@link #sumByAccountSide} 一行的投影：转出侧一个账户的三项合计。 */
   interface AccountSideSums {
 
