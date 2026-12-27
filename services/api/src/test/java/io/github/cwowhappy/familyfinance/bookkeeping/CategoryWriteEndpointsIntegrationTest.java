@@ -178,8 +178,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(body.isPassiveIncome()).isFalse();
     assertThat(body.isPrincipalFlow()).isTrue();
     assertThat(body.isPreset()).isFalse();
-    assertThat(body.status())
-        .isEqualTo(io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus.ACTIVE);
+    assertThat(body.status()).isEqualTo(CategoryStatus.ACTIVE);
     assertThat(body.sortOrder()).isEqualTo(30);
   }
 

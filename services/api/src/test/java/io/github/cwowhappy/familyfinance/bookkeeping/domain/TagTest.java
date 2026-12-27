@@ -69,6 +69,14 @@ class TagTest {
   }
 
   @Test
+  @DisplayName("新增时名称恰好 20 个字：过了上限的边界，构造出对象（TAG-U02 的边界）")
+  void createAcceptsNameOfExactlyTwentyCharacters() {
+    Tag tag = create("签".repeat(20));
+
+    assertThat(tag.getName()).isEqualTo("签".repeat(20));
+  }
+
+  @Test
   @DisplayName("改名：名称去掉首尾空白、修改时间更新；不合法的输入被拦下且对象不变（TAG-U03）")
   void renameTrimsNameAndRejectsInvalidOnes() {
     // TAG-U03（FS-SET-02 处理逻辑第 8 步；验收 28）

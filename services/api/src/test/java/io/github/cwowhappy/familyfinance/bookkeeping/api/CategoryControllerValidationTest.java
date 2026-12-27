@@ -1,6 +1,10 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.api;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -8,6 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.application.CategoryService;
+import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CategoryResponse;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUserArgumentResolver;
 import io.github.cwowhappy.familyfinance.shared.api.GlobalExceptionHandler;
@@ -90,6 +97,36 @@ class CategoryControllerValidationTest {
         .andExpect(jsonPath("$.details.length()").value(1))
         .andExpect(jsonPath("$.details[0].field").value(field))
         .andExpect(jsonPath("$.details[0].code").value(code));
+    // 校验失败在进应用服务之前：新建一概没被调到
+    verify(categoryService, never()).create(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("新建的名称恰好 10 个字：过了上限的边界，请求走到应用服务（CAT-I23 的边界）")
+  void createWithNameOfExactlyTenCharactersReachesTheService() throws Exception {
+    CategoryResponse created =
+        new CategoryResponse(
+            UUID.randomUUID(),
+            CategoryType.EXPENSE,
+            null,
+            "咖".repeat(10),
+            null,
+            false,
+            false,
+            1,
+            CategoryStatus.ACTIVE,
+            false);
+    when(categoryService.create(any(), any(), any())).thenReturn(created);
+
+    mockMvc
+        .perform(
+            post(PATH, ledgerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"EXPENSE\",\"name\":\"" + "咖".repeat(10) + "\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.name").value("咖".repeat(10)));
+
+    verify(categoryService).create(any(), any(), any());
   }
 
   @Test
@@ -141,6 +178,36 @@ class CategoryControllerValidationTest {
         .andExpect(jsonPath("$.details.length()").value(1))
         .andExpect(jsonPath("$.details[0].field").value(field))
         .andExpect(jsonPath("$.details[0].code").value(code));
+    // 校验失败在进应用服务之前：编辑一概没被调到
+    verify(categoryService, never()).update(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("编辑的名称恰好 10 个字：过了上限的边界，请求走到应用服务（CAT-I48 的边界）")
+  void updateWithNameOfExactlyTenCharactersReachesTheService() throws Exception {
+    CategoryResponse updated =
+        new CategoryResponse(
+            UUID.randomUUID(),
+            CategoryType.EXPENSE,
+            null,
+            "咖".repeat(10),
+            null,
+            false,
+            false,
+            1,
+            CategoryStatus.ACTIVE,
+            false);
+    when(categoryService.update(any(), any(), any(), any())).thenReturn(updated);
+
+    mockMvc
+        .perform(
+            put(PATH + "/{categoryId}", ledgerId, UUID.randomUUID())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"" + "咖".repeat(10) + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("咖".repeat(10)));
+
+    verify(categoryService).update(any(), any(), any(), any());
   }
 
   @Test

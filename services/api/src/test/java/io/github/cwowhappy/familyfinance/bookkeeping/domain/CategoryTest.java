@@ -145,6 +145,14 @@ class CategoryTest {
   }
 
   @Test
+  @DisplayName("新增时名称恰好 10 个字：过了上限的边界，构造出对象（CAT-U02 的边界）")
+  void createAcceptsNameOfExactlyTenCharacters() {
+    Category category = create("咖".repeat(10), false);
+
+    assertThat(category.getName()).isEqualTo("咖".repeat(10));
+  }
+
+  @Test
   @DisplayName("修改分类：名称、图标、父分类、排序和标记都改，类型和状态不变；不合法的输入被拦下且对象不变")
   void changeUpdatesDetailsAndRejectsInvalidOnes() {
     // CAT-U03（FS-TXN-02 处理逻辑第 3 步；SET-R01；验收 7、9）

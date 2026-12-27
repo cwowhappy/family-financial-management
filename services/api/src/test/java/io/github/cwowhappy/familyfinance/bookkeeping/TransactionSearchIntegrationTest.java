@@ -405,15 +405,21 @@ class TransactionSearchIntegrationTest extends AbstractIntegrationTest {
   void principalFlagFiltersByPrincipalAmount() throws Exception {
     SharedData data = createSharedData();
 
-    TransactionListResponse principalOnly = list(data.owner(), "?principal=true");
-    TransactionListResponse principalAbsent = list(data.owner(), "?principal=false");
+    // 样本里的本金往来只有 t2（收入 12.50）：true 的收入合计是它自己、支出合计没有
+    HttpResponse<String> principalOnly = listRaw(data.owner(), "?principal=true");
+    // false 是其余四笔，转账 t5 不计合计：收入只剩 t1 的 500.00，支出是 t3 加 t4 的 312.50
+    HttpResponse<String> principalAbsent = listRaw(data.owner(), "?principal=false");
 
-    assertThat(principalOnly.items())
-        .extracting(TransactionResponse::id)
-        .containsExactly(data.t2());
-    assertThat(principalAbsent.items())
+    TransactionListResponse onlyBody = http.read(principalOnly, TransactionListResponse.class);
+    assertThat(onlyBody.items()).extracting(TransactionResponse::id).containsExactly(data.t2());
+    assertThat(totalsOf(principalOnly))
+        .containsOnly(entry("incomeTotal", "12.50"), entry("expenseTotal", "0.00"));
+    TransactionListResponse absentBody = http.read(principalAbsent, TransactionListResponse.class);
+    assertThat(absentBody.items())
         .extracting(TransactionResponse::id)
         .containsExactly(data.t5(), data.t1(), data.t3(), data.t4());
+    assertThat(totalsOf(principalAbsent))
+        .containsOnly(entry("incomeTotal", "500.00"), entry("expenseTotal", "312.50"));
   }
 
   @Test

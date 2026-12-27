@@ -2091,12 +2091,12 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         .orElseThrow();
   }
 
-  /** 记一笔（带幂等键的 JSON POST）；owner 为空时不带 Cookie。 */
+  /** 记一笔（带幂等键的 JSON POST）。 */
   private HttpResponse<String> postTransaction(
       TestAccounts.TestAccount owner, String body, String idempotencyKey) throws Exception {
     return http.postRaw(
-        owner == null ? null : txPath(owner.ledgerId()),
-        owner == null ? null : owner.token(),
+        txPath(owner.ledgerId()),
+        owner.token(),
         body,
         Map.of(HttpHeaders.CONTENT_TYPE, "application/json", "Idempotency-Key", idempotencyKey));
   }

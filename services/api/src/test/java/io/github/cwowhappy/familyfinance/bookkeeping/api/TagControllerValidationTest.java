@@ -1,6 +1,10 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.api;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -8,14 +12,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.application.TagService;
+import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TagResponse;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUserArgumentResolver;
 import io.github.cwowhappy.familyfinance.shared.api.GlobalExceptionHandler;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -84,6 +91,26 @@ class TagControllerValidationTest {
         .andExpect(jsonPath("$.details.length()").value(1))
         .andExpect(jsonPath("$.details[0].field").value(field))
         .andExpect(jsonPath("$.details[0].code").value(code));
+    // 校验失败在进应用服务之前：新建一概没被调到
+    verify(tagService, never()).create(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("新建的名称恰好 20 个字：过了上限的边界，请求走到应用服务（TAG-I06 的边界）")
+  void createWithNameOfExactlyTwentyCharactersReachesTheService() throws Exception {
+    TagResponse created =
+        new TagResponse(UUID.randomUUID(), "签".repeat(20), Instant.now(), Instant.now());
+    when(tagService.create(any(), any(), any())).thenReturn(created);
+
+    mockMvc
+        .perform(
+            post(PATH, ledgerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"" + "签".repeat(20) + "\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.name").value("签".repeat(20)));
+
+    verify(tagService).create(any(), any(), any());
   }
 
   @ParameterizedTest(name = "字段 {1} 的约束 {2}")
@@ -101,5 +128,25 @@ class TagControllerValidationTest {
         .andExpect(jsonPath("$.details.length()").value(1))
         .andExpect(jsonPath("$.details[0].field").value(field))
         .andExpect(jsonPath("$.details[0].code").value(code));
+    // 校验失败在进应用服务之前：改名一概没被调到
+    verify(tagService, never()).rename(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("改名的名称恰好 20 个字：过了上限的边界，请求走到应用服务（TAG-I06 的边界）")
+  void renameWithNameOfExactlyTwentyCharactersReachesTheService() throws Exception {
+    TagResponse renamed =
+        new TagResponse(UUID.randomUUID(), "签".repeat(20), Instant.now(), Instant.now());
+    when(tagService.rename(any(), any(), any(), any())).thenReturn(renamed);
+
+    mockMvc
+        .perform(
+            put(PATH + "/{tagId}", ledgerId, UUID.randomUUID())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"" + "签".repeat(20) + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("签".repeat(20)));
+
+    verify(tagService).rename(any(), any(), any(), any());
   }
 }
