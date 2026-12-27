@@ -46,16 +46,28 @@ apps/web/
 │   ├── features/                   业务功能，每个功能一个目录
 │   │   ├── auth/                   登录、注册、忘记密码的表单
 │   │   ├── account-settings/       修改密码、会话列表
-│   │   ├── ledger/                 账本概览、账本切换
+│   │   ├── ledger/                 账本概览、账本切换、首页的账户总览
+│   │   ├── accounts/               资金账户：合计、列表、添加和编辑的表单
+│   │   ├── transactions/           流水：列表、详情、记一笔、转账（带幂等键）
 │   │   ├── app-shell/              登录后的页头、导航、用户菜单
 │   │   └── system-status/          登录页页脚的接口服务状态
 │   ├── components/                 多个功能共用的组件（按需新建）
-│   ├── lib/                        基础设施：接口的客户端
+│   ├── lib/                        基础设施：接口的客户端、公共的工具函数
 │   │   ├── api-client.ts           浏览器里的请求都从这里走
 │   │   ├── server-request.ts       服务端渲染时取数用，带上用户的 Cookie
+│   │   ├── providers.tsx           全局的提供者：主题、语言包
+│   │   ├── antd-theme.tsx          Ant Design 的主题 token，集中调整
+│   │   ├── auth.ts                 页面的登录保护（只在服务端用）
+│   │   ├── routing.ts              站内跳转地址（`?next=`）的校验
+│   │   ├── api-errors.ts           接口的错误到表单字段的映射
+│   │   ├── api-form-error.ts       把接口的错误落回 antd 的表单
+│   │   ├── amount-rules.ts         金额的格式和校验，各表单共用一份
+│   │   ├── format-amount.ts        金额的显示格式（千分位、保留两位）
+│   │   ├── ledger-date.ts          账本时区（Asia/Shanghai）的“今天”
 │   │   └── api/types.gen.ts        从 OpenAPI 生成的类型（纳入版本管理，不手改）
 │   └── proxy.ts                    内容安全策略：每个请求生成 nonce
 ├── e2e/                            端到端测试
+│   └── accounts.spec.ts            记第一笔账、日常记账、转账的用例
 ├── Dockerfile                      镜像的构建，见[部署](../../deploy/README.md)
 ├── next.config.ts
 ├── eslint.config.mjs
@@ -71,7 +83,7 @@ apps/web/
 - 默认是服务端组件。需要状态、事件或者浏览器的接口时才写 `'use client'`，并尽量放在组件树的叶子节点上。
 - 页面里不直接写 `fetch`，一律走 `src/lib/api-client.ts`：同源的 `/api/v1`、Cookie、超时、错误的转换都在那里。接口返回的错误会转换成 `ApiError`，它的 `message` 可以直接展示给用户。
 - 服务端渲染时要取数，用 `src/lib/server-request.ts`：它走容器网络里的内部地址，并带上用户的 Cookie。
-- 金额在接口里是字符串，原样接收，不用浮点数。
+- 金额在接口里是字符串，原样接收，不用浮点数；输入用文本框加共用的校验规则（`src/lib/amount-rules.ts`，整数最多 15 位、小数最多两位、要大于 0），显示用 `src/lib/format-amount.ts` 的 `formatAmount`。业务日期的“今天”按账本的时区（Asia/Shanghai）算（`src/lib/ledger-date.ts`），不用浏览器本机的日期。
 - 不写 `console`：生产构建不输出控制台的日志，ESLint 会拦下（[安全设计](../../docs/technical/安全设计.md)第 7 章）。
 
 ### 组件库、表单和数据请求
