@@ -14,7 +14,7 @@ import java.util.Objects;
  * 这里只做加法。合计的是原币金额，余额按账户的币种各自计算 （BR-06）；本位币的折算由应用层做（GR-16），不在这里。 余额可以为负（FS-ACT-03
  * 异常与边界：标红提示，不阻止），可用额度可以为负（超限），都不抛异常。
  */
-public class AccountBalanceDomainService {
+public final class AccountBalanceDomainService {
 
   /**
    * 现金账户的余额（BR-06；FS-ACT-03 处理逻辑第 1 步）：期初余额 + 收入 − 支出 − 转出 + 转入。 余额调整（规格里的项）到对应功能进来时再加。
