@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 6 个，共 17 个 |
+| 整体进度 | 已完成 7 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起；2026-12-27 把 `main` 的 `74543b0`（F-001、F-002 文档更正的 PR #25）并了进来（`4160826`） |
 | PR | 开发中，合并后填 |
 
@@ -177,4 +177,20 @@
   5. CAT-I87 的前置状态（已隐藏的 早餐 名下还有正常的 豆浆）走接口造不出来（会被 CAT-I60 拦），测试里用聚合加仓储直接落库。
 - **过程中的发现**：单元测试抓到 `update` 的一个真实缺陷（上面“产出的接口”里说的先改后算排序）；并发用例 CAT-I50、I50a 都在 `pg_stat_activity` 里观察到了等锁的会话（`wait_event = 'transactionid'`，语句带 `for no key update`）。
 - **遗留的问题**：“请求对象里可选的布尔用包装类型”这条要写进 `CLAUDE.md` 或代码规范，放进下一次给产品负责人的确认清单。
+
+### Task 7：标签的应用服务和接口
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-28。
+- **提交**：`d1fc019` `feat(api): 加上标签的管理接口`、`e5df49d` `test(api): 更新契约清单并重新导出标签接口的文档`（没有修复轮）；控制者补一处 `9fd84be` `test(api): 补齐标签用例的几处断言`。
+- **产出的接口**（Task 11、12 照这个用）：
+  - `TagService` 四个方法：`list(userId, ledgerId)`、`create`、`rename`、`delete`；`list` 是 `requireRead` 加只读事务，其余第一行 `requireManageCategory`。查重名收在一个私有方法里（新增传 `null`、改名传自己的标识），查重名之前应用服务自己先去掉名称的首尾空白；重名在查上限之前拦；保存时唯一约束被违反翻成 `TAG_NAME_DUPLICATE`；上限是 `countByLedgerId >= 50`。
+  - 控制器四个接口：`GET`/`POST /api/v1/ledgers/{ledgerId}/tags`、`PUT`/`DELETE …/tags/{tagId}`，`operationId` 是 `listTags`、`createTag`、`updateTag`、`deleteTag`，状态码 200、201、200、204。`TagResponse(id, name, createdAt, updatedAt)`、`TagListResponse(items)`。
+  - `services/api/openapi.json` 已导出（纯新增 188 行），契约测试的端点清单是 33 个。
+- **测试的命令和结果**：实现者：`./gradlew spotlessApply check` 全绿（1052 条）。控制者在 `e5df49d` 上和打磨之后的 `9fd84be` 上各独立重跑一次 `./gradlew cleanTest spotlessCheck check`，都是 93 个测试类 1052 条 0 失败，覆盖率门槛通过，输出里没有告警。
+- **评审结果**：通过，四条轻微，都由控制者改了（`9fd84be`）：① TAG-I11 只比了流水的条数和标识，改成逐项比较全部内容；② TAG-I03 只核对了四个响应里两个的正文键；③ TAG-I04 只断言了第一个响应的四个字段；④ 两个切片测试里参数化用例显示名用的参数序号错位（Task 6 的模板带过来的，四个注解一起改）。实现者单列的两处执行口径评审者都认可：TAG-I02 的 PUT、DELETE 用随机标识（必须先改密码的账号在过滤链就被拦下，也造不出标签）；TAG-I06 的表驱动对 POST、PUT 各跑一遍。
+- **和计划不一致的地方及原因**：
+  1. OpenAPI 的导出和契约清单在这个任务收尾时做（同 Task 6 的调整）。
+  2. CAT-I110、CAT-I111 里标签的三个写接口接在 Task 6 的跨站用例后面（`crossSiteWrites` 扩到九个写接口），没有另写。
+- **遗留的问题**：TAG-I11 里“合计不变”的那一半要等 Task 8 给流水列表加上合计字段之后补上（测试的注释里写明了）。
 
