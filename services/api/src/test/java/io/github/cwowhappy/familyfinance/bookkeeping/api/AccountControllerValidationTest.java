@@ -29,7 +29,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 新建账户的请求在接口边缘的校验（ACT-I16、ACT-I16a，见 test-cases/资金账户.md 2.2 节）： 格式的问题由 Bean Validation
+ * 新建账户的请求在接口边缘的校验（ACT-I16、ACT-I16a、ACT-I50，见 test-cases/资金账户.md 2.2 节）： 格式的问题由 Bean Validation
  * 拦（明细码用约束的名字，接口设计 5.1 节）， 解析不了的正文是 400（现有处理，和 F-001 相同）。
  *
  * <p>用独立环境的 MockMvc（不连数据库、不起整个服务），挂上 {@link GlobalExceptionHandler}。 这个版本（Spring Framework 7.0.12）的
@@ -64,7 +64,7 @@ class AccountControllerValidationTest {
     SecurityContextHolder.clearContext();
   }
 
-  /** ACT-I16 的表驱动：每行一次请求、只违反一条校验，断言明细里对应的字段和约束名。 */
+  /** ACT-I16 和 ACT-I50 的表驱动：每行一次请求、只违反一条校验，断言明细里对应的字段和约束名。 */
   static Stream<org.junit.jupiter.params.provider.Arguments> invalidBodies() {
     String twentyOne = "二".repeat(21);
     String sixtyFive = "i".repeat(65);
@@ -85,12 +85,28 @@ class AccountControllerValidationTest {
             "minPaymentRatio",
             "DECIMAL_MAX"),
         org.junit.jupiter.params.provider.Arguments.of(
-            "{\"name\":\"现金\",\"icon\":\"" + sixtyFive + "\"}", "icon", "SIZE"));
+            "{\"name\":\"现金\",\"icon\":\"" + sixtyFive + "\"}", "icon", "SIZE"),
+        // ACT-I50（列精度）：opening_balance、credit_limit 是 numeric(19,4)（整数 15、小数 4），超位被 DIGITS 拦
+        org.junit.jupiter.params.provider.Arguments.of(
+            "{\"name\":\"现金\",\"openingBalance\":\"1234567890123456\"}",
+            "openingBalance",
+            "DIGITS"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "{\"name\":\"现金\",\"openingBalance\":\"0.00005\"}", "openingBalance", "DIGITS"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "{\"name\":\"招行\",\"type\":\"CREDIT_CARD\",\"creditLimit\":\"10000.00001\"}",
+            "creditLimit",
+            "DIGITS"),
+        // min_payment_ratio 是 numeric(9,6)：小数第 7 位被 DIGITS 拦（整数位归 @DecimalMin/@DecimalMax 管）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "{\"name\":\"招行\",\"type\":\"CREDIT_CARD\",\"minPaymentRatio\":\"0.1234567\"}",
+            "minPaymentRatio",
+            "DIGITS"));
   }
 
   @ParameterizedTest(name = "字段 {1} 的约束 {2}")
   @MethodSource("invalidBodies")
-  @DisplayName("格式不对的请求是 422 VALIDATION_FAILED，明细里写明字段和约束名（ACT-I16）")
+  @DisplayName("格式不对的请求是 422 VALIDATION_FAILED，明细里写明字段和约束名（ACT-I16、ACT-I50）")
   void invalidBodyIsValidationFailedWithConstraintDetail(String body, String field, String code)
       throws Exception {
     mockMvc
@@ -104,6 +120,25 @@ class AccountControllerValidationTest {
         .andExpect(jsonPath("$.details[0].code").value(code));
     // 校验失败在进应用服务之前：不落库
     verify(accountService, never()).create(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("列精度边界上的样本放行（ACT-I50 的边界）：四位小数、带尾零、科学计数法的 JSON 数字都到得了应用服务")
+  void boundaryAmountsPassValidation() throws Exception {
+    // "0.0001"：小数恰好 4 位；"1.2300"：尾零算在 scale 里仍是 4 位；1E+2：JSON 数字，scale 是 -2（整数部分 3 位）
+    // 替身的 create 返回 null：201（空正文）就是“校验放行了”的凭据，被 DIGITS 拦下时是 422
+    String[] bodies = {
+      "{\"name\":\"现金\",\"openingBalance\":\"0.0001\"}",
+      "{\"name\":\"现金\",\"openingBalance\":\"1.2300\"}",
+      "{\"name\":\"现金\",\"openingBalance\":1E+2}",
+    };
+    for (String body : bodies) {
+      mockMvc
+          .perform(
+              post(PATH, UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isCreated());
+    }
+    verify(accountService, org.mockito.Mockito.times(3)).create(any(), any(), any());
   }
 
   @Test

@@ -48,9 +48,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * 记一笔的请求在接口边缘的校验（TXN-I14、I14a、I17、I23 里和参数有关的行，见 test-cases/记账.md 2.2 节）： 格式的问题由 Bean Validation
- * 拦（明细码用约束的名字，接口设计 5.1 节）；缺幂等键、键不是 UUID、转账缺转入账户 由应用服务抛 {@code VALIDATION_FAILED}，借真的 {@link
- * TransactionService}（协作者用替身）在独立环境里走到它们。
+ * 记一笔的请求在接口边缘的校验（TXN-I14、I14a、I17、I23、I63 里和参数有关的行，见 test-cases/记账.md 2.2 节）： 格式的问题由 Bean
+ * Validation 拦（明细码用约束的名字，接口设计 5.1 节）；缺幂等键、键不是 UUID、转账缺转入账户 由应用服务抛 {@code VALIDATION_FAILED}，借真的
+ * {@link TransactionService}（协作者用替身）在独立环境里走到它们。
  *
  * <p>用独立环境的 MockMvc（不连数据库、不起整个服务），挂上 {@link GlobalExceptionHandler} 和 {@link RawBodyCachingAdvice}。
  * 这个版本（Spring Framework 7.0.12）的 standaloneSetup 把 {@code setControllerAdvice} 注册的 advice bean 放进
@@ -158,7 +158,17 @@ class TransactionControllerValidationTest {
                 + UUID.randomUUID()
                 + "\"}",
             "transactionDate",
-            "NOT_NULL"));
+            "NOT_NULL"),
+        // TXN-I63（列精度）：amount 列 numeric(19,4) 的整数部分最多 15 位，16 位被 DIGITS 拦
+        Arguments.of(
+            validHeader,
+            "{\"type\":\"EXPENSE\",\"amount\":\"1234567890123456\",\"accountId\":\""
+                + UUID.randomUUID()
+                + "\",\"categoryId\":\""
+                + UUID.randomUUID()
+                + "\",\"transactionDate\":\"2026-12-20\"}",
+            "amount",
+            "DIGITS"));
   }
 
   @ParameterizedTest(name = "字段 {2} 的约束 {3}")
@@ -248,6 +258,30 @@ class TransactionControllerValidationTest {
         .andExpect(jsonPath("$.details[0].field").value("toAccountId"))
         .andExpect(jsonPath("$.details[0].code").value("REQUIRED"));
     verify(accounts, never()).findAllForUpdate(any(), anyCollection());
+  }
+
+  @Test
+  @DisplayName("小数 5 位但整数部分没超列：过了 @Digits，到应用服务里变成 TXN_ACCOUNT_NOT_USABLE（TXN-I64 的切片）")
+  void amountOverCurrencyScaleIsNotADigitsViolation() throws Exception {
+    // "10.00001" 的小数位归领域服务按币种核（TXN_AMOUNT_SCALE_EXCEEDED），@Digits 只限整数部分，
+    // 不能把它变成 DIGITS。锁到的账户是空的（替身没给）：请求走完校验、占键、条件必填，在锁账户那里停下。
+    String body =
+        "{\"type\":\"EXPENSE\",\"amount\":\"10.00001\",\"accountId\":\""
+            + UUID.randomUUID()
+            + "\",\"categoryId\":\""
+            + UUID.randomUUID()
+            + "\",\"transactionDate\":\"2026-12-20\"}";
+    when(fingerprint.of(any(), any(), any())).thenReturn("fp");
+    when(idempotency.tryReserve(any(), any(), any())).thenReturn(true);
+
+    mockMvc
+        .perform(
+            post(PATH, ledgerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .content(body))
+        .andExpect(status().is(422))
+        .andExpect(jsonPath("$.code").value("TXN_ACCOUNT_NOT_USABLE"));
   }
 
   @Test

@@ -53,8 +53,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 交易的五个接口在整条主过滤链上的行为。用例是 TXN-I01 到 TXN-I50（没有 I10；含 I09a、I14a、I46a）、TXN-I59、I60、I61、I62， 另补 ACT-I42
- * 里 {@code GET /transactions?accountId=} 的断言，见 test-cases/记账.md 第 2 节。
+ * 交易的五个接口在整条主过滤链上的行为。用例是 TXN-I01 到 TXN-I50（没有 I10；含 I09a、I14a、I46a）、TXN-I59 到 I64， 另补 ACT-I42 里
+ * {@code GET /transactions?accountId=} 的断言，见 test-cases/记账.md 第 2 节。
  *
  * <p>TXN-I14、I14a、I17、I23 里和参数有关的行在 {@code TransactionControllerValidationTest}（独立环境的
  * MockMvc），这里不重复。 账户用 {@link TestAccounts#createAccount} 造，预置数据里的交易用 {@link
@@ -715,6 +715,49 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
             idempotencyKey());
 
     assertError(response, 422, "TXN_AMOUNT_SCALE_EXCEEDED");
+  }
+
+  @Test
+  @DisplayName("金额整数部分 16 位（超出 amount 列的精度）：422 VALIDATION_FAILED、明细 DIGITS，没有记下交易（TXN-I63）")
+  void amountWithSixteenIntegerDigitsIsRejected() throws Exception {
+    TestClock.set(DECEMBER_26_EVENING);
+    TestAccounts.TestAccount account = testAccounts.create("txnl" + suffix());
+    Account a = createCash(account, "现金A", "100");
+    LinkedHashMap<String, Object> bodyMap = new LinkedHashMap<>();
+    bodyMap.put("type", "EXPENSE");
+    bodyMap.put("amount", "1234567890123456");
+    bodyMap.put("accountId", a.getId().toString());
+    bodyMap.put("categoryId", categoryId(account.ledgerId(), "餐饮").toString());
+    bodyMap.put("transactionDate", "2026-12-26");
+
+    ErrorResponse body =
+        assertError(
+            postTransaction(account, json(bodyMap), idempotencyKey()), 422, "VALIDATION_FAILED");
+
+    assertThat(body.details())
+        .extracting(ErrorDetail::field, ErrorDetail::code)
+        .containsExactly(tuple("amount", "DIGITS"));
+    assertThat(totalTransactions(account)).isZero();
+    assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("100");
+  }
+
+  @Test
+  @DisplayName("小数 5 位但整数部分没超列：仍是领域服务的 TXN_AMOUNT_SCALE_EXCEEDED，不是 DIGITS（TXN-I64）")
+  void amountOverCurrencyScaleStaysDomainCode() throws Exception {
+    // @Digits 只限整数部分（fraction 不限）；小数位归领域服务按币种核（决策 12），TXN-I22 的码不能变成 DIGITS
+    TestClock.set(DECEMBER_26_EVENING);
+    TestAccounts.TestAccount account = testAccounts.create("txnm" + suffix());
+    Account a = createCash(account, "现金A", "100");
+
+    HttpResponse<String> response =
+        postTransaction(
+            account,
+            expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "10.00001", "2026-12-26"),
+            idempotencyKey());
+
+    assertError(response, 422, "TXN_AMOUNT_SCALE_EXCEEDED");
+    assertThat(totalTransactions(account)).isZero();
+    assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("100");
   }
 
   @Test

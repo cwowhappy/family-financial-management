@@ -35,6 +35,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,9 +54,10 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 资金账户的六个接口在整条主过滤链上的行为。用例是 ACT-I01 到 ACT-I49（含 I06a、I33a、I37a）， 见 test-cases/资金账户.md 第 2 节。
+ * 资金账户的六个接口在整条主过滤链上的行为。用例是 ACT-I01 到 ACT-I51（含 I06a、I33a、I37a）， 见 test-cases/资金账户.md 第 2 节。
  *
- * <p>ACT-I16、ACT-I16a（参数校验和解析不了的正文）写在 {@code AccountControllerValidationTest}（独立环境的 MockMvc），这里不重复。
+ * <p>ACT-I16、ACT-I16a（参数校验和解析不了的正文）写在 {@code AccountControllerValidationTest}（独立环境的 MockMvc），这里不重复；
+ * ACT-I50、ACT-I51 的列精度样本在切片测试和这里的表驱动行各有一份。
  *
  * <p>账户用 {@link TestAccounts#createAccount} 直接造（不经接口），交易用 {@link Transaction} 的工厂方法加 {@link
  * TransactionRepository} 直接造（交易的接口在 Task 6）。用例之间互不依赖，各自造数据。
@@ -526,6 +528,49 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(body.openingBalance()).isEqualByComparingTo("-50.25");
     assertThat(body.openingDate()).isEqualTo(LocalDate.of(2026, 12, 1));
     assertThat(body.balance()).isEqualByComparingTo("-50.25");
+  }
+
+  @Test
+  @DisplayName("金额类的字段超出列的精度：422 VALIDATION_FAILED、明细 DIGITS，没有落库（ACT-I50）")
+  void createWithOverPrecisionAmountsIsRejected() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("actp" + suffix());
+    List<Map<String, Object>> bodies = new ArrayList<>();
+    List<String> fields = new ArrayList<>();
+    // opening_balance、credit_limit 是 numeric(19,4)：整数部分最多 15 位、小数部分最多 4 位
+    bodies.add(Map.of("name", "现金", "openingBalance", "1234567890123456"));
+    fields.add("openingBalance");
+    bodies.add(Map.of("name", "现金", "openingBalance", "0.00005"));
+    fields.add("openingBalance");
+    bodies.add(
+        Map.of(
+            "name", "招行",
+            "type", "CREDIT_CARD",
+            "creditLimit", "10000.00001",
+            "statementDay", 5,
+            "dueDay", 25));
+    fields.add("creditLimit");
+    // min_payment_ratio 是 numeric(9,6)：小数部分最多 6 位（整数位归值域的约束管）
+    bodies.add(
+        Map.of(
+            "name", "招行",
+            "type", "CREDIT_CARD",
+            "creditLimit", "10000",
+            "statementDay", 5,
+            "dueDay", 25,
+            "minPaymentRatio", "0.1234567"));
+    fields.add("minPaymentRatio");
+
+    for (int i = 0; i < bodies.size(); i++) {
+      ErrorResponse body =
+          assertError(
+              postJson(accountsPath(account.ledgerId()), account.token(), bodies.get(i)),
+              422,
+              "VALIDATION_FAILED");
+      assertThat(body.details()).as("第 %d 行", i + 1).hasSize(1);
+      assertThat(body.details().get(0).field()).as("第 %d 行", i + 1).isEqualTo(fields.get(i));
+      assertThat(body.details().get(0).code()).as("第 %d 行", i + 1).isEqualTo("DIGITS");
+    }
+    assertThat(accountRows(account.ledgerId())).isZero();
   }
 
   // ---------------------------------------------------------------- 2.3 GET /accounts/{accountId}
@@ -1204,6 +1249,65 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
         .extracting(AccountResponse::openingBalance)
         .singleElement()
         .satisfies(amount -> assertThat(amount).isEqualByComparingTo("100"));
+  }
+
+  @Test
+  @DisplayName("编辑时金额类的字段超出列的精度：422 VALIDATION_FAILED、明细 DIGITS，账户没有变（ACT-I51）")
+  void updateWithOverPrecisionAmountsIsRejected() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("actp" + suffix());
+    Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
+    List<Map<String, Object>> bodies = new ArrayList<>();
+    List<String> fields = new ArrayList<>();
+    // opening_balance、credit_limit 是 numeric(19,4)：整数部分最多 15 位、小数部分最多 4 位
+    bodies.add(
+        Map.of(
+            "name", "工资卡",
+            "type", "DEBIT_CARD",
+            "currency", "CNY",
+            "sortOrder", 0,
+            "openingBalance", "1234567890123456",
+            "openingDate", "2026-01-01"));
+    fields.add("openingBalance");
+    bodies.add(
+        Map.of(
+            "name", "招行",
+            "type", "CREDIT_CARD",
+            "currency", "CNY",
+            "sortOrder", 0,
+            "openingBalance", "0",
+            "openingDate", "2026-01-01",
+            "creditLimit", "10000.00001",
+            "statementDay", 5,
+            "dueDay", 25));
+    fields.add("creditLimit");
+    // min_payment_ratio 是 numeric(9,6)：小数部分最多 6 位（整数位归值域的约束管）
+    bodies.add(
+        Map.of(
+            "name", "招行",
+            "type", "CREDIT_CARD",
+            "currency", "CNY",
+            "sortOrder", 0,
+            "openingBalance", "0",
+            "openingDate", "2026-01-01",
+            "creditLimit", "10000",
+            "statementDay", 5,
+            "dueDay", 25,
+            "minPaymentRatio", "0.1234567"));
+    fields.add("minPaymentRatio");
+
+    for (int i = 0; i < bodies.size(); i++) {
+      HttpResponse<String> response =
+          putJson(accountPath(account.ledgerId(), a.getId()), account.token(), bodies.get(i));
+      ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+      assertThat(body.details()).as("第 %d 行", i + 1).hasSize(1);
+      assertThat(body.details().get(0).field()).as("第 %d 行", i + 1).isEqualTo(fields.get(i));
+      assertThat(body.details().get(0).code()).as("第 %d 行", i + 1).isEqualTo("DIGITS");
+    }
+    // 被拒的三次都没有改到账户：期初余额、条款都是原值
+    AccountResponse unchanged = getAccount(account, a.getId());
+    assertThat(unchanged.name()).isEqualTo("工资卡");
+    assertThat(unchanged.openingBalance()).isEqualByComparingTo("100");
+    assertThat(unchanged.creditLimit()).isNull();
   }
 
   @Test
