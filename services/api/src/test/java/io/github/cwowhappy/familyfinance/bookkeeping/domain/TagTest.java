@@ -80,8 +80,8 @@ class TagTest {
     assertThat(tag.getCreatedAt()).isEqualTo(T0);
     assertThat(tag.getUpdatedAt()).isEqualTo(T1);
 
-    // 名称空：抛异常，名称和修改时间不变
-    assertThatThrownBy(() -> tag.rename("", T1))
+    // 名称空：抛异常，名称和修改时间不变（失败这次传一个更晚的时刻，修改时间若被先改后校验就拦得住）
+    assertThatThrownBy(() -> tag.rename("", T1.plusSeconds(60)))
         .isInstanceOfSatisfying(
             DomainException.class,
             thrown -> {
