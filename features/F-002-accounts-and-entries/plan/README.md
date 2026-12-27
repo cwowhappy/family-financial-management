@@ -500,7 +500,7 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 
 ### Task 13：流水列表、详情、编辑和删除
 
-- **改哪些文件**：新建 `app/(app)/transactions/page.tsx`、`transactions/[transactionId]/page.tsx`；新建 `features/transactions/components/TransactionList.tsx`、`TransactionPagination.tsx`、`TransactionDetail.tsx`、`TransactionForm.tsx`（编辑和记一笔共用）、`features/transactions/api.ts`；测试 `features/transactions/components/TransactionList.test.tsx`、`TransactionDetail.test.tsx`；修改 `features/app-shell/components/AppShell.tsx`（导航加“流水”“账户”，到这里两个页面都有了）。
+- **改哪些文件**：新建 `app/(app)/transactions/page.tsx`、`transactions/[transactionId]/page.tsx`；新建 `features/transactions/components/TransactionList.tsx`、`TransactionPagination.tsx`、`TransactionDetail.tsx`、`TransactionForm.tsx`（编辑已有的一笔；记一笔的表单在 Task 14 另写，两者可以共用字段的组件）、`features/transactions/api.ts`；测试 `features/transactions/components/TransactionList.test.tsx`、`TransactionDetail.test.tsx`；修改 `features/app-shell/components/AppShell.tsx`（导航加“流水”“账户”，到这里两个页面都有了）。
 - **用到的接口**：`serverRequest<TransactionListResponse>(…)`（列表在服务端取，`await searchParams` 里读 `page`）；`apiClient.put`、`delete`；详情页用 `PageProps<'/transactions/[transactionId]'>`，`await params`。
 - **要写的测试**：WEB-U10、WEB-U11、WEB-U12、WEB-U19（流水列表页和账户管理页的登录保护，直接断言 `requireUser()` 的重定向结果，照 F-001 的 WEB-U14）。
 - **怎么验证**：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build`。
