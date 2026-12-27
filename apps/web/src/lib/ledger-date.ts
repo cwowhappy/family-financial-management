@@ -15,8 +15,15 @@ const LEDGER_DATE_FORMAT = new Intl.DateTimeFormat("en-CA", {
 
 /** 账本时区（Asia/Shanghai）的“今天”，返回 `YYYY-MM-DD`（WEB-U18）。 */
 export function todayInLedgerZone(now: Date = new Date()): string {
-  const part = (type: Intl.DateTimeFormatPartTypes): string =>
-    LEDGER_DATE_FORMAT.formatToParts(now).find((p) => p.type === type)?.value ??
-    "";
+  const part = (type: Intl.DateTimeFormatPartTypes): string => {
+    const value = LEDGER_DATE_FORMAT.formatToParts(now).find(
+      (p) => p.type === type,
+    )?.value;
+    // 选项钉死了年月日，取不到说明环境坏了：按约定抛程序错误，不静默吞掉
+    if (value === undefined) {
+      throw new Error(`Intl 没有给出账本时区日期的某个部件：${type}`);
+    }
+    return value;
+  };
   return `${part("year")}-${part("month")}-${part("day")}`;
 }

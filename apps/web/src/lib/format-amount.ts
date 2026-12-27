@@ -22,6 +22,11 @@ export function formatAmount(
   } catch {
     return PLACEHOLDER;
   }
+  // decimal.js 把 "NaN"、"Infinity"、"-Infinity" 当成合法的数不抛错，
+  // try/catch 接不住，要自己挡：它们不是十进制的金额
+  if (!value.isFinite()) {
+    return PLACEHOLDER;
+  }
   const rounded = value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
   const withSign = options?.sign === "never" ? rounded.abs() : rounded;
   const [integerPart, fractionPart] = withSign.toFixed(2).split(".");
