@@ -152,6 +152,7 @@ public class Category {
     Objects.requireNonNull(type, "分类类型不能为空");
     Objects.requireNonNull(parentId, "父分类不能为空");
     Objects.requireNonNull(icon, "图标不能为空");
+    Objects.requireNonNull(createdBy, "创建人不能为空");
     Objects.requireNonNull(now, "当前时间不能为空");
     Category category = new Category();
     category.id = id;

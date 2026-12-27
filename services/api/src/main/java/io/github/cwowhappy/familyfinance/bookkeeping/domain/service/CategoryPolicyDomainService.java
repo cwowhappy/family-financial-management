@@ -17,7 +17,8 @@ import java.util.UUID;
  *
  * <p>账本的分类由调用方一次读出来整份传入（{@code List<Category>}），方法里面不查库——
  * 一本账本的分类最多几十个，内存里算足够快。检查“能不能用”里不区分状态的地方都写明： {@code checkName} 和 {@link #withDescendants}
- * 不分状态（已隐藏的也占用名称、也是下级）， 其余的检查只看状态正常的。
+ * 不分状态（已隐藏的也占用名称、也是下级）， 其余的检查只看状态正常的。 沿父链、子树走的几处遍历都带着“访问过的标识”集合：有 {@link #checkParent}
+ * 把守的写路径造不出父链成环的数据， 环只是防御性的缺口（评审修复时补的），走到访问过的地方就停，不死循环。
  */
 public final class CategoryPolicyDomainService {
 
@@ -25,17 +26,23 @@ public final class CategoryPolicyDomainService {
   private static final int MAX_DEPTH = 3;
 
   /**
-   * 挂父分类的检查（FS-TXN-02 处理逻辑第 3 步、异常第 1、2 条；验收 3、8）：父分类要在这个账本里、类型和本分类一致， 不能是本分类自己或它的下级，挂上去之后不超过三级。
-   * 三种错因同一个码（设计 1.3 节的表），靠消息区分（决策 11）。
+   * 挂父分类的检查（FS-TXN-02 处理逻辑第 3 步、异常第 1、2 条；验收 3、8）：父分类要在这个账本里、类型和本分类一致，
+   * 不能是本分类自己或它的下级，挂上去之后自己或自己的下级不超过三级 （需求 8：改父分类造成超过三级的都阻止保存）。 三种错因同一个码（设计 1.3 节的表），靠消息区分（决策 11）。
+   *
+   * <p>“不超过三级”看的是挂上去之后最深的一层：新父分类的层数加上本分类自己子树的高度—— 本分类带着下级挪动时，下级跟着往下走，只看新父分类的层数会漏掉 （评审修复：餐饮→早餐→豆浆
+   * 挪到二级分类下面，豆浆 就成了第四级）。 挂成一级（{@code newParentId} 为 {@code null}）时没有父分类可查，也不做深度的判断—— 下级跟着上移，不会超过三级。
    *
    * @param category 要挂父分类的分类（新建的还没保存，标识不在账本的分类列表里）
-   * @param newParentId 新的父分类的标识
+   * @param newParentId 新的父分类的标识，挂成一级时传 {@code null}
    * @param ledgerCategories 这个账本的全部分类（含已隐藏的）
    */
   public void checkParent(Category category, UUID newParentId, List<Category> ledgerCategories) {
     Objects.requireNonNull(category, "分类不能为空");
-    Objects.requireNonNull(newParentId, "父分类的标识不能为空");
     Objects.requireNonNull(ledgerCategories, "账本的分类不能为空");
+    if (newParentId == null) {
+      // 挂成一级：没有父分类可查（存在、类型、成环都无从谈起），一级的位置上下级跟着上移，不会超过三级
+      return;
+    }
     Category parent = byId(ledgerCategories, newParentId).orElse(null);
     if (parent == null || parent.getType() != category.getType()) {
       throw new CategoryException(
@@ -45,7 +52,8 @@ public final class CategoryPolicyDomainService {
         || isDescendantOf(category.getId(), newParentId, ledgerCategories)) {
       throw new CategoryException(CategoryErrorCode.CAT_PARENT_CYCLE, "父分类不能是本分类自己或它的下级");
     }
-    if (depthOf(newParentId, ledgerCategories) >= MAX_DEPTH) {
+    if (depthOf(newParentId, ledgerCategories) + heightOfSubtree(category.getId(), ledgerCategories)
+        > MAX_DEPTH) {
       throw new CategoryException(CategoryErrorCode.CAT_DEPTH_EXCEEDED, "分类最多三级，不能再挂在第三级分类下面");
     }
   }
@@ -168,14 +176,16 @@ public final class CategoryPolicyDomainService {
     return result;
   }
 
-  /** 一个分类在第几级，一级是 1（设计 1.2 节）：沿着父分类一路向上数。标识不在这一账本里时按一级算。 */
+  /** 一个分类在第几级，一级是 1（设计 1.2 节）：沿着父分类一路向上数。标识不在这一账本里时按一级算。 父链成环的数据走过访问过的标识就停（防御，见类注释），返回走到的那一层。 */
   public int depthOf(UUID categoryId, List<Category> ledgerCategories) {
     Objects.requireNonNull(categoryId, "分类的标识不能为空");
     Objects.requireNonNull(ledgerCategories, "账本的分类不能为空");
     int depth = 1;
     UUID current = categoryId;
+    Set<UUID> visited = new HashSet<>();
+    visited.add(current);
     Optional<UUID> parent = byId(ledgerCategories, current).flatMap(Category::getParentId);
-    while (parent.isPresent()) {
+    while (parent.isPresent() && visited.add(parent.get())) {
       depth++;
       current = parent.get();
       parent = byId(ledgerCategories, current).flatMap(Category::getParentId);
@@ -205,13 +215,40 @@ public final class CategoryPolicyDomainService {
     return ledgerCategories.stream().filter(c -> c.getId().equals(id)).findFirst();
   }
 
-  /** {@code categoryId} 是不是 {@code ancestorId} 的下级：沿着父分类一路向上找，找到它为止。 */
+  /**
+   * {@code categoryId} 是不是 {@code ancestorId} 的下级：沿着父分类一路向上找，找到它为止。
+   * 父链成环的数据走过访问过的标识就停（防御，见类注释），停下来的地方不是 {@code ancestorId} 就不是下级。
+   */
   private static boolean isDescendantOf(
       UUID ancestorId, UUID categoryId, List<Category> ledgerCategories) {
+    Set<UUID> visited = new HashSet<>();
     UUID current = categoryId;
-    while (current != null && !current.equals(ancestorId)) {
+    while (current != null && !current.equals(ancestorId) && visited.add(current)) {
       current = byId(ledgerCategories, current).flatMap(Category::getParentId).orElse(null);
     }
-    return current != null;
+    return current != null && current.equals(ancestorId);
+  }
+
+  /**
+   * 分类自己子树的高度：叶子是 1，否则 1 加各个下级子树高度的最大值（挂父分类的深度检查用）。 标识不在这一账本里（新建的分类）时没有下级，高度是 1。
+   * 子树成环的数据走过访问过的标识就停（防御，见类注释）。
+   */
+  private static int heightOfSubtree(UUID categoryId, List<Category> ledgerCategories) {
+    Set<UUID> visited = new HashSet<>();
+    visited.add(categoryId);
+    return 1 + maxChildHeight(categoryId, ledgerCategories, visited);
+  }
+
+  /** 各下级子树高度的最大值，没有下级是 0；{@code visited} 由整棵子树的遍历共享，走过访问过的标识就停。 */
+  private static int maxChildHeight(
+      UUID categoryId, List<Category> ledgerCategories, Set<UUID> visited) {
+    int maxHeight = 0;
+    for (Category child : ledgerCategories) {
+      if (categoryId.equals(child.getParentId().orElse(null)) && visited.add(child.getId())) {
+        maxHeight =
+            Math.max(maxHeight, 1 + maxChildHeight(child.getId(), ledgerCategories, visited));
+      }
+    }
+    return maxHeight;
   }
 }

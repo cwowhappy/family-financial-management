@@ -95,7 +95,9 @@ class CategoryRepositoryImpl implements CategoryRepository {
     }
     // 不在这里包事务：@Lock 要在事务里才生效，锁在事务结束才放开，自己开一个短事务查完锁就没了。
     // 事务的边界在应用服务的公开方法上（决策 04），有外层事务时这里照调即得
-    return jpa.findAllForUpdate(ledgerId, ids);
+    List<Category> locked = jpa.findAllForUpdate(ledgerId, ids);
+    log.debug("锁住账本 {} 的 {} 行分类", ledgerId, locked.size());
+    return locked;
   }
 
   @Override

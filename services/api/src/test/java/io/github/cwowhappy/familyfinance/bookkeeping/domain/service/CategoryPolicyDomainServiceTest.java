@@ -47,10 +47,10 @@ class CategoryPolicyDomainServiceTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("parentsThatAreNotUsable")
-  @DisplayName("挂父分类：不在账本里或类型不一致、成环、超过三级被拦下，二级以内的可以")
+  @DisplayName("挂父分类：不在账本里或类型不一致、成环、挂上去之后超过三级（含带着下级挪动）被拦下，三级以内的可以")
   void checkParentRejectsInvalidParents(
       String description, ThrowingCallable check, CategoryErrorCode expectedErrorCode) {
-    // CAT-U05（FS-TXN-02 处理逻辑第 3 步、异常第 1、2 条；验收 3、8）：前六行抛错、后两行通过
+    // CAT-U05（FS-TXN-02 处理逻辑第 3 步、异常第 1、2 条；验收 3、8）：抛错的行断言错误码，通过的行不抛
     if (expectedErrorCode == null) {
       assertThatCode(check::call).doesNotThrowAnyException();
       return;
@@ -62,13 +62,14 @@ class CategoryPolicyDomainServiceTest {
   }
 
   static Stream<Arguments> parentsThatAreNotUsable() {
-    // CAT-U05 的账本：一级支出 餐饮、交通；餐饮下二级 早餐；早餐下三级 豆浆；一级收入 工资收入
+    // CAT-U05 的账本：一级支出 餐饮、交通；餐饮下二级 早餐；早餐下三级 豆浆；交通下二级 公交；一级收入 工资收入
     Category dining = customExpense("餐饮", null);
     Category commute = customExpense("交通", null);
     Category breakfast = customExpense("早餐", dining.getId());
     Category soymilk = customExpense("豆浆", breakfast.getId());
+    Category bus = customExpense("公交", commute.getId());
     Category salary = customIncome("工资收入");
-    List<Category> ledger = List.of(dining, commute, breakfast, soymilk, salary);
+    List<Category> ledger = List.of(dining, commute, breakfast, soymilk, bus, salary);
     return Stream.of(
         arguments(
             "父分类是第三级 豆浆，再挂就超过三级",
@@ -104,7 +105,53 @@ class CategoryPolicyDomainServiceTest {
         arguments(
             "挂在一级 餐饮 下面：二级，通过",
             (ThrowingCallable) () -> SERVICE.checkParent(newExpenseDraft(), dining.getId(), ledger),
+            null),
+        arguments(
+            "把 早餐（下有三级 豆浆）的父改成 二级 公交：挂上去之后 豆浆 就是第四级",
+            (ThrowingCallable) () -> SERVICE.checkParent(breakfast, bus.getId(), ledger),
+            CategoryErrorCode.CAT_DEPTH_EXCEEDED),
+        arguments(
+            "把 早餐（下有三级 豆浆）的父改成 一级 交通：通过，豆浆 变成第三级",
+            (ThrowingCallable) () -> SERVICE.checkParent(breakfast, commute.getId(), ledger),
             null));
+  }
+
+  @Test
+  @DisplayName("挂成一级：父分类为空时不做深度的判断，带着下级提升为一级也可以")
+  void checkParentAllowsMovingToTopLevel() {
+    // 评审修复的口径（用例表没有单独的行）：newParentId 为空是挂成一级（CAT-I41 提升为一级的口径），
+    // 没有父分类可查，也不做深度的判断——挂在一级的位置上，下级跟着上移，不会超过三级
+    Category dining = customExpense("餐饮", null);
+    Category breakfast = customExpense("早餐", dining.getId());
+    Category soymilk = customExpense("豆浆", breakfast.getId());
+    List<Category> ledger = List.of(dining, breakfast, soymilk);
+
+    assertThatCode(() -> SERVICE.checkParent(breakfast, null, ledger)).doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("父链成环的造数（写路径造不出，防御）：层级、子树高度和下级的检查都停得住，不死循环")
+  void traversalsStopOnCyclicParentChain() {
+    // 防御性的保护（评审修复提出）：depthOf、isDescendantOf 和子树高度都带着“访问过的标识”集合，
+    // 父链成环的数据走到访问过的地方就停。有 checkParent 把守的写路径造不出环，
+    // 这里用 change 在内存里拼出 甲↔乙 的环来验证三个遍历都不死循环、给出有限的结果
+    Category one = customExpense("甲", null);
+    Category two = customExpense("乙", null);
+    Category three = customExpense("丙", null);
+    Category four = customExpense("丁", null);
+    one.change(Optional.of(two.getId()), 1, one.getName(), Optional.empty(), false, false, NOW);
+    two.change(Optional.of(one.getId()), 1, two.getName(), Optional.empty(), false, false, NOW);
+    three.change(Optional.of(one.getId()), 1, three.getName(), Optional.empty(), false, false, NOW);
+    List<Category> ledger = List.of(one, two, three, four);
+
+    // 层级：丙 → 甲 → 乙 → 甲（访问过，停），返回走到的那一层
+    assertThat(SERVICE.depthOf(three.getId(), ledger)).isEqualTo(3);
+
+    // 合并的目标检查：沿父链向上找“是不是 丁 的下级”，走到环里访问过的地方就停，判为不是下级，放行
+    assertThatCode(() -> SERVICE.checkMergeTarget(four, three, ledger)).doesNotThrowAnyException();
+
+    // 挂父分类的深度检查：甲 的子树里有环（甲的子 乙、乙的子 甲），子树高度走到访问过的地方就停（高度 2），挂到一级 丁 下面 1 + 2 不超过三级，放行
+    assertThatCode(() -> SERVICE.checkParent(one, four.getId(), ledger)).doesNotThrowAnyException();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -361,6 +408,8 @@ class CategoryPolicyDomainServiceTest {
     ledger.add(customExpense("早餐", dining.getId(), 1));
     ledger.add(customExpense("夜宵", dining.getId(), 2));
     ledger.add(commute);
+    // 一个收入分类：nextSortOrder 按类型筛的另一个分支（类型不一致的不算同辈）也要走到
+    ledger.add(customIncome("工资收入"));
 
     assertThat(SERVICE.nextSortOrder(newExpenseDraft(), ledger)).isEqualTo(33);
     assertThat(SERVICE.nextSortOrder(customExpense("新品", dining.getId()), ledger)).isEqualTo(3);
