@@ -93,7 +93,7 @@
   - 新建 `services/api/src/main/resources/db/migration/V0009__create_accounts.sql`
   - 新建 `bookkeeping/domain/` 下的 `Account.java`、`CreditTerms.java`、`AccountType.java`、`AccountStatus.java`、`AccountCategory.java`、`AccountRepository.java`、`exception/FundAccountErrorCode.java`、`exception/FundAccountException.java`
   - 新建 `bookkeeping/infrastructure/persistence/JpaAccounts.java`、`AccountRepositoryImpl.java`
-  - 修改测试的 `schema/SchemaMatchesDesignMigrationTest.java`（`BUSINESS_TABLES`、`TABLE_LIST` 加 `accounts`；`EXPECTED_FOREIGN_KEYS` 加 `fk_accounts_ledger_id`、`fk_accounts_currency_code`、`fk_accounts_created_by`；类注释里的“九张”改成“十张”）、`schema/expected-columns.csv`、`schema/expected-indexes.csv`
+  - 修改测试的 `schema/SchemaMatchesDesignMigrationTest.java`（`BUSINESS_TABLES`、`TABLE_LIST` 加 `accounts`；`EXPECTED_FOREIGN_KEYS` 加 `fk_accounts_ledger_id`、`fk_accounts_currency_code`、`fk_accounts_created_by`；类注释里的“九张”改成“十张”）、`src/test/resources/schema/expected-columns.csv`、`schema/expected-indexes.csv`
   - 测试 `bookkeeping/domain/AccountTest.java`、`CreditTermsTest.java`、`bookkeeping/AccountsMigrationTest.java`（放模块根，和 `CategoriesMigrationTest` 一样）
 - **用到的接口**：`shared/domain/model/Money`（`of`、`add`、`subtract`、`compareTo` 走 `amount()`）、`UuidV7Generator.next()`、`MicrosecondClock`、`DomainException`、`ErrorCode`；实体映射的写法照 `ledger/domain/Ledger.java`（应用赋值的主键、`@Transient` 的字段），**时间戳的写法不要照它**：实体里不存时钟，不用 `@PrePersist`、`@PreUpdate`，`@PostLoad` 只补“已保存”的标记（照 `account/domain/Session.java`），时间由调用方传入（全局约束的“时间”一条）；迁移的写法照 `V0006__create_ledgers.sql`、`V0008__create_categories.sql`（`UNIQUE (id, ledger_id)`、带前缀的约束名）。
 - **产出的接口**：
@@ -153,7 +153,7 @@ public interface AccountRepository {
   - 修改 `config/DomainConfig.java`（装配领域服务）
   - 新建 `bookkeeping/infrastructure/persistence/JpaTransactions.java`、`TransactionRepositoryImpl.java`
   - 新建 `currency` 模块（到现在没有任何代码）的只读查询：`currency/domain/Currency.java`、`CurrencyRepository.java`、`currency/application/CurrencyQueryService.java`、`currency/infrastructure/persistence/JpaCurrencies.java`、`CurrencyRepositoryImpl.java`（读 V0005 已建的 `currencies` 表，不建表、不加迁移）
-  - 修改 `schema/SchemaMatchesDesignMigrationTest.java`（表清单加 `transactions`；外键加 `fk_transactions_ledger_id`、`fk_transactions_currency_code`、`fk_transactions_account_ledger`、`fk_transactions_to_account_ledger`、`fk_transactions_category_ledger`、`fk_transactions_created_by`、`fk_transactions_deleted_by`；类注释里的“十张”改成“十一张”）、`schema/expected-columns.csv`、`schema/expected-indexes.csv`
+  - 修改 `schema/SchemaMatchesDesignMigrationTest.java`（表清单加 `transactions`；外键加 `fk_transactions_ledger_id`、`fk_transactions_currency_code`、`fk_transactions_account_ledger`、`fk_transactions_to_account_ledger`、`fk_transactions_category_ledger`、`fk_transactions_created_by`、`fk_transactions_deleted_by`；类注释里的“十张”改成“十一张”）、`src/test/resources/schema/expected-columns.csv`、`schema/expected-indexes.csv`
   - 测试 `bookkeeping/domain/TransactionTest.java`、`LedgerDatesTest.java`、`domain/service/TransactionPolicyDomainServiceTest.java`、`bookkeeping/TransactionsMigrationTest.java`、`currency/CurrencyQueryServiceIntegrationTest.java`
 - **用到的接口**：`Money.multiply(factor, scale, RoundingMode)`、`Money.CONVERTED_SCALE`；`CategoryType`、`CategoryStatus`（已有）；Task 1 的 `AccountType`、`AccountStatus`；`currencies` 表的列见 `V0005__create_currencies.sql`。
 - **产出的接口**：
@@ -263,7 +263,7 @@ public final class AccountBalanceDomainService {
   - 新建 `db/migration/V0011__create_idempotency_keys.sql`
   - 新建 `bookkeeping/domain/IdempotencyGateway.java`、`StoredResponse.java`、`RequestFingerprint.java`
   - 新建 `bookkeeping/infrastructure/persistence/JdbcIdempotencyAdapter.java`（用 `JdbcTemplate`，没有 JPA 的接口，所以叫 Jdbc）
-  - 修改 `schema/SchemaMatchesDesignMigrationTest.java`（表清单加 `idempotency_keys`；外键加 `fk_idempotency_keys_user_id`；类注释里的“十一张”改成“十二张”）、`schema/expected-columns.csv`、`schema/expected-indexes.csv`
+  - 修改 `schema/SchemaMatchesDesignMigrationTest.java`（表清单加 `idempotency_keys`；外键加 `fk_idempotency_keys_user_id`；类注释里的“十一张”改成“十二张”）、`src/test/resources/schema/expected-columns.csv`、`schema/expected-indexes.csv`
   - 测试 `bookkeeping/domain/RequestFingerprintTest.java`、`bookkeeping/IdempotencyKeysMigrationTest.java`、`bookkeeping/infrastructure/persistence/IdempotencyAdapterIntegrationTest.java`
 - **产出的接口**：
 
