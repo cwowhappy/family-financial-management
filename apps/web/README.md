@@ -87,13 +87,13 @@ apps/web/
 
 ## 测试
 
-**单元测试**用 Vitest 和 Testing Library。测试文件和被测的文件在同一个目录，名字加 `.test`。接口的调用一律用替身，不访问真实的接口服务。
+**单元测试**用 Vitest 和 Testing Library。测试文件和被测的文件在同一个目录，名字加 `.test`。接口的调用一律用替身，不访问真实的接口服务。测试按目录和被测代码对应（每行举代表性的例子，不逐个列）：
 
-| 文件 | 测什么 |
+| 目录 | 测什么 |
 |---|---|
-| `src/lib/api-client.test.ts` | 请求的地址、Cookie、超时；各种失败的转换 |
-| `src/lib/server-request.test.ts` | 服务端取数：内部地址、带上 Cookie |
-| `src/features/system-status/components/SystemStatus.test.tsx` | 用户能看到的状态 |
+| `src/lib/` | 基础设施：请求的地址、Cookie、超时和失败的转换（`api-client.test.ts`），服务端取数（`server-request.test.ts`），站内跳转的校验（`routing.test.ts`），登录态（`auth.test.ts`），ESLint 的护栏（`eslint-rules.test.ts`），逐请求的 CSP（`src/proxy.test.ts`） |
+| `src/features/<功能>/components/` | 各功能的组件，按用户能看到和操作到的东西断言。例如登录表单（`auth/components/LoginForm.test.tsx`）、会话列表（`account-settings/components/SessionList.test.tsx`） |
+| `src/app/` | 布局和页面：登录后的布局（`(app)/layout.test.tsx`）、根级的错误页（`error.test.tsx`） |
 
 **端到端测试**用 Playwright，放在 `e2e/`，跑在整套环境上（[测试规范](../../standards/测试规范.md)的 4.3 节）：
 

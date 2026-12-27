@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.3 |
-| 日期 | 2026-12-26 |
+| 版本 | v0.4 |
+| 日期 | 2026-12-27 |
 | 状态 | 已通过（2026-12-26） |
 
 只写这个 feature 范围内的设计，全局的设计引用技术文档。做设计时比较过的做法和取舍记在[技术决策记录](../adr/README.md)里，这里不重复。环节的要求见[协作流程](../../../standards/协作流程.md)的 3.3 节，写法见 [feature 开发](../../README.md)。
@@ -32,7 +32,7 @@
 |---|---|---|
 | `User.register(…)` | 保存已经校验过的用户名、密码的散列值和昵称；昵称为空时取“用户”加标识的后四位；状态为正常 | FS-ACC-01 注册的第 3 步、Q-36 默认处理第 5 条 |
 | `matches(raw, gateway)` | 由端口 `PasswordHashGateway` 校验口令 | 安全设计 3.3 |
-| `recordLoginFailure(now)` | 连续失败加 1；到 5 次时锁定 15 分钟 | FS-ACC-01 异常与边界第 5 条 |
+| `recordLoginFailure(now)` | 连续失败加 1；到 5 次时锁定 15 分钟；锁定期里的失败不延长锁定，锁定期过去之后再次失败会重新锁定（整条分支评审发现原实现只锁一次，已修复） | FS-ACC-01 异常与边界第 5 条 |
 | `isLockedAt(now)` | 是否在锁定期内 | 同上 |
 | `recordLoginSuccess()` | 清零失败的计数，解除锁定 | 同上 |
 | `changePassword(newHash)` | 换成新的散列值，取消“必须先改密码” | FS-ACC-01 账号安全第 6 步。校验当前密码和新密码在事务外，由 `AuthService` 做 |
@@ -71,9 +71,9 @@
 
 - `LedgerPermission`：权限矩阵（GR-05）里的操作，一个取值对应表里的一行或一组相同的行：`READ`、`RECORD_TRANSACTION`、`MODIFY_TRANSACTION`、`MANAGE_ACCOUNT`、`MANAGE_CATEGORY`、`MANAGE_ASSET`、`MANAGE_PLAN`、`IMPORT_EXPORT`、`VIEW_REPORT`、`MANAGE_MEMBER_PROFILE`、`MANAGE_LEDGER_SETTINGS`。
 - `LedgerRole`：`OWNER`、`ADMIN`、`MEMBER`、`READ_ONLY`。
-- `PermissionMatrixDomainService`（领域服务，在 `domain/service`）：`allows(ledgerType, role, permission)`，GR-05 的表逐格照抄。个人账本只有所有者可以访问；家庭账本按角色。纯函数，用表驱动的测试逐格验证。矩阵里标“不适用”的格子按含义取值：增改成员档案对个人账本是 false（没有成员档案）；修改账本设置对个人账本的所有者是 true（FS-SET-01：本人可以改自己账本的名称、图标、本位币和启用的币种）。查看操作日志（P2）到做的时候再加；邀请和移除成员、转让管理员、解散家庭归 `family` 模块，不是账本的权限。
+- `PermissionMatrixDomainService`（领域服务，在 `domain/service`）：`allows(ledgerType, role, permission)`，GR-05 的表逐格照抄。个人账本只有所有者可以访问；家庭账本按角色；示例账本（SAMPLE）按“个人账本的所有者”一列取值。纯函数，用表驱动的测试逐格验证。矩阵里标“不适用”的格子按含义取值：增改成员档案对个人账本是 false（没有成员档案）；修改账本设置对个人账本的所有者是 true（FS-SET-01：本人可以改自己账本的名称、图标、本位币和启用的币种）。查看操作日志（P2）到做的时候再加；邀请和移除成员、转让管理员、解散家庭归 `family` 模块，不是账本的权限。
 - `LedgerAccessService`（应用服务，判定的唯一入口）：`requireAccess(userId, ledgerId, permission)`。账本不存在和不属于这个用户时都抛同一个 `LedgerAccessDeniedException`（`FORBIDDEN`，403），不区分，也不返回数据。
-- 角色怎么来：个人账本和示例账本的所有者是 `OWNER`，别人没有角色。家庭账本要查家庭成员关系，`family` 模块到 F-004 才有，所以这次家庭账本一律没有角色。F-004 在 `ledger` 里定义一个查询成员角色的端口，由 `family` 提供，避免 `ledger` 和 `family` 互相依赖。
+- 角色怎么来：个人账本和示例账本的所有者是 `OWNER`（示例账本按矩阵里“个人账本的所有者”一列取值），别人没有角色。家庭账本要查家庭成员关系，`family` 模块到 F-004 才有，所以这次家庭账本一律没有角色。F-004 在 `ledger` 里定义一个查询成员角色的端口，由 `family` 提供，避免 `ledger` 和 `family` 互相依赖。
 
 **`LedgerSelection`**（聚合根，规格之外）：每个用户一行，记上次选中的账本（决策 05）。`LedgerSelectionService`：`select(userId, ledgerId)` 先校验对目标账本有 `READ` 权限再记下；`current(userId)` 返回记住的账本，记下的账本已经访问不了时退回个人的账本。
 
@@ -111,7 +111,7 @@
 
 ```text
 account/
-├── api/            AuthController、UserController、SessionCookies（写 Cookie）
+├── api/            AuthController、UserController、SessionCookies（写 Cookie）、ClientRequests（读客户端信息）
 ├── application/    AuthService、SessionService、PasswordResetService、AuditLogService、
 │                   AccountMaintenanceJobs（定时清理）、dto/
 ├── domain/         User、Session、AuditLog、Username、PasswordHashGateway、
@@ -135,12 +135,12 @@ bookkeeping/
 ├── domain/         Category、CategoryRepository
 └── infrastructure/persistence/
 config/             SecurityConfig、DomainConfig（时钟、标识的生成器、领域服务的装配）、AccountConfig（散列的参数）、
-                   SchedulingConfig、OpenApiConfig、WebConfig、OperatorCommandRunner（运维命令的入口）
+                   SchedulingConfig、OpenApiConfig、WebConfig、OperatorCommandRunner（运维命令的入口，@Component 被组件扫描进来）
 shared/api/         SameOriginRequestFilter、CurrentUser、CurrentUserArgumentResolver
 shared/domain/      UuidV7Generator
 ```
 
-`account/api` 里只有 Controller 和写 Cookie 的辅助类。过滤器和运维命令的入口都要用到基础设施层或应用层，所以不放接口层：限流和会话的过滤器在基础设施层，运维命令的入口在 `config`，由 `SecurityConfig` 和启动类按名字装配。`bookkeeping` 这次没有 `api` 层，因为分类还没有接口，F-003 补上。
+`account/api` 里只有 Controller 和两个辅助类：写 Cookie 的 `SessionCookies`、把请求里的客户端信息读出来包成 `ClientInfo` 的 `ClientRequests`。会话的过滤器在基础设施层，续期时要写 Cookie，调用接口层的它是分层规则的一处例外——挪到基础设施层会让 Controller 反过来依赖它。过滤器和运维命令的入口都要用到基础设施层或应用层，所以不放接口层：限流和会话的过滤器在基础设施层，由 `SecurityConfig` 按名字装配；运维命令的入口在 `config`，是 `@Component`、被组件扫描进来，引用应用层的 `PasswordResetService`，不需要装配。`bookkeeping` 这次没有 `api` 层，因为分类还没有接口，F-003 补上。
 
 ## 2. 接口
 
@@ -195,7 +195,7 @@ shared/domain/      UuidV7Generator
 过滤链在 `config/SecurityConfig` 里装配，顺序如下：
 
 1. `RateLimitFilter`（`account/infrastructure/ratelimit`）：按客户端地址给注册和登录限流，超限时由过滤器自己写出 429、`Retry-After` 和统一的错误正文。阈值的数值见 5.2 节。
-2. `SameOriginRequestFilter`（`shared/api`，决策 04）：`POST`、`PUT`、`PATCH`、`DELETE` 的请求必须来自本站。先看 `Sec-Fetch-Site`，值是 `same-origin` 或 `none` 时放行；没有这个请求头（旧的浏览器、本机的测试工具）时，要求 `Origin` 和请求自己的协议、主机一致；两个请求头都不带的请求（例如 curl）照常放行，浏览器发出的跨站请求一定带着 `Origin`。不满足的由过滤器自己写出 403。过了这一关再看内容类型：请求带了 `Content-Type` 时必须是 `application/json`（忽略参数），否则也是 403；没有正文的请求（例如退出登录）不带 `Content-Type`，照常放行。它排在认证之前，没有登录的请求也照样检查。
+2. `SameOriginRequestFilter`（`shared/api`，决策 04）：`POST`、`PUT`、`PATCH`、`DELETE` 的请求必须来自本站。先看 `Sec-Fetch-Site`，值是 `same-origin` 或 `none` 时放行；没有这个请求头（旧的浏览器、本机的测试工具）时，要求 `Origin` 和请求自己的协议、主机、端口一致——协议和地址由反向代理的转发头还原，端口还是接口服务自己监听的端口（`server.port`，现在是 8080），不随转发头变，所以 `Origin` 里带着对外访问的端口时和它比不上：反向代理后面，不带 `Sec-Fetch-Site` 又带 `Origin` 的请求会被拒绝（持续集成第一次跑“准备重置密码账号”就撞上了，改成不带 `Origin` 之后通过），F-006 把这个比较加固成按 `Host` 请求头做。两个请求头都不带的请求（例如 curl）照常放行，浏览器发出的跨站请求一定带着 `Origin`。不满足的由过滤器自己写出 403。过了这一关再看内容类型：请求带了 `Content-Type` 时必须是 `application/json`（忽略参数），否则也是 403；没有正文的请求（例如退出登录）不带 `Content-Type`，照常放行。它排在认证之前，没有登录的请求也照样检查。
 3. `SessionAuthenticationFilter`（`account/infrastructure/security`，决策 01）：从 Cookie `ffm_session` 里取出令牌，算出 SHA-256 去查会话。会话可用时把 `{ 用户标识, 会话标识, 是否必须先改密码 }` 放进安全上下文，顺延有效期，需要时续 Cookie；不可用时什么都不放，后面的授权返回 401。Spring Security 7 默认要求显式保存安全上下文，过滤器把认证结果同时存进请求的属性（`RequestAttributeSecurityContextRepository`）。
 4. 授权规则：公开的路径放行；`/users/me`、修改密码、退出登录只要登录；其余的还要求不在“必须先改密码”的状态。后一条由认证之后的 `PasswordChangeRequiredFilter` 做：不满足时由过滤器自己写出 403 和 `ACC_PASSWORD_CHANGE_REQUIRED`。它在 `ExceptionTranslationFilter` 的上游，抛出的异常没有人处理，所以不能靠拒绝处理器。
 
@@ -207,7 +207,7 @@ shared/domain/      UuidV7Generator
 - **客户端地址**：反向代理把原始地址放在 `X-Forwarded-For` 里。Spring Boot 的 `server.forward-headers-strategy` 默认是 `none`，所以要显式设成 `native`，由 Tomcat 把它还原成 `request.getRemoteAddr()`，也据 `X-Forwarded-Proto` 判断是不是 HTTPS。它只信任来自内网地址的转发请求头，接口服务的端口又只在容器网络里开放，外面进来的请求头不会被当成 Caddy 的。Tomcat 11 默认信任的内网地址包含 10、172.16 到 172.31、192.168 三段私网地址和环回地址，Docker 编排的网段在其中（2026-12-26 对照 tomcat-embed-core 11.0.30 核实过），所以不另外配置信任的范围；端到端的 E2E-10 在整套环境上核对记下的客户端地址。
 - **Controller 怎么拿到当前用户和客户端的信息**：`CurrentUser` 由参数解析器从认证结果里取；地址和客户端由 Controller 读请求后作为参数交给应用服务。应用服务不碰 `SecurityContextHolder` 和 `HttpServletRequest`。
 - **过滤器里出的错由过滤器自己写响应**：安全过滤链在 `DispatcherServlet` 之前，那里抛的异常到不了 `GlobalExceptionHandler`，所以这两个过滤器都调用 `RestApiErrorWriter` 直接写出统一的错误格式。
-- **`config` 不引用基础设施层**：`SecurityConfig` 用 `@Qualifier` 按名字拿到过滤器，类型写 Spring 的 `OncePerRequestFilter`。
+- **`config` 不引用基础设施层**：这一条约束的是 `SecurityConfig` 对过滤器的引用方式——用 `@Qualifier` 按名字拿到过滤器，类型写 Spring 的 `OncePerRequestFilter`。`config` 里的其它装配不受这条约束：`AccountConfig` 装配基础设施层的网关和过滤器的实现；`OperatorCommandRunner` 在 `config` 里、引用应用层的 `PasswordResetService`。
 
 ### 2.5 每个接口的权限和账本隔离
 
@@ -242,7 +242,7 @@ shared/domain/      UuidV7Generator
 
 只列关键的列和约束，类型按数据库规范第 4 章。每张表都有 `id`（`uuid`，UUIDv7）、`created_at`、`updated_at`，下面不再重复。
 
-**`currencies`**：`code varchar(3)` 唯一、非空；`numeric_code varchar(3)`；`name varchar(50)`；`decimals integer`（0 到 4）；`symbol varchar(10)` 可空。别的表引用币种时外键指向 `code`。主键按规范仍是 `id`，代码里不用到它。
+**`currencies`**：`code varchar(3)`，`ux_currencies_code` 唯一、非空；`numeric_code varchar(3)`；`name varchar(50)`；`decimals integer`（0 到 4）；`symbol varchar(10)` 可空。别的表引用币种时外键指向 `code`。主键按规范仍是 `id`，代码里不用到它。
 
 **`users`**：`username varchar(32)`，`ux_users_username` 唯一；`password_hash varchar(255)`；`nickname varchar(20)`；`status text`（`ACTIVE`、`DELETED`）；`is_password_change_required boolean`；`failed_login_count integer`（不小于 0）；`locked_until timestamptz` 可空（没锁定时为空）。`CHECK (username = lower(username))` 兜住“不区分大小写”。规格 2.1 节里这次不建的列，到各自的 feature 里再用新的迁移加上：手机号和微信标识（F-006）、应用锁开关（FS-SEC-03，M4）、隐私模式开关（FS-SEC-06，M5）。
 
@@ -250,18 +250,18 @@ shared/domain/      UuidV7Generator
 
 **`audit_logs`**：`user_id` 可空（登录失败时输入的用户名不存在就为空），外键，`ix_audit_logs_user_id`；`action text` 加 `CHECK`；`target varchar(64)`（用户名）；`result text`（`SUCCESS`、`FAILURE`）加 `CHECK`；`ip_address varchar(45)` 可空（取不到地址时为空，例如运维命令写的那些）。`created_at` 就是发生的时间，清理时按它删，`ix_audit_logs_created_at`。没有修改它的接口。
 
-**`ledgers`**：`type text`（`PERSONAL`、`FAMILY`、`SAMPLE`）；`name varchar(20)`；`icon varchar(64)`（预置图标集里的键，这次只有 `default`）；`base_currency`（外键到 `currencies.code`，`ix_ledgers_base_currency`）；`status text`（`ACTIVE`、`DELETED`）；`family_id uuid` 可空（F-004 建了 `families` 之后补外键）；`owner_user_id`（外键到 `users`，`ix_ledgers_owner_user_id`），个人账本才有；`created_by uuid` 可空（外键到 `users`，`ix_ledgers_created_by`）：个人账本是注册的用户自己，系统生成的示例账本（M5）为空。`CHECK`：家庭账本的 `family_id` 非空且 `owner_user_id` 为空，其余相反。两个带条件的唯一索引：`(owner_user_id) WHERE type = 'PERSONAL' AND status = 'ACTIVE'`，`(family_id) WHERE type = 'FAMILY' AND status = 'ACTIVE'`。
+**`ledgers`**：`type text`（`PERSONAL`、`FAMILY`、`SAMPLE`）；`name varchar(20)`；`icon varchar(64)`（预置图标集里的键，这次只有 `default`）；`base_currency`（外键到 `currencies.code`，`ix_ledgers_base_currency`）；`status text`（`ACTIVE`、`DELETED`）；`family_id uuid` 可空（F-004 建了 `families` 之后补外键）；`owner_user_id`（外键到 `users`，`ix_ledgers_owner_user_id`），个人账本才有；`created_by uuid` 可空（外键到 `users`，`ix_ledgers_created_by`）：个人账本是注册的用户自己，系统生成的示例账本（M5）为空。`CHECK`：家庭账本的 `family_id` 非空且 `owner_user_id` 为空，其余相反。两个带条件的唯一索引：`ux_ledgers_owner_user_id_active`——`(owner_user_id) WHERE type = 'PERSONAL' AND status = 'ACTIVE'`；`ux_ledgers_family_id_active`——`(family_id) WHERE type = 'FAMILY' AND status = 'ACTIVE'`。
 
 **`ledger_currencies`**（账本的从表）：`ledger_id`（外键）；`currency_code`（外键到 `currencies.code`，`ix_ledger_currencies_currency_code`）；`ux_ledger_currencies_ledger_id_currency_code` 唯一，它同时覆盖了 `ledger_id` 这个外键。本位币必须在启用的币种里，由 `Ledger` 聚合保证。从表不单独记 `created_by`：它随账本一起创建和保存，操作人就是账本的（对数据模型 3.7 节的补充，列在第 6 章）。
 
 **`ledger_selections`**（用户级的表，归属用户）：`user_id`（外键到 `users`，`ux_ledger_selections_user_id` 唯一，每个用户一行）；`ledger_id`（外键，`ix_ledger_selections_ledger_id`）。
 
-**`category_templates`**：`type text`（`INCOME`、`EXPENSE`）；`name varchar(10)`；`is_passive_income boolean`；`is_principal_flow boolean`；`sort_order integer`；`UNIQUE (type, name)`。预置分类都是一级的，所以没有父分类。
+**`category_templates`**：`type text`（`INCOME`、`EXPENSE`）；`name varchar(10)`；`is_passive_income boolean`；`is_principal_flow boolean`；`sort_order integer`；`ux_category_templates_type_name`（`UNIQUE (type, name)`）。预置分类都是一级的，所以没有父分类。
 
 **`categories`**：`ledger_id`（外键，`ix_categories_ledger_id`）；`type`；`parent_id` 可空；`name varchar(10)`；`icon varchar(64)` 可空；`is_passive_income`、`is_principal_flow`、`is_preset`；`status text`（`ACTIVE`、`HIDDEN`）；`sort_order`；`created_by` 可空（外键到 `users`，`ix_categories_created_by`；复制预置分类时为空）。不跨账本和防重名：
 
-- `UNIQUE (id, ledger_id)`，父分类用复合外键 `(parent_id, ledger_id)` 引用它；这个外键靠 `ix_categories_parent_id_ledger_id`，按父分类查子分类也用它。
-- 同一账本、同一类型、同一父分类下不重名：唯一索引 `(ledger_id, type, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'), name)`。
+- `ux_categories_id_ledger_id`（`UNIQUE (id, ledger_id)`），父分类用复合外键 `(parent_id, ledger_id)` 引用它；这个外键靠 `ix_categories_parent_id_ledger_id`，按父分类查子分类也用它。
+- 同一账本、同一类型、同一父分类下不重名：`ux_categories_ledger_id_type_parent_id_name`，唯一索引 `(ledger_id, type, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'), name)`。
 - `CHECK (NOT is_passive_income OR type = 'INCOME')`。
 
 ### 3.3 预置数据
@@ -287,18 +287,18 @@ shared/domain/      UuidV7Generator
 
 ### 4.2 应用外壳
 
-处在“必须先改密码”状态时，`/change-password` 不带这个布局，用公开页面那种居中的卡片。登录后的其余页面共用一个布局：左边或顶上是产品名和导航（这次只有“首页”和“设置”，其余随 feature 加进来），右边是账本切换器和用户菜单。账本只有一个时切换器只显示名称；用户菜单里是“设置”和“退出登录”。公开的三个页面用居中的卡片，不带导航。
+处在“必须先改密码”状态时，`/change-password` 不带这个布局，用公开页面那种居中的卡片，但页脚的接口服务状态不显示：健康检查接口对这个状态的用户也是 403（安全设计 4.2 节），页脚会一直显示“连接不上”。公开的三个页面照常显示页脚。登录后的其余页面共用一个布局：左边或顶上是产品名和导航（这次只有“首页”和“设置”，其余随 feature 加进来），右边是账本切换器和用户菜单。账本只有一个时切换器只显示名称；用户菜单里是“设置”和“退出登录”。公开的三个页面用居中的卡片，不带导航。
 
 ### 4.3 各页面和各种状态
 
 | 页面 | 内容 | 状态 |
 |---|---|---|
-| 登录 | 用户名、密码、“忘记密码”和“注册”的链接；页脚是接口服务的状态 | 提交时按钮转圈并禁用；失败时在表单上方显示接口返回的说明；成功后回到来之前要去的页面（`?next=`），只接受站内的相对路径 |
+| 登录 | 用户名、密码、“忘记密码”和“注册”的链接；页脚是接口服务的状态 | 提交时按钮转圈并禁用；失败时在表单上方显示接口返回的说明；成功后回到来之前要去的页面（`?next=`），只接受站内的相对路径——响应里 `mustChangePassword` 为真时直接去改密码页（软导航“先去首页、靠布局重定向”的链路在 Next 16.5.3 的浏览器里会失败；服务端的保护不变） |
 | 注册 | 注册邀请码、用户名、密码、确认密码、昵称（选填） | 同上；字段级的错误显示在对应的输入框下；成功后进入首页 |
 | 忘记密码 | 用户名 | 提交后显示：这个账号还没有绑定手机号，请联系产品负责人（搭建这个系统的人）重置。F-006 换成 F-18 的完整流程 |
 | 首页 | 当前账本的名称、类型、本位币；还没有资金账户时提示“先添加资金账户” | 没有账本（不应该发生）时显示说明和退出的入口 |
-| 设置：账号安全 | 当前登录的会话列表（登录时间、最近使用、地址、客户端，当前的一项有标记）；修改密码的表单 | 每一项都能结束：结束其它设备上的会话后列表刷新；当前这一项的按钮是“退出登录”，点了回到登录页；修改密码成功后提示，其它设备被退出 |
-| 改密码 | 修改密码的表单，顶上说明为什么要先改 | 成功后回到来之前要去的页面 |
+| 设置：账号安全 | 标题“账号安全”（包进客户端组件 `AccountSettingsHeading`：antd 6 的模块都标了 `"use client"`，服务端组件不能对 `Typography.Title` 取属性）；当前登录的会话列表（登录时间、最近使用、地址、客户端，当前的一项有标记；时间用 `format-time.ts` 格式化——`Intl.DateTimeFormat`，解析不出显示“—”）；修改密码的表单 | 每一项都能结束：结束其它设备上的会话后列表刷新；当前这一项的按钮是“退出登录”，点了回到登录页；修改密码成功后提示，其它设备被退出 |
+| 改密码 | 修改密码的表单，顶上说明为什么要先改（只对 `mustChangePassword` 为真的用户显示：普通用户从设置页来，“密码被重置过”对他们是假话） | 成功后回到来之前要去的页面 |
 
 ### 4.4 登录态和错误的处理
 
@@ -313,10 +313,10 @@ shared/domain/      UuidV7Generator
 
 选型的依据和版本在[技术选型记录](../../../docs/technical/技术选型记录.md)的 T-22 起。
 
-- **Ant Design**：根布局里用官方的 `<AntdRegistry>` 包住内容，首屏的样式才会在服务端注入。主题用 `ConfigProvider` 的 token 定颜色、圆角、字体，品牌色和深浅模式的调整集中在这一个地方。布局性的自定义样式继续用 CSS Modules。
+- **Ant Design**：根布局里用官方的 `<AntdRegistry>` 包住内容，首屏的样式才会在服务端注入。主题和中文语言包都在 `ConfigProvider` 上（token 定颜色、圆角、字体，品牌色和深浅模式的调整集中在这一个地方；`locale={zhCN}`，不配的话组件的内置文案冒英文），提供者再包一层 antd 的 `App`，弹提示用 `App.useApp().message`（官方推荐，不用静态方法）。antd 的模块都标了 `"use client"`，服务端组件要用它的组件时包进一个客户端组件——设置页标题的 `AccountSettingsHeading` 就是这么来的。布局性的自定义样式继续用 CSS Modules。
 - **表单**用 antd 的 `Form`，校验规则和规格的“输入字段”一致，服务端的错误按 4.4 节落回表单。
 - **TanStack Query**：`QueryClientProvider` 放在一个客户端组件里，挂在根布局下。默认不重试、不在窗口获得焦点时重取、`staleTime` 和 `gcTime` 都是 0，也不接任何持久化的插件：数据按请求实时取（T-04、T-25）。
-- **接口的类型**：`pnpm gen:api` 用 `@hey-api/openapi-ts` 从 `services/api/openapi.json` 只生成类型到 `src/lib/api/types.gen.ts`，不生成客户端。生成的文件纳入版本管理，不格式化、不检查；持续集成里重新生成后比对，不一致就失败。页面里用 `apiClient.get<components['schemas']['UserResponse']>` 这样的写法。
+- **接口的类型**：`pnpm gen:api` 用 `@hey-api/openapi-ts` 从 `services/api/openapi.json` 只生成类型到 `src/lib/api/types.gen.ts`，不生成客户端。生成的文件纳入版本管理，不格式化、不检查；持续集成里重新生成后比对，不一致就失败。生成器导出的就是具名类型，页面里具名导入再用：`import type { UserResponse } from "@/lib/api/types.gen"`，然后 `apiClient.put<UserResponse>(…)` 这样的写法。
 - **十进制**：decimal.js 10.6.0（T-26）。这个 feature 的页面没有金额，F-002 记账时第一个用到。
 - **CSP**（决策 08）：`src/proxy.ts` 给每个请求生成 nonce，响应头是 `script-src 'self' 'nonce-…' 'strict-dynamic'`，开发模式下另加 `'unsafe-eval'`；`style-src 'self' 'unsafe-inline'`；`connect-src 'self'`；`frame-ancestors 'none'`。根布局声明 `dynamic = 'force-dynamic'`，所有页面都按请求渲染。Caddy 不再设置这个响应头，只给 `/api/` 的响应加一条 `default-src 'none'; frame-ancestors 'none'`。
 
@@ -387,11 +387,11 @@ Argon2id（T-20），用 Spring Security 的 `Argon2PasswordEncoder`。它只有
 | 位置 | 改什么 |
 |---|---|
 | `deploy/compose.yaml`、`deploy/.env.example` | 接口服务的容器加上 `REGISTRATION_INVITE_CODE`，没有配置时启动就报错，不给它默认值 |
-| `.github/workflows/ci.yml` 的端到端任务 | 起整套环境的 `.env.ci` 里填一个只在持续集成里用的邀请码，同一个值通过 `E2E_REGISTRATION_INVITE_CODE` 交给端到端测试 |
+| `.github/workflows/ci.yml` 的端到端任务 | 起整套环境的 `.env.ci` 里填一个只在持续集成里用的邀请码，同一个值通过 `E2E_REGISTRATION_INVITE_CODE` 交给端到端测试；注册限流调到 20（一轮注册共 6 次，见“端到端测试”一行） |
 | `.github/workflows/ci.yml` 的前端任务 | 安装依赖之后先运行 `pnpm gen:api`，再比对生成的类型有没有变化，有变化就失败 |
 | `.github/workflows/ci.yml` 的接口服务任务 | `./gradlew check` 会顺带校验锁文件；之后按 5.5 节扫描漏洞 |
 | `deploy/caddy/Caddyfile` | 去掉 Content-Security-Policy 那一行；`/api/` 的响应加 `default-src 'none'; frame-ancestors 'none'` |
-| 端到端测试 | 现有的冒烟测试里“页面上能看到接口服务正常”改成在登录页上看到；新增操作流程 F-01 前半的用例，标上 `@smoke` |
+| 端到端测试 | 现有的冒烟测试里“页面上能看到接口服务正常”改成在登录页上看到；新增操作流程 F-01 前半的用例，标上 `@smoke`。经反向代理的两条用例（E2E-09、E2E-10）用专门的“接口用”账号：globalSetup 只在设了 `E2E_BASE_URL` 时注册它，和浏览器用例共用的账号分开——同一个账号经接口登录会留下活会话，“结束会话”的用例就会数错。整套环境里一轮注册 6 次（globalSetup 的两个账号、E2E-02 一次、E2E-03 两次、持续集成准备的 `e2e_reset` 一次），所以持续集成里把注册限流调到 20 |
 
 ## 6. 对全局设计的影响
 

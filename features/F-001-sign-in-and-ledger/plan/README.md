@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.2 |
-| 日期 | 2026-12-26 |
+| 版本 | v0.3 |
+| 日期 | 2026-12-27 |
 | 状态 | 已通过（2026-12-26） |
-| 依据 | 技术设计 v0.3、测试用例 v0.3 |
+| 依据 | 技术设计 v0.4、测试用例 v0.4 |
 
 依据技术设计生成的、任务粒度的编码和测试计划。写法见 [feature 开发](../../README.md)。
 
@@ -648,7 +648,8 @@ public class LedgerSelectionService {
 ```java
 public record RegisterRequest(
     @NotBlank String inviteCode,
-    @NotBlank @Size(min = 3, max = 32) @Pattern(regexp = "^[A-Za-z][A-Za-z0-9_]{2,31}$") String username,
+    @NotBlank @Size(min = 3, max = 32) @Pattern(regexp = "^[A-Za-z][A-Za-z0-9_]*$") String username,
+    // @Pattern 只管字符，长度由 @Size 管：长度不对报 SIZE、字符不对报 INVALID_FORMAT（ACC-I04 的两个码分开）
     @NotBlank @Size(max = 200) String password,     // 长度 8 到 64 按码点数由 PasswordPolicyDomainService 验
     @Size(max = 20) String nickname) {}
 public record LoginRequest(@NotBlank String username, @NotBlank @Size(max = 200) String password) {}
@@ -677,7 +678,8 @@ public class UserService {
 
 @Service
 public class SessionService {
-  @Transactional public SessionToken issue(UUID userId, boolean passwordChangeRequired, ClientInfo client, Instant now);
+  @Transactional public SessionToken issue(UUID userId, ClientInfo client, Instant now);
+  // 没有“必须先改密码”的参数：这个标记不存进会话，认证时按用户当前的状态取（SessionAuthenticationFilter）
   @Transactional public void revoke(UUID sessionId, UUID userId, Instant now);   // 不是自己的或不存在时什么都不做
   @Transactional public int touch(UUID sessionId, Instant now);
 }
@@ -686,7 +688,8 @@ public class SessionService {
 public class AuthService {
   public UserResponse register(RegisterRequest request, ClientInfo client);
   public LoginResult login(LoginRequest request, ClientInfo client);
-  public void logout(CurrentUser current, String username, ClientInfo client);
+  public void logout(UUID userId, UUID sessionId, ClientInfo client);
+  // 标识由 Controller 从认证结果里拆出来传：应用层不依赖 ..api.. 的 CurrentUser，它里面也没有用户名
 }
 ```
 
@@ -765,7 +768,7 @@ public class PasswordService {
 - **要写的测试**：
   - `PasswordServiceTest`（仓储和网关用替身）：`wrongCurrentPasswordIsRejectedBeforeHashingNew`「当前密码不对时不散列新密码，审计记失败」、`weakNewPasswordIsRejected`、`validChangeDelegatesToTransaction`。
   - `UserEndpointsIntegrationTest`（`@IntegrationTest`）：`meRequiresLogin`（ACC-I30）、`meReturnsCurrentUser`（ACC-I31）、`meShowsMustChangePassword`（ACC-I32）、`endedSessionGets401`（ACC-I33）、`passwordChangeRequiresLogin`（ACC-I34）、`tempPasswordUserCanChangePasswordAndIsNoLongerBlocked`（ACC-I35）、`wrongCurrentPasswordKeepsPassword`（ACC-I36）、`weakNewPasswordKeepsSessions`（ACC-I37）、`changeRevokesOtherSessionsKeepsCurrent`（ACC-I38）、`crossSiteOrNonJsonChangeIs403`（ACC-I39）、`expiredSessionGets401`（ACC-D05）。
-  - `SessionEndpointsIntegrationTest`（`@IntegrationTest`）：`sessionsRequireLogin`（ACC-I40）、`listContainsOnlyOwnUsableSessions`（ACC-I41：字段恰好是那八个，`isCurrent` 为真的恰好一项）、`revokedSessionIsNotListed`（ACC-I42）、`mustChangePasswordBlocksSessionList`（ACC-I43）、`revokingRequiresLogin`（ACC-I44）、`revokingOtherSessionInvalidatesIt`（ACC-I45）、`revokingCurrentSessionActsAsLogout`（ACC-I46）、`revokingSomeoneElsesSessionIs404AndLeavesIt`（ACC-I47）、`revokingUnknownSessionIs404`（ACC-I48）、`mustChangePasswordBlocksRevoking`（ACC-I49）、`tempPasswordUserCanStillLogOut`（ACC-I60）。
+  - `SessionEndpointsIntegrationTest`（`@IntegrationTest`）：`sessionsRequireLogin`（ACC-I40）、`listContainsOnlyOwnUsableSessions`（ACC-I41：每项恰好七个字段——`id`、`createdAt`、`lastUsedAt`、`expiresAt`、`ipAddress`、`userAgent`、`isCurrent`——`isCurrent` 为真的恰好一项）、`revokedSessionIsNotListed`（ACC-I42）、`mustChangePasswordBlocksSessionList`（ACC-I43）、`revokingRequiresLogin`（ACC-I44）、`revokingOtherSessionInvalidatesIt`（ACC-I45）、`revokingCurrentSessionActsAsLogout`（ACC-I46）、`revokingSomeoneElsesSessionIs404AndLeavesIt`（ACC-I47）、`revokingUnknownSessionIs404`（ACC-I48）、`mustChangePasswordBlocksRevoking`（ACC-I49）、`tempPasswordUserCanStillLogOut`（ACC-I60）。
   - `SecurityRulesIntegrationTest`（`@IntegrationTest`，对 `POST /api/v1/auth/logout`、`PUT /api/v1/users/me/password`、`DELETE /api/v1/auth/sessions/{id}` 各跑一遍）：`crossSiteAndSameSiteStateChangingRequestsAre403`（SEC-I01、ACC-I39、ACC-I50，同时验数据没变）、`originIsCheckedWhenFetchSiteIsAbsent`（SEC-I02）、`nonJsonContentTypesAre403`（SEC-I03）、`jsonWithCharsetIsAccepted`（SEC-I04）、`malformedTokenGets401`（ACC-I55 的接口层核对）。
 - **怎么验证**：`./gradlew test --tests '*account*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过。
 - **步骤**：
@@ -883,7 +886,7 @@ tasks.register<Test>("exportOpenApi") {   // 只跑 OpenApiContractTest，带系
 
   测试支撑 `OpenApiFile`：读 `services/api/openapi.json`，把两份文档都解析成 JSON、按键排序之后比较，返回第一处不同的路径（写成 `static Optional<String> firstDifference(String expectedJson, String actualJson)`）；读文件用相对于工作目录的路径 `openapi.json`（测试的工作目录是 `services/api`）。
 
-  `scripts/check-vulns.py`（只用标准库）：用法 `python3 scripts/check-vulns.py <osv 的 JSON>`。逐条漏洞取严重程度：先看公告自带的评级（`database_specific.severity`），没有就看 CVSS 的向量（`severity[].score`），按 CVSS 3 的公式算出基础分，7.0 及以上算高危、9.0 及以上算危急；两样都没有的打印出来提醒。有高危或危急时逐条打印编号和评级，退出码是 1；否则 0。`services/api/osv-scanner.toml` 是 OSV-Scanner 的忽略清单（`[[ignore]]` 带编号、理由、到期时间），这次是空的，只留说明和示例的注释。`ci.yml` 的接口服务任务在 `check` 之后加三步：用 `google/osv-scanner-action@v2.8.1` 扫 `services/api/gradle.lockfile` 输出 JSON（参数的写法以这个 action 的说明为准）；运行 `python3 scripts/check-vulns.py`；运行 `python3 -m unittest discover -s scripts/tests`。
+  `scripts/check-vulns.py`（只用标准库）：用法 `python3 scripts/check-vulns.py <osv 的 JSON>`。逐条漏洞取严重程度：先看公告自带的评级（`database_specific.severity`），没有就看 CVSS 的向量（`severity[].score`），按 CVSS 3 的公式算出基础分，7.0 及以上算高危、9.0 及以上算危急；两样都没有的打印出来提醒。有高危或危急时逐条打印编号和评级，退出码是 1；否则 0。`services/api/osv-scanner.toml` 是 OSV-Scanner 的忽略清单（`[[IgnoredVulns]]` 带编号、理由、到期时间），这次是空的，只留说明和示例的注释。`ci.yml` 的接口服务任务在 `check` 之后加三步：用 `google/osv-scanner-action/osv-scanner-action@v2.8.1` 扫 `services/api/gradle.lockfile` 输出 JSON（参数的写法以这个 action 的说明为准）；运行 `python3 scripts/check-vulns.py`；运行 `python3 -m unittest discover -s scripts/tests`。
 
 - **要写的测试**：
   - `OpenApiContractTest`（`@IntegrationTest`）：`exportedFileMatchesGeneratedDocs`（API-C01：带 `TestAccounts` 的会话取 `/v3/api-docs`，解析成 JSON 后按键排序，和 `services/api/openapi.json` 比较；系统属性 `app.openapi.export` 为真时改成写文件）、`detectsDrift`（API-C02：把生成的文档改动一处后比较，能报出不同，说明里有“运行 ./gradlew exportOpenApi”）、`documentsFeatureEndpoints`（10 个接口的路径和方法都在）。
@@ -907,7 +910,8 @@ tasks.register<Test>("exportOpenApi") {   // 只跑 OpenApiContractTest，带系
 ```ts
 // package.json 的依赖（版本写死，不带 ^）：
 //   antd 6.7.5、@ant-design/nextjs-registry 1.3.0、@ant-design/cssinjs 2.2.0、
-//   @tanstack/react-query 5.108.10、decimal.js 10.6.0；开发依赖 @hey-api/openapi-ts 0.99.0、@types/decimal.js
+//   @tanstack/react-query 5.108.10、decimal.js 10.6.0；开发依赖 @hey-api/openapi-ts 0.99.0。
+//   不装 @types/decimal.js：npm 上那个是废弃的空壳包，decimal.js 自带类型
 // scripts 加："gen:api": "openapi-ts"；"gen:api:check": "openapi-ts && test -z \"$(git status --porcelain --untracked-files=all -- src/lib/api)\""
 // openapi-ts.config.ts
 export default defineConfig({
@@ -945,7 +949,9 @@ export default defineConfig({
 ```ts
 // src/lib/routing.ts
 export function safeNextPath(next: string | null | undefined, fallback = "/"): string;
-// 只接受以单个 "/" 开头的站内路径；"//"、"/\" 开头的、绝对地址、别的都返回 fallback
+// 只接受以单个 "/" 开头的站内路径；"//" 开头的、路径里任何位置出现反斜杠或
+// 控制字符（C0、DEL、C1）的、绝对地址、别的都返回 fallback（反斜杠浏览器按斜杠解析，
+// 控制字符可用于响应头注入，两类都拦）
 
 // src/lib/auth.ts
 export async function getCurrentUser(): Promise<UserResponse | null>;
@@ -960,14 +966,18 @@ export async function requireUser(): Promise<UserResponse>;
 export function fieldErrorsOf(error: ApiError): Record<string, string>;  // details 按 field 落成 { 字段: 说明 }
 export function formErrorOf(error: ApiError): string | undefined;        // details 为空时给 message，否则 undefined
 
-// src/features/<功能>/api.ts：类型取自 types.gen.ts 的薄封装
-// auth:        register(body), login(body), logout()   // logout 不带正文：apiClient.post("/auth/logout", undefined)
-// account-settings: changePassword(body), fetchSessions(), revokeSession(sessionId)
-// ledger:      fetchLedgers(), selectCurrentLedger(ledgerId)
+// src/features/<功能>/api.ts：类型从 types.gen.ts 具名导入的薄封装，参数和返回值都标类型
+// auth:        register(body): Promise<UserResponse>, login(body): Promise<UserResponse>,
+//              logout(): Promise<void>            // 不带正文：apiClient.post("/auth/logout", undefined)
+// account-settings: changePassword(body): Promise<UserResponse>,
+//              fetchSessions(): Promise<SessionListResponse>,
+//              revokeSession(sessionId): Promise<void>   // 拼进路径前 encodeURIComponent 一次
+// ledger:      fetchLedgers(): Promise<LedgerListResponse>,
+//              selectCurrentLedger(ledgerId): Promise<CurrentLedgerResponse>
 ```
 
 - **要写的测试**（`vi.mock("@/lib/api-client")` 和 `vi.mock("next/navigation")`）：
-  - `routing.test.ts`：`acceptsSiteRelativePaths`「站内的相对路径原样返回」、`rejectsExternalAndProtocolRelative`「绝对地址、`//host`、`/\host`、没有斜杠的都回退到默认页」。
+  - `routing.test.ts`：`acceptsSiteRelativePaths`「站内的相对路径原样返回」、`rejectsExternalAndProtocolRelative`「绝对地址、`//host`、`/\host`、没有斜杠的都回退到默认页」；反斜杠和控制字符各有两条用例：路径的任何位置出现都回退。
   - `auth.test.ts`（WEB-U14）：`redirectsToLoginWithNextWhenUnauthorized`「401 时重定向到登录页并带上当前的路径」、`redirectsToChangePasswordWhenRequired`「用户必须先改密码、而当前不是改密码页时，重定向到改密码页」（`mustChangePassword` 为真）、`letsChangePasswordPageThrough`「在改密码页上不重定向」、`returnsUserWhenAuthenticated`。
   - `api-errors.test.ts`：`mapsDetailsByField`「字段级的错误按 field 落下」、`givesFormLevelMessageWhenNoDetails`。
 - **怎么验证**：`pnpm exec vitest run src/lib` 通过；`pnpm format && pnpm lint && pnpm typecheck && pnpm test` 通过。
@@ -1056,22 +1066,24 @@ export function ChangePasswordForm(props: { next: string });  // "use client"
 
 - **改哪些文件**：
   - 新建 `apps/web/src/app/(app)/settings/account/page.tsx`
-  - 新建 `src/features/account-settings/components/SessionList.tsx`
-  - 测试 `src/features/account-settings/components/SessionList.test.tsx`
+  - 新建 `src/features/account-settings/components/SessionList.tsx`、`ChangePasswordSection.tsx`（设置页是服务端组件，成功后的回调传不进去，表单包在这个客户端组件里）
+  - 测试 `src/features/account-settings/components/SessionList.test.tsx`、`ChangePasswordSection.test.tsx`
 - **用到的接口**：`requireUser()`、`fetchSessions`、`revokeSession`、`ChangePasswordForm`、TanStack Query 的 `useQuery` 和 `useQueryClient`
 - **产出的接口**：
 
 ```tsx
 export function SessionList();   // "use client"；useQuery({ queryKey: ["sessions"], queryFn: fetchSessions })
-// antd 的 List：每项显示登录时间、最近使用、地址、客户端；isCurrent 为真的带“当前设备”的标记，
+// 列表是语义化的 ul/li，外面套 antd 的 Flex（antd 6.7.5 的 List 已标记弃用，每次渲染出警告，
+// 会话只有几项也用不上虚拟列表）：每项显示登录时间、最近使用、地址、客户端；isCurrent 为真的带“当前设备”的标记，
 // 按钮是“退出登录”（点了调 revokeSession 后 router.replace("/login")）；其余的按钮是“结束会话”，
 // 外面套 Popconfirm 确认。成功后 queryClient.invalidateQueries({ queryKey: ["sessions"] }) 并提示
 ```
 
-  `settings/account/page.tsx` 是服务端组件：`requireUser()`，渲染标题“账号安全”、`SessionList` 和 `ChangePasswordForm`（`next` 是当前的路径，改完留在这一页并提示“已修改，其它设备需要重新登录”）。
+  `settings/account/page.tsx` 是服务端组件：`requireUser()`，渲染标题“账号安全”（包进客户端组件 `AccountSettingsHeading`，antd 6 的模块都标了 `"use client"`，服务端组件不能对 `Typography.Title` 取属性）、`SessionList` 和 `ChangePasswordForm`（`next` 是当前的路径，改完留在这一页并提示“已修改，其它设备需要重新登录”）。
 
 - **要写的测试**（包一层 `QueryClientProvider`，接口模块用 `vi.mock`）：
-  - `SessionList.test.tsx`：`listsSessionsWithDetailsAndMarksCurrent`（WEB-U10）「两项都显示登录时间、最近使用、地址、客户端；当前的有标记，按钮是退出登录，另一项是结束会话」、`revokingRefetchesTheList`（WEB-U11）「结束会话后列表重新取数，那一项消失，提示成功」、`revokingCurrentGoesToLogin`「点退出登录后回到登录页」、`changePasswordFormShowsSuccessAndErrors`（WEB-U12）「成功提示其它设备需要重新登录；当前密码不对时显示接口的说明」。
+  - `SessionList.test.tsx`：`listsSessionsWithDetailsAndMarksCurrent`（WEB-U10）「两项都显示登录时间、最近使用、地址、客户端；当前的有标记，按钮是退出登录，另一项是结束会话」、`revokingRefetchesTheList`（WEB-U11）「结束会话后列表重新取数，那一项消失，提示成功」、`revokingCurrentGoesToLogin`「点退出登录后回到登录页」。
+  - `ChangePasswordSection.test.tsx`：设置页修改密码的用例（WEB-U12）在这里——「成功留在本页并提示其它设备需要重新登录」「当前密码不对时在表单上方显示接口的说明」，前半、后半各一条。
 - **怎么验证**：`pnpm exec vitest run src/features/account-settings` 通过；`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build` 通过。
 - **步骤**：
   - [ ] 写 `SessionList.test.tsx`，跑，确认失败
@@ -1096,8 +1108,10 @@ export async function loginThroughUi(page: Page, username: string, password: str
 
   断言用户能看到的结果，不断言页面的内部结构。只在整套环境上才有意义的用例（经过反向代理的响应头、运维命令）没有对应的环境变量时用 `test.skip` 跳过。
 
+  测试的账号：浏览器用例（E2E-04、E2E-06）用 globalSetup 每次运行注册的共用账号；经反向代理的两条用例（E2E-09、E2E-10）用专门的“接口用”账号，globalSetup 只在设了 `E2E_BASE_URL` 时注册它——同一个账号经接口登录会留下活会话，“结束会话”的用例会数错。注册有限流（每分钟 5 次），一轮的注册次数：本机 4 次（共用账号、E2E-02 一次、E2E-03 两次），整套环境 5 次（多接口用账号），持续集成 6 次（再多准备 `e2e_reset` 的一次），所以持续集成把注册限流调到 20（Task 21）。
+
 - **要写的测试**：
-  - `smoke.spec.ts`（E2E-01、E2E-09，都标 `@smoke`）：`登录页能打开，页脚显示接口服务正常`、`从外部访问健康检查的接口返回 ok`（保留）、`经反向代理的响应头正确`（`E2E_BASE_URL` 没设置时跳过）。
+  - `smoke.spec.ts`（E2E-01、E2E-09，都标 `@smoke`）：`登录页能打开，页脚显示接口服务正常`、`从外部访问健康检查的接口返回 ok`（保留）、`经反向代理的响应头正确`（`E2E_BASE_URL` 没设置时跳过；用接口用的账号登录，用完注销）。
   - `auth.spec.ts`：
     - `注册后自动登录进入首页 @smoke`（E2E-02；最后断言 `localStorage` 和 `sessionStorage` 都是空的）
     - `邀请码填错后可以重新输入 @smoke`（E2E-03）
@@ -1135,7 +1149,7 @@ export async function loginThroughUi(page: Page, username: string, password: str
   - [ ] 改 `compose.yaml` 和 `.env.example`，跑 `docker compose … config` 的两条命令
   - [ ] 改 `Caddyfile`，跑 `caddy validate`
   - [ ] 改 `ci.yml`，跑 ruby 那一条
-  - [ ] 提交四条：`deploy: 配置注册邀请码`、`deploy: 调整反向代理的内容安全策略`、`ci: 比对生成的前端类型`、`ci: 给端到端测试准备重置密码的账号`
+  - [ ] 提交四条：`ci(deploy): 配置注册邀请码`、`ci(deploy): 调整反向代理的内容安全策略`、`ci: 比对生成的前端类型`、`ci: 给端到端测试准备重置密码的账号`（类型表里没有 `deploy`，改 `deploy/` 下文件的两条用 `ci(deploy)`）
 
 ### Task 22：更新技术文档、规范和各处的 README
 

@@ -67,7 +67,7 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 
 1. 构建两个镜像：`docker build -t ffm-api:local -f services/api/Dockerfile services/api`，前端同理（`ffm-web:local`，`-f apps/web/Dockerfile apps/web`）。
    接口服务的镜像第一次构建要在容器里下载 Gradle 和全部的依赖，网络慢时可能要一个小时；之后再构建会复用缓存，只要几分钟。日常开发不需要构建镜像，直接从源码运行。
-2. 把 [.env.example](.env.example) 复制成 `deploy/.env.local`，填上本机测试用的值：`IMAGE_TAG=local`、`WEB_IMAGE=ffm-web`、`API_IMAGE=ffm-api`，密码随便填一个 20 位以上的，端口用 `HTTP_PORT=8088`，`BACKUP_DIR` 填一个本机的目录。`deploy/.env.local` 不进仓库。
+2. 把 [.env.example](.env.example) 复制成 `deploy/.env.local`，填上本机测试用的值：`IMAGE_TAG=local`、`WEB_IMAGE=ffm-web`、`API_IMAGE=ffm-api`，密码随便填一个 20 位以上的，端口用 `HTTP_PORT=8088`，`BACKUP_DIR` 填一个本机的目录。再填上 `REGISTRATION_INVITE_CODE`（本机随便填一个值）：缺了它编排起接口服务的容器时会报“请在 .env 里设置 REGISTRATION_INVITE_CODE”。`deploy/.env.local` 不进仓库。
 3. `docker compose --env-file deploy/.env.local -f deploy/compose.yaml up -d --wait`
 4. 端到端测试：`cd apps/web && E2E_BASE_URL=http://127.0.0.1:8088 pnpm exec playwright test`
 5. 用完停掉：`docker compose --env-file deploy/.env.local -f deploy/compose.yaml down -v`
