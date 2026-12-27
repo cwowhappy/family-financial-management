@@ -1005,7 +1005,7 @@ class TransactionServiceTest {
   }
 
   @Test
-  @DisplayName("list 先展开分类（含下级）再查仓储，展开后的集合替换进条件、其余七项照抄（F-003 决策 03 的编排）")
+  @DisplayName("list 先展开分类（含下级）再查仓储，展开后的集合替换进条件、其余八项照抄（F-003 决策 03 的编排）")
   void listExpandsCategoriesBeforeSearching() {
     // 餐饮 挂着下级 早餐：选中的 餐饮 展开成 餐饮 + 早餐（withDescendants 的规则本身由
     // CategoryPolicyDomainServiceTest 覆盖，这里核对的是“被调了、展开后的集合传给了仓储”）
@@ -1048,7 +1048,7 @@ class TransactionServiceTest {
     InOrder order = inOrder(categoryPolicy, transactions);
     order.verify(categoryPolicy).withDescendants(eq(Set.of(dining.getId())), anyList());
     order.verify(transactions).search(eq(LEDGER), any(TransactionFilter.class), eq(0), eq(20));
-    // 传给仓储的条件：分类集合替换成展开后的（餐饮 + 早餐），账户原样传到仓储，其余六项照抄
+    // 传给仓储的条件：分类集合替换成展开后的（餐饮 + 早餐），其余八项照抄
     ArgumentCaptor<TransactionFilter> passed = ArgumentCaptor.forClass(TransactionFilter.class);
     verify(transactions).search(eq(LEDGER), passed.capture(), eq(0), eq(20));
     assertThat(passed.getValue().accountIds()).containsExactly(a.getId());
