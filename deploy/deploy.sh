@@ -25,6 +25,13 @@ if [ "${#password}" -lt 20 ]; then
   exit 1
 fi
 
+# 注册的邀请码非空：缺了它接口服务的容器起不来，编排的插值报错没有这一条好懂
+invite_code="$(grep '^REGISTRATION_INVITE_CODE=' "${ENV_FILE}" | head -n 1 | cut -d= -f2-)"
+if [ -z "${invite_code}" ]; then
+  echo "REGISTRATION_INVITE_CODE 还没有填。用 openssl rand -base64 18 生成一个，写进 ${ENV_FILE}" >&2
+  exit 1
+fi
+
 echo "==> 拉取镜像 ${IMAGE_TAG:-（.env 里的版本）}"
 # 先拉取再切换：拉取失败时，旧版本继续运行，.env 也不改。
 # 传了 IMAGE_TAG 时，它来自环境变量，优先于 .env 里的值
