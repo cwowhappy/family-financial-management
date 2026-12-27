@@ -79,6 +79,12 @@ class TransactionsBulkUpdateTest extends AbstractIntegrationTest {
     deleteWithoutPurging(ledgerP, deleted);
     UUID transfer = saveTransfer(ledgerP, "20.00", LocalDate.of(2026, 12, 13), from, to);
 
+    // 用例表的前置条件“本金金额都是空”：造数时分类不带本金往来标记，对着库核实一遍再动手
+    assertThat(principalAmountOf(first)).as("前置：apply 之前本金金额是空").isNull();
+    assertThat(principalAmountOf(second)).as("前置：apply 之前本金金额是空").isNull();
+    assertThat(principalAmountOf(deleted)).as("前置：apply 之前本金金额是空").isNull();
+    assertThat(principalAmountOf(transfer)).as("前置：转账没有本金金额").isNull();
+
     int applied = transactionRepository.applyPrincipalAmount(ledgerP, coffee);
     assertThat(applied).isEqualTo(3);
     assertThat(principalAmountOf(first)).as("本金金额重算成等于金额").isEqualByComparingTo("12.50");

@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -95,6 +96,9 @@ class TransactionServiceTest {
 
   private final CurrencyQueryService currencies = mock(CurrencyQueryService.class);
 
+  /** 领域服务的 spy：包住真实的实例（规则照常生效，不换替身），只为了用 {@code InOrder} 断言 检查被调的次序——检查在两把锁之后、保存之前（F-003 决策 04）。 */
+  private final TransactionPolicyDomainService policy = spy(new TransactionPolicyDomainService());
+
   private TransactionService service;
 
   @BeforeEach
@@ -107,7 +111,7 @@ class TransactionServiceTest {
             categories,
             idempotency,
             fingerprint,
-            new TransactionPolicyDomainService(),
+            policy,
             currencies,
             ledgerAccess,
             new UuidV7Generator(clock),
@@ -713,7 +717,7 @@ class TransactionServiceTest {
   // ---------------------------------------------------------------- 锁分类的次序（F-003 决策 04）
 
   @Test
-  @DisplayName("record 在锁账户之后锁引用的分类的行、恰好这一个，领域的检查在两把锁之后（F-003 决策 04 的编排）")
+  @DisplayName("record 次序：锁账户 → 锁分类 → 领域的检查 → 保存（F-003 决策 04 的编排）")
   void recordLocksCategoryAfterAccountsBeforePolicyCheck() {
     Account a = cashAccount("现金A", "100", 0);
     Category dining = category("餐饮", CategoryType.EXPENSE, false);
@@ -736,15 +740,16 @@ class TransactionServiceTest {
 
     // 收入支出恰好锁引用的这一个分类（转账没有分类，不锁，见 transferLocksBothAccountsBeforeSaving）
     verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
-    // 次序：先账户、后分类；save 在领域的检查之后，而检查在保存之前——检查夹在两把锁和保存之间（次序传递可得）
-    InOrder order = inOrder(accounts, categories, transactions);
+    // 次序断言把检查排进去（policy 是包着真实实例的 spy）：检查被夹在两把锁和保存之间，是断言的事实，不是推理
+    InOrder order = inOrder(accounts, categories, policy, transactions);
     order.verify(accounts).findAllForUpdate(any(), anyCollection());
     order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    order.verify(policy).checkForRecord(any(), any(), any(), any(), anyInt(), any());
     order.verify(transactions).save(any(Transaction.class));
   }
 
   @Test
-  @DisplayName("update 只要这一笔有分类就锁它的行（改没改都锁），在锁账户之后、领域的检查之前（F-003 决策 04 的编排）")
+  @DisplayName("update 次序：锁账户 → 锁这一笔的分类（改没改都锁）→ 领域的检查 → 保存（F-003 决策 04 的编排）")
   void updateLocksCategoryEvenWhenUnchanged() {
     Account a = cashAccount("现金A", "100", 0);
     Category dining = category("餐饮", CategoryType.EXPENSE, false);
@@ -766,9 +771,11 @@ class TransactionServiceTest {
         expenseRequest(a.getId(), dining.getId(), "15", LocalDate.of(2026, 12, 20), "晚饭"));
 
     verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
-    InOrder order = inOrder(accounts, categories, transactions);
+    // 检查被夹在两把锁和保存之间（policy 是包着真实实例的 spy，规则照常生效）
+    InOrder order = inOrder(accounts, categories, policy, transactions);
     order.verify(accounts).findAllForUpdate(any(), anyCollection());
     order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    order.verify(policy).checkForChange(any(), any(), any(), any(), any(), anyInt(), any());
     order.verify(transactions).save(transaction);
   }
 
