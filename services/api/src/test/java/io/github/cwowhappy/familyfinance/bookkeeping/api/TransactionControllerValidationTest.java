@@ -322,7 +322,7 @@ class TransactionControllerValidationTest {
   }
 
   @Test
-  @DisplayName("设计 2.3 节：关键词超过 200 字是 422 VALIDATION_FAILED、明细码 SIZE（用例表里没有，执行时补的）")
+  @DisplayName("关键词超过 200 字是 422 VALIDATION_FAILED、明细恰好一项 keyword/SIZE（SRCH-I29）")
   void keywordOver200CharactersIsSizeViolation() throws Exception {
     mockMvc
         .perform(get(PATH, ledgerId).queryParam("keyword", "字".repeat(201)))
