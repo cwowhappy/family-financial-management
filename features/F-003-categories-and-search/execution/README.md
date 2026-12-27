@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 9 个，共 17 个 |
+| 整体进度 | 已完成 10 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起；2026-12-27 把 `main` 的 `74543b0`（F-001、F-002 文档更正的 PR #25）并了进来（`4160826`） |
 | PR | 开发中，合并后填 |
 
@@ -236,4 +236,24 @@
 - **备案的两条观察**（不是这个 feature 引入的，这次不动）：接口文档里所有接口都只声明成功响应，不声明错误响应（F-001 起的口径，错误码在设计 2.4 节的表里）；流水列表的 `page` 没有上限（F-002 起）。
 - **和计划不一致的地方及原因**：这个任务从“导出 OpenAPI、往契约清单加 10 个端点”改成了收尾核对，导出和加清单提前到 Task 6 到 8 各自收尾时做了（见计划里的调整）。
 - **留给后面 feature 的事**：“接口文档不声明错误响应”和 F-002 遗留表里“响应的媒体类型都是 `*/*`”是同一类，到时一起评估要不要补。
+
+### Task 10：前端的纯函数
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-28。
+- **提交**：`e704c0d` `feat(web): 加上读地址栏参数、转账正负和分类树的公共函数`；控制者补一处 `21eb49c` `fix(web): 宠物图标换成心形并补上两处注释`。
+- **产出的接口**（Task 11 到 14 照这个用）：
+  - `apps/web/src/lib/query-params.ts`：`Param`、`firstParam`（取第一个）、`listParam`（可重复的全收）。读地址栏的读法只在这一处。
+  - `apps/web/src/features/transactions/transfer-direction.ts`：`AmountSign`（`positive`、`negative`、`neutral`）、`transferSign(transaction, selectedAccountIds)`。
+  - `apps/web/src/features/categories/category-tree.ts`：`CategoryTypeValue`、`CategoryNode`、`buildCategoryTree`、`flattenTree`、`descendantIds`、`indentLabel`；同目录的 `test-fixtures.ts`。
+  - `apps/web/src/features/categories/category-icons.tsx`：`CATEGORY_ICONS`（16 个键：`food`、`coffee`、`car`、`home`、`shopping`、`entertainment`、`medical`、`education`、`travel`、`gift`、`pet`、`baby`、`phone`、`salary`、`investment`、`other`）、`CategoryIconKey`、`categoryIcon(key)`；只能从客户端组件里引。
+  - `apps/web/src/lib/api/types.gen.ts` 重新生成（接口服务在 Task 6 到 8 的变化）；`features/transactions/test-fixtures.ts` 的两个工厂补上了新增的必填字段（合计的缺省值是 `"0.00"`）。
+  - 行为变化：记一笔、转账两页里重复出现的查询参数取第一个（决策 14，F-002 遗留第 7 条）；流水列表页读 `page` 和 `accountId` 的行为不变。
+- **测试的命令和结果**：实现者：`format`、`format:check`、`lint`、`typecheck`、`test`、`build`、`gen:api:check` 七项退出码都是 0，49 个文件 247 条。控制者在 `e704c0d` 和 `21eb49c` 上各独立重跑一遍（`format:check`、`lint`、`typecheck`、`test`、`build`、`gen:api:check`），退出码都是 0，247 条全过。
+- **评审结果**：通过，没有必须修的。四条轻微，前三条由控制者改了（`21eb49c`）：① 宠物的图标用了 GitHub 的标志（第三方品牌，和语义无关），库里也没有猫狗的图形，换成心形 `HeartOutlined`；② 文件头没有记下放弃的 `drink`、`transport` 两个键，补上原因；③ `listParam` 对空串的行为只写在报告里，补进注释。第四条不改：`buildCategoryTree` 遇到环状的父子引用会丢节点，超出任务的要求，数据源头有三级上限和下级检查防环。
+- **和计划不一致的地方及原因**：
+  1. 图标键：任务说明建议的 17 个键里去掉 `drink`、`transport`（图标库 6.3.4 里没有饮品、公共交通的图形，两个键共用一个图形在选择器里像缺陷），加上用例 WEB-U01 用到的 `coffee`，一共 16 个；控制者和评审者各自对着库核过。
+  2. `features/transactions/test-fixtures.ts` 的两个工厂补字段：重新生成类型之后 `aCategory` 缺 `status`、`isPreset`，`aTransactionListResponse` 缺两个合计，类型检查过不了；实现者中途请示，控制者同意补上，现有用例没有因此变。
+  3. 流水列表页原来内联的一处读法（`accountIdFilter`）也换成 `firstParam`，行为不变。
+- **遗留的问题**：无。
 
