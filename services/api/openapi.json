@@ -149,6 +149,9 @@
           "isPassiveIncome" : {
             "type" : "boolean"
           },
+          "isPreset" : {
+            "type" : "boolean"
+          },
           "isPrincipalFlow" : {
             "type" : "boolean"
           },
@@ -163,12 +166,16 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "status" : {
+            "enum" : [ "ACTIVE", "HIDDEN" ],
+            "type" : "string"
+          },
           "type" : {
             "enum" : [ "INCOME", "EXPENSE" ],
             "type" : "string"
           }
         },
-        "required" : [ "icon", "id", "isPassiveIncome", "isPrincipalFlow", "name", "parentId", "sortOrder", "type" ],
+        "required" : [ "icon", "id", "isPassiveIncome", "isPreset", "isPrincipalFlow", "name", "parentId", "sortOrder", "status", "type" ],
         "type" : "object"
       },
       "ChangePasswordRequest" : {
@@ -232,6 +239,36 @@
           }
         },
         "required" : [ "name" ],
+        "type" : "object"
+      },
+      "CreateCategoryRequest" : {
+        "properties" : {
+          "icon" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 10,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "parentId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "passiveIncome" : {
+            "type" : "boolean"
+          },
+          "principalFlow" : {
+            "type" : "boolean"
+          },
+          "type" : {
+            "enum" : [ "INCOME", "EXPENSE" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "name", "type" ],
         "type" : "object"
       },
       "CurrentLedgerResponse" : {
@@ -326,6 +363,16 @@
           }
         },
         "required" : [ "password", "username" ],
+        "type" : "object"
+      },
+      "MergeCategoryRequest" : {
+        "properties" : {
+          "targetId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "targetId" ],
         "type" : "object"
       },
       "RecordTransactionRequest" : {
@@ -620,6 +667,32 @@
           }
         },
         "required" : [ "currency", "name", "openingBalance", "openingDate", "sortOrder", "type" ],
+        "type" : "object"
+      },
+      "UpdateCategoryRequest" : {
+        "properties" : {
+          "icon" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 10,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "parentId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "passiveIncome" : {
+            "type" : "boolean"
+          },
+          "principalFlow" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "name" ],
         "type" : "object"
       },
       "UserResponse" : {
@@ -1043,6 +1116,14 @@
             "format" : "uuid",
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "includeHidden",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -1050,6 +1131,227 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "category-controller" ]
+      },
+      "post" : {
+        "operationId" : "createCategory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateCategoryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description" : "建好的分类"
+          }
+        },
+        "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/categories/{categoryId}" : {
+      "delete" : {
+        "operationId" : "deleteCategory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "categoryId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "分类已删除，没有返回的内容"
+          }
+        },
+        "tags" : [ "category-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateCategory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "categoryId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateCategoryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/categories/{categoryId}/hide" : {
+      "post" : {
+        "operationId" : "hideCategory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "categoryId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/categories/{categoryId}/merge" : {
+      "post" : {
+        "operationId" : "mergeCategory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "categoryId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MergeCategoryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/categories/{categoryId}/unhide" : {
+      "post" : {
+        "operationId" : "unhideCategory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "categoryId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CategoryResponse"
                 }
               }
             },
