@@ -7,6 +7,7 @@ import styles from "@/components/form.module.css";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
+import { useFormSubmit } from "@/lib/use-form-submit";
 import type {
   AccountResponse,
   TransactionDefaultsResponse,
@@ -45,7 +46,6 @@ export function TransferForm({
   const ledger = useCurrentLedger();
   const router = useRouter();
   const [form] = Form.useForm<TransactionFormValues>();
-  const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   // 幂等键：useState 的惰性初始化，组件挂载时生成一次
   const [idempotencyKey] = useState(() => newIdempotencyKey());
@@ -59,32 +59,34 @@ export function TransferForm({
     transactionDate: todayInLedgerZone(),
   };
 
-  const submit = async (values: TransactionFormValues) => {
-    setPending(true);
-    setFormError(null);
-    const note = values.note && values.note.trim() ? { note: values.note } : {};
-    const body: TransactionFormBody = {
-      type: "TRANSFER",
-      amount: values.amount,
-      fromAccountId: values.fromAccountId,
-      toAccountId: values.toAccountId,
-      transactionDate: values.transactionDate,
-      ...note,
-    };
-    try {
+  const { pending, submit } = useFormSubmit<TransactionFormValues>({
+    // 只管发请求和成功之后的事（跳转、刷新）
+    onSubmit: async (values) => {
+      setFormError(null);
+      const note =
+        values.note && values.note.trim() ? { note: values.note } : {};
+      const body: TransactionFormBody = {
+        type: "TRANSFER",
+        amount: values.amount,
+        fromAccountId: values.fromAccountId,
+        toAccountId: values.toAccountId,
+        transactionDate: values.transactionDate,
+        ...note,
+      };
       await recordTransaction(ledger.id, body, idempotencyKey);
       // 成功后回到 next 指的站内页面（缺省首页），刷新让服务端重新取数（设计 4.2）
       router.push(safeNextPath(next));
       router.refresh();
-    } catch (error) {
-      setPending(false);
+    },
+    // 失败时错误的落位
+    onError: (error) => {
       if (!(error instanceof ApiError)) {
         setFormError("请求没有成功");
         return;
       }
       setFormError(applyApiErrorToForm(form, error, TRANSACTION_FIELDS));
-    }
-  };
+    },
+  });
 
   return (
     <>

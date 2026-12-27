@@ -1,5 +1,12 @@
 import type { ComponentProps, ReactElement } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
@@ -142,7 +149,7 @@ async function openDropdownOptions(
   return within(list).getAllByRole("option");
 }
 
-describe("转账表单（WEB-U09、WEB-U09a）", () => {
+describe("转账表单（WEB-U09、WEB-U09a、WEB-U19）", () => {
   beforeEach(() => {
     vi.mocked(recordTransaction).mockReset();
     push.mockClear();
@@ -253,5 +260,40 @@ describe("转账表单（WEB-U09、WEB-U09a）", () => {
     // 失败后 pending 复位：按钮上的图标没了，名字恢复成“保存”
     expect(saveButton).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("提交中在金额的输入框里再按一次回车：接口只被调一次，成功后照旧回到首页（WEB-U19）", async () => {
+    const user = userEvent.setup();
+    let resolveSubmit!: (value: TransactionResponse) => void;
+    vi.mocked(recordTransaction).mockImplementation(
+      () =>
+        new Promise<TransactionResponse>((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+    const view = renderForm(theForm());
+
+    await chooseOption(user, "转入账户", "B");
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "60");
+    // 在输入框里按回车提交（回车不经过按钮）
+    await user.type(screen.getByLabelText("金额"), "{enter}");
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    // 提交函数还没有返回时再来一次提交事件：回车触发的就是表单上的 submit
+    // 事件，这一刻按钮已禁用，事件不经过按钮直达表单——护栏要挡的正是这条路
+    const formElement = view.container.querySelector("form");
+    expect(formElement).not.toBeNull();
+    fireEvent.submit(formElement as HTMLFormElement);
+    // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(recordTransaction).toHaveBeenCalledTimes(1);
+
+    resolveSubmit(aTransaction());
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

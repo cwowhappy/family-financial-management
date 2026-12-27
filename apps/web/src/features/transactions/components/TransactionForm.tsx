@@ -9,6 +9,7 @@ import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type
 import { plainAmount } from "@/lib/amount-rules";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
+import { useFormSubmit } from "@/lib/use-form-submit";
 import type {
   AccountResponse,
   CategoryResponse,
@@ -50,7 +51,6 @@ export function TransactionForm({
   const ledger = useCurrentLedger();
   const router = useRouter();
   const [form] = Form.useForm<TransactionFormValues>();
-  const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const isTransfer = transaction.type === "TRANSFER";
@@ -92,44 +92,46 @@ export function TransactionForm({
     note: transaction.note ?? undefined,
   };
 
-  const submit = async (values: TransactionFormValues) => {
-    setPending(true);
-    setFormError(null);
-    // 类型带这一笔原来的值（WEB-U12：类型的控件是禁用的，接口也不接受别的值）；
-    // 金额原样作为字符串（设计 4.3）；备注空着就不传（照 AccountForm 的比例字段）
-    const shared = {
-      type: transaction.type,
-      amount: values.amount,
-      transactionDate: values.transactionDate,
-    };
-    const note = values.note && values.note.trim() ? { note: values.note } : {};
-    const body: TransactionFormBody = isTransfer
-      ? {
-          ...shared,
-          fromAccountId: values.fromAccountId,
-          toAccountId: values.toAccountId,
-          ...note,
-        }
-      : {
-          ...shared,
-          accountId: values.accountId,
-          categoryId: values.categoryId,
-          ...note,
-        };
-    try {
+  const { pending, submit } = useFormSubmit<TransactionFormValues>({
+    // 只管发请求和成功之后的事（跳转、刷新）
+    onSubmit: async (values) => {
+      setFormError(null);
+      // 类型带这一笔原来的值（WEB-U12：类型的控件是禁用的，接口也不接受别的值）；
+      // 金额原样作为字符串（设计 4.3）；备注空着就不传（照 AccountForm 的比例字段）
+      const shared = {
+        type: transaction.type,
+        amount: values.amount,
+        transactionDate: values.transactionDate,
+      };
+      const note =
+        values.note && values.note.trim() ? { note: values.note } : {};
+      const body: TransactionFormBody = isTransfer
+        ? {
+            ...shared,
+            fromAccountId: values.fromAccountId,
+            toAccountId: values.toAccountId,
+            ...note,
+          }
+        : {
+            ...shared,
+            accountId: values.accountId,
+            categoryId: values.categoryId,
+            ...note,
+          };
       await updateTransaction(ledger.id, transaction.id, body);
       // 成功后回到流水列表，刷新让服务端重新取数（设计 4.2）
       router.push("/transactions");
       router.refresh();
-    } catch (error) {
-      setPending(false);
+    },
+    // 失败时错误的落位
+    onError: (error) => {
       if (!(error instanceof ApiError)) {
         setFormError("请求没有成功");
         return;
       }
       setFormError(applyApiErrorToForm(form, error, TRANSACTION_FIELDS));
-    }
-  };
+    },
+  });
 
   return (
     <>
