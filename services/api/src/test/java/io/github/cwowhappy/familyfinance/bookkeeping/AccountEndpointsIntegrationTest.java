@@ -39,6 +39,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -198,6 +200,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(first.category()).isEqualTo(AccountCategory.CASH);
     assertThat(first.currency()).isEqualTo("CNY");
     assertThat(first.openingBalance()).isEqualByComparingTo("100");
+    assertThat(first.openingDate()).isEqualTo(OPENING_JAN_1);
     assertThat(first.status()).isEqualTo(AccountStatus.ACTIVE);
     assertThat(body.totals().cashBalance()).isEqualByComparingTo("810");
     assertThat(body.totals().creditOutstanding()).isEqualByComparingTo("200");
@@ -382,6 +385,53 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     assertError(duplicate, 422, "ACT_NAME_DUPLICATE");
     assertThat(otherLedger.statusCode()).isEqualTo(201);
+  }
+
+  @Test
+  @DisplayName("并发新建同名的账户：恰好一个 201、另一个 422 ACT_NAME_DUPLICATE，没有 500（ACT-I14 的并发口径）")
+  void concurrentDuplicateCreatesYieldOne201AndOne422() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("actp" + suffix());
+    // 跑几轮提高两个线程真正重叠（都过了重名预查、在唯一约束上分先后）的概率：预查路径和约束路径的结论一样
+    for (int round = 0; round < 5; round++) {
+      String body = "{\"name\":\"并发工资卡" + round + "\",\"type\":\"DEBIT_CARD\"}";
+      List<HttpResponse<String>> results = new CopyOnWriteArrayList<>();
+      CountDownLatch start = new CountDownLatch(1);
+      Runnable task =
+          () -> {
+            try {
+              start.await();
+              results.add(
+                  postWithHeaders(
+                      accountsPath(account.ledgerId()),
+                      account.token(),
+                      body,
+                      Map.of(HttpHeaders.CONTENT_TYPE, "application/json")));
+            } catch (Exception e) {
+              throw new IllegalStateException(e);
+            }
+          };
+      Thread first = new Thread(task);
+      Thread second = new Thread(task);
+      first.start();
+      second.start();
+      // 两个线程同时发：不管谁先谁后，先提交的 201，撞上唯一约束的 422
+      start.countDown();
+      first.join();
+      second.join();
+
+      assertThat(results).as("第 %d 轮", round).hasSize(2);
+      assertThat(results)
+          .as("第 %d 轮", round)
+          .extracting(HttpResponse::statusCode)
+          .containsExactlyInAnyOrder(201, 422);
+      for (HttpResponse<String> response : results) {
+        if (response.statusCode() == 422) {
+          assertThat(objectMapper.readValue(response.body(), ErrorResponse.class).code())
+              .isEqualTo("ACT_NAME_DUPLICATE");
+        }
+      }
+    }
+    assertThat(accountRows(account.ledgerId())).isEqualTo(5);
   }
 
   @Test
@@ -711,6 +761,34 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("编辑时把币种改成账本没启用的：422 ACT_CURRENCY_NOT_ENABLED，账户没有变（ACT-I15 的编辑口径）")
+  void updateWithDisabledCurrencyIsRejected() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("actuc" + suffix());
+    Account a = createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100");
+
+    HttpResponse<String> response =
+        putJson(
+            accountPath(account.ledgerId(), a.getId()),
+            account.token(),
+            Map.of(
+                "name",
+                "工资卡",
+                "type",
+                "DEBIT_CARD",
+                "currency",
+                "USD",
+                "sortOrder",
+                0,
+                "openingBalance",
+                "100",
+                "openingDate",
+                "2026-01-01"));
+
+    assertError(response, 422, "ACT_CURRENCY_NOT_ENABLED");
+    assertThat(getAccount(account, a.getId()).currency()).isEqualTo("CNY");
+  }
+
+  @Test
   @DisplayName("有交易之后币种和信用类别锁住，删除但没清除的交易也算数（ACT-I31）")
   void typeAndCurrencyLockedWithTransactions() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("actk" + suffix());
@@ -862,7 +940,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("期初日期改到某笔已有交易之后：422，明细列出受影响的 4 笔，期初没有变（ACT-I33）")
+  @DisplayName("期初日期改到某笔已有交易之后：422，明细列出受影响的 2 笔（早于新期初日期的），期初没有变（ACT-I33）")
   void openingDateAfterTransactionsListsAffected() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("acti" + suffix());
     Account a =
@@ -897,17 +975,18 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingDate",
                 "2026-12-12"));
 
+    // 受影响的 = 交易日期早于新期初日期的（它们会违反“交易日期不能早于期初日期”）
     ErrorResponse body = assertError(response, 422, "ACT_OPENING_DATE_AFTER_TRANSACTIONS");
-    assertThat(body.details()).hasSize(4);
-    for (int i = 0; i < 4; i++) {
+    assertThat(body.message()).isEqualTo("期初日期不能晚于已有的交易，一共 2 笔");
+    assertThat(body.details()).hasSize(2);
+    for (int i = 0; i < 2; i++) {
       ErrorDetail detail = body.details().get(i);
       assertThat(detail.field()).isEqualTo("openingDate");
       assertThat(detail.code()).isEqualTo("TRANSACTION_AFTER_OPENING");
       // “日期 类型 金额 分类名”：金额按数值比较
       String[] parts = detail.message().split(" ");
       assertThat(parts).hasSize(4);
-      assertThat(parts[0])
-          .isEqualTo(List.of("2026-12-15", "2026-12-20", "2026-12-25", "2026-12-26").get(i));
+      assertThat(parts[0]).isEqualTo(List.of("2026-12-05", "2026-12-10").get(i));
       assertThat(parts[1]).isEqualTo("支出");
       assertThat(new BigDecimal(parts[2])).isEqualByComparingTo("12.50");
       assertThat(parts[3]).isEqualTo(dining.getName());
@@ -916,13 +995,6 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(getAccount(account, a.getId()).openingDate()).isEqualTo(LocalDate.of(2026, 12, 1));
   }
 
-  /**
-   * 期初日期挪进交易的区间时，明细只列最早的 5 笔、总 message 写明一共多少笔（ACT-I33a）。
-   *
-   * <p>用例文档里的数据（最早一笔 12-02、请求 12-02）和聚合定下的规则对不上：期初日期等于最早一笔的日期是允许的（ACT-U10、ACT-I34），请求 12-02
-   * 不会触发异常。这里把数据改成 8 笔交易在 12-01 到 12-08、请求挪到 12-02（晚于最早一笔 12-01）： 受影响的（晚于 12-02 的）一共 6 笔，明细只列最早的 5
-   * 笔（12-03 到 12-07）——截断和总数的口径照用例断言。差异已写进任务报告。
-   */
   @Test
   @DisplayName("受影响的交易超过 5 笔时只列最早的 5 笔，message 写明一共 6 笔（ACT-I33a）")
   void openingDateAfterTransactionsCapsDetailsAtFive() throws Exception {
@@ -930,7 +1002,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
     Account a =
         createAccount(account, "工资卡", AccountType.DEBIT_CARD, "100", LocalDate.of(2026, 12, 1));
     Category dining = expenseCategory(account.ledgerId());
-    for (int day = 1; day <= 8; day++) {
+    for (int day = 2; day <= 7; day++) {
       record(
           account,
           "12.50",
@@ -956,15 +1028,16 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "openingBalance",
                 "100",
                 "openingDate",
-                "2026-12-02"));
+                "2026-12-12"));
 
+    // 受影响的一共 6 笔（12-02 到 12-07 全部早于 12-12），明细只列最早的 5 笔
     ErrorResponse body = assertError(response, 422, "ACT_OPENING_DATE_AFTER_TRANSACTIONS");
     assertThat(body.message()).isEqualTo("期初日期不能晚于已有的交易，一共 6 笔，列出最早的 5 笔");
     assertThat(body.details()).hasSize(5);
     assertThat(body.details())
         .extracting(ErrorDetail::message)
         .map(message -> message.split(" ")[0])
-        .containsExactly("2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07");
+        .containsExactly("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06");
   }
 
   @Test

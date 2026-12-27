@@ -36,6 +36,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccountErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccountException;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.AccountBalanceDomainService;
+import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerResponse;
@@ -89,6 +90,8 @@ class AccountServiceTest {
 
   private final LedgerService ledgerService = mock(LedgerService.class);
 
+  private final CurrencyQueryService currencies = mock(CurrencyQueryService.class);
+
   private AccountService service;
 
   @BeforeEach
@@ -101,6 +104,7 @@ class AccountServiceTest {
             categories,
             ledgerAccess,
             ledgerService,
+            currencies,
             new AccountBalanceDomainService(),
             new UuidV7Generator(clock),
             clock);
@@ -435,14 +439,15 @@ class AccountServiceTest {
     UUID accountId = account.getId();
     UUID categoryId = UUID.randomUUID();
     UUID toAccountId = UUID.randomUUID();
+    // 受影响的交易早于新的期初日期（12-11）：12-08 的支出和 12-09 的转账
     Transaction expense =
-        recorded(LocalDate.of(2026, 12, 15), "30", TransactionType.EXPENSE, accountId, categoryId);
-    Transaction transfer = transfer(LocalDate.of(2026, 12, 18), "20", accountId, toAccountId);
+        recorded(LocalDate.of(2026, 12, 8), "30", TransactionType.EXPENSE, accountId, categoryId);
+    Transaction transfer = transfer(LocalDate.of(2026, 12, 9), "20", accountId, toAccountId);
     when(accounts.findByIdForUpdate(LEDGER, accountId)).thenReturn(Optional.of(account));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(account));
     when(transactions.existsByAccount(LEDGER, accountId)).thenReturn(true);
     when(transactions.findEarliestTransactionDate(LEDGER, accountId))
-        .thenReturn(Optional.of(LocalDate.of(2026, 12, 10)));
+        .thenReturn(Optional.of(LocalDate.of(2026, 12, 8)));
     // 替身里只有两笔，但总数是 6：总 message 要写明一共 6 笔（ACT-I33a 的口径）
     when(transactions.findAffectedByOpeningDate(LEDGER, accountId, LocalDate.of(2026, 12, 11), 5))
         .thenReturn(new TransactionPage(List.of(expense, transfer), 6));
@@ -450,6 +455,7 @@ class AccountServiceTest {
         .thenReturn(Optional.of(category(categoryId, "餐饮")));
     Account toAccount = cashAccount("储蓄卡B", "0", 1);
     when(accounts.findById(LEDGER, toAccountId)).thenReturn(Optional.of(toAccount));
+    when(currencies.decimalsOf("CNY")).thenReturn(2);
 
     assertThatThrownBy(() ->
             service.update(
@@ -477,10 +483,78 @@ class AccountServiceTest {
             FundAccountErrorCode.ACT_OPENING_DATE_AFTER_TRANSACTIONS,
             "期初日期不能晚于已有的交易，一共 6 笔，列出最早的 5 笔",
             List.of(
-                new ErrorDetail("openingDate", "TRANSACTION_AFTER_OPENING", "2026-12-15 支出 30 餐饮"),
                 new ErrorDetail(
-                    "openingDate", "TRANSACTION_AFTER_OPENING", "2026-12-18 转账 20 储蓄卡B")));
+                    "openingDate", "TRANSACTION_AFTER_OPENING", "2026-12-08 支出 30.00 餐饮"),
+                new ErrorDetail(
+                    "openingDate", "TRANSACTION_AFTER_OPENING", "2026-12-09 转账 20.00 储蓄卡B")));
     verify(account, never()).changeOpening(any(), any(), any(), any(), any());
+    verify(accounts, never()).save(any());
+  }
+
+  @Test
+  @DisplayName("update 时并发的重名由唯一约束兜底，翻成 ACT_NAME_DUPLICATE（照 create 的写法）")
+  void updateTranslatesConstraintViolationToDuplicateName() {
+    Account account = cashAccount("工资卡", "100", 0);
+    UUID accountId = account.getId();
+    when(accounts.findByIdForUpdate(LEDGER, accountId)).thenReturn(Optional.of(account));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(account));
+    when(transactions.existsByAccount(LEDGER, accountId)).thenReturn(false);
+    when(accounts.save(any()))
+        .thenThrow(new DataIntegrityViolationException("ux_accounts_ledger_id_name"));
+
+    assertThatThrownBy(() ->
+            service.update(
+                USER,
+                LEDGER,
+                accountId,
+                new UpdateAccountRequest(
+                    "新名",
+                    AccountType.DEBIT_CARD,
+                    "CNY",
+                    null,
+                    new BigDecimal("100"),
+                    LocalDate.of(2026, 12, 1),
+                    null,
+                    null,
+                    null,
+                    null,
+                    0)))
+        .isInstanceOf(FundAccountException.class)
+        .extracting(e -> ((FundAccountException) e).getErrorCode())
+        .isEqualTo(FundAccountErrorCode.ACT_NAME_DUPLICATE);
+  }
+
+  @Test
+  @DisplayName("update 把币种改成账本没启用的：ACT_CURRENCY_NOT_ENABLED，不改类型和币种（设计 2.1 节）")
+  void updateRejectsCurrencyNotEnabled() {
+    Account account = Mockito.spy(cashAccount("工资卡", "100", 0));
+    UUID accountId = account.getId();
+    when(accounts.findByIdForUpdate(LEDGER, accountId)).thenReturn(Optional.of(account));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(account));
+    when(transactions.existsByAccount(LEDGER, accountId)).thenReturn(false);
+
+    assertThatThrownBy(() ->
+            service.update(
+                USER,
+                LEDGER,
+                accountId,
+                new UpdateAccountRequest(
+                    "工资卡",
+                    AccountType.DEBIT_CARD,
+                    "USD",
+                    null,
+                    new BigDecimal("100"),
+                    LocalDate.of(2026, 12, 1),
+                    null,
+                    null,
+                    null,
+                    null,
+                    0)))
+        .isInstanceOf(FundAccountException.class)
+        .extracting(e -> ((FundAccountException) e).getErrorCode())
+        .isEqualTo(FundAccountErrorCode.ACT_CURRENCY_NOT_ENABLED);
+    verify(ledgerService).getLedger(LEDGER);
+    verify(account, never()).changeTypeAndCurrency(any(), any(), anyBoolean(), any(), any());
     verify(accounts, never()).save(any());
   }
 

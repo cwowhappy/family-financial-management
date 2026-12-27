@@ -100,16 +100,16 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
   long countPage(@Param("ledgerId") UUID ledgerId, @Param("accountId") UUID accountId);
 
   /**
-   * 期初日期挪到 {@code openingDate} 时受影响的交易（FS-ACT-02 异常第 1 条，ACT-I33、I33a 的口径）： 条件见 {@link
-   * #AFFECTED_CONDITIONS}， {@link #selectAffectedByOpeningDate} 和 {@link
-   * #countAffectedByOpeningDate} 共用， 改一处不漏一处。
+   * 期初日期挪到 {@code openingDate} 时受影响的交易（FS-ACT-02 异常第 1 条，ACT-I33、I33a 的口径）：
+   * 记到账户的交易日期不能早于期初日期，所以受影响的 = 交易日期早于 {@code openingDate} 的那几笔。条件见 {@link #AFFECTED_CONDITIONS}，
+   * {@link #selectAffectedByOpeningDate} 和 {@link #countAffectedByOpeningDate} 共用， 改一处不漏一处。
    */
   String AFFECTED_CONDITIONS =
       "t.ledgerId = :ledgerId and t.deletedAt is null"
           + " and (t.accountId = :accountId or t.toAccountId = :accountId)"
-          + " and t.transactionDate > :openingDate";
+          + " and t.transactionDate < :openingDate";
 
-  /** 受影响的交易，最早的几条：按交易日期正序、同一天按标识正序（ACT-I33a：列出最早的 5 笔）， 条数由 {@code pageable} 带（应用服务传上限）。 */
+  /** 受影响的交易里最早的几条：按交易日期正序、同一天按标识正序（ACT-I33a：列出最早的 5 笔）， 条数由 {@code pageable} 带（应用服务传上限）。 */
   @Query(
       "select t from Transaction t where "
           + AFFECTED_CONDITIONS

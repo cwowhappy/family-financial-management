@@ -34,7 +34,7 @@ public record UpdateAccountRequest(
     @NotBlank(message = "名称不能为空") @Size(max = 20, message = "名称最多 20 个字") String name,
     @NotNull(message = "类型不能为空") AccountType type,
     @NotNull(message = "币种不能为空") String currency,
-    String icon,
+    @Size(max = 64, message = "图标最多 64 个字符") String icon,
     @NotNull(message = "期初余额不能为空") BigDecimal openingBalance,
     @NotNull(message = "期初日期不能为空") LocalDate openingDate,
     @Positive(message = "额度必须大于 0") BigDecimal creditLimit,

@@ -67,6 +67,7 @@ class AccountControllerValidationTest {
   /** ACT-I16 的表驱动：每行一次请求、只违反一条校验，断言明细里对应的字段和约束名。 */
   static Stream<org.junit.jupiter.params.provider.Arguments> invalidBodies() {
     String twentyOne = "二".repeat(21);
+    String sixtyFive = "i".repeat(65);
     return Stream.of(
         org.junit.jupiter.params.provider.Arguments.of("{\"name\":\"\"}", "name", "NOT_BLANK"),
         org.junit.jupiter.params.provider.Arguments.of(
@@ -82,7 +83,9 @@ class AccountControllerValidationTest {
         org.junit.jupiter.params.provider.Arguments.of(
             "{\"name\":\"招行\",\"type\":\"CREDIT_CARD\",\"minPaymentRatio\":\"1.5\"}",
             "minPaymentRatio",
-            "DECIMAL_MAX"));
+            "DECIMAL_MAX"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "{\"name\":\"现金\",\"icon\":\"" + sixtyFive + "\"}", "icon", "SIZE"));
   }
 
   @ParameterizedTest(name = "字段 {1} 的约束 {2}")

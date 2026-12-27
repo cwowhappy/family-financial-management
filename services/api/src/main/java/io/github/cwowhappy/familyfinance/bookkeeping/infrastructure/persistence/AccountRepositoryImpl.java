@@ -35,8 +35,15 @@ class AccountRepositoryImpl implements AccountRepository {
 
   @Override
   public Account save(Account account) {
-    return transactions.execute(
-        status -> account.isNew() ? persist(account) : entityManager.merge(account));
+    return transactions.execute(status -> {
+      Account managed = account.isNew() ? persist(account) : entityManager.merge(account);
+      // 立即把 INSERT/UPDATE 发出去：账本内不重名的唯一约束（ux_accounts_ledger_id_name）的违例
+      // 在 save 处抛出（注入的 EntityManager 是 Spring 的共享代理，违例在这里已被翻译），应用服务的
+      // try/catch 才接得住、翻成 ACT_NAME_DUPLICATE；没有这一步，违例要等外层事务提交时才冒出来，
+      // 应用服务拦不住，并发的重名会变成 500（ACC-I58 的先例在事务边界之外提交，所以不需要它）。
+      entityManager.flush();
+      return managed;
+    });
   }
 
   @Override

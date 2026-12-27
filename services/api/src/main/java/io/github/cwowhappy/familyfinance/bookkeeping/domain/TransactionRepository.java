@@ -51,8 +51,8 @@ public interface TransactionRepository {
 
   /**
    * 期初日期要挪到 {@code openingDate} 时受影响的交易（FS-ACT-02 异常第 1 条，ACT-I33 的口径）：
-   * 记到这个账户（转出或转入都算）、不含已删除、交易日期晚于 {@code openingDate} 的交易， 按交易日期正序、同一天按标识正序取前 {@code limit} 条；{@code
-   * total} 是符合条件的总数（明细只列最早的几笔， 总 message 里要写明一共多少笔）。
+   * 记到这个账户（转出或转入都算）、不含已删除、交易日期早于 {@code openingDate} 的交易——期初日期挪过去之后它们会违反“交易日期不能早于期初日期”。
+   * 按交易日期正序、同一天按标识正序取前 {@code limit} 条；{@code total} 是符合条件的总数（明细只列最早的几笔， 总 message 里要写明一共多少笔）。
    */
   TransactionPage findAffectedByOpeningDate(
       UUID ledgerId, UUID accountId, LocalDate openingDate, int limit);

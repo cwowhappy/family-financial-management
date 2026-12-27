@@ -6,6 +6,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.AccountResp
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CreateAccountRequest;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.UpdateAccountRequest;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -56,7 +57,9 @@ public class AccountController {
    * @param ledgerId 账本的标识，从路径里取
    * @param includeArchived 列表里含不含已归档的账户，默认不含
    * @return 账户的列表和两项合计
+   *     <p>operationId 显式声明：不占“list”这个名字，账本和会话的列表接口生成的 {@code operationId} 就不会被顺延改名（API-C01）。
    */
+  @Operation(operationId = "listAccounts")
   @GetMapping(PATH_ACCOUNTS)
   public AccountListResponse list(
       CurrentUser current,
@@ -92,6 +95,7 @@ public class AccountController {
    * @param accountId 账户的标识，从路径里取
    * @return 账户
    */
+  @Operation(operationId = "getAccount")
   @GetMapping(PATH_ACCOUNT)
   public AccountResponse detail(
       CurrentUser current, @PathVariable UUID ledgerId, @PathVariable UUID accountId) {

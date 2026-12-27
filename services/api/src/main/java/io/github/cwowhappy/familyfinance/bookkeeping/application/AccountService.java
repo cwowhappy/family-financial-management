@@ -20,6 +20,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccountErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccountException;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.AccountBalanceDomainService;
+import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerResponse;
@@ -67,6 +68,9 @@ public class AccountService {
 
   private final LedgerService ledgerService;
 
+  /** 币种小数位的只读查询（决策 12）：明细里金额按它显示（设计 2.3 节的例子是 “12.50”）。 */
+  private final CurrencyQueryService currencies;
+
   private final AccountBalanceDomainService balances;
 
   private final UuidV7Generator idGenerator;
@@ -80,6 +84,7 @@ public class AccountService {
       CategoryRepository categories,
       LedgerAccessService ledgerAccess,
       LedgerService ledgerService,
+      CurrencyQueryService currencies,
       AccountBalanceDomainService balances,
       UuidV7Generator idGenerator,
       Clock clock) {
@@ -88,6 +93,7 @@ public class AccountService {
     this.categories = categories;
     this.ledgerAccess = ledgerAccess;
     this.ledgerService = ledgerService;
+    this.currencies = currencies;
     this.balances = balances;
     this.idGenerator = idGenerator;
     this.clock = clock;
@@ -113,7 +119,7 @@ public class AccountService {
     AccountType type = request.type() != null ? request.type() : AccountType.DEBIT_CARD;
     String currency = request.currency() != null ? request.currency() : ledger.baseCurrency();
     if (!ledger.enabledCurrencies().contains(currency)) {
-      throw new FundAccountException(FundAccountErrorCode.ACT_CURRENCY_NOT_ENABLED, "账本还没有启用这个币种");
+      throw currencyNotEnabled();
     }
     // 排序和重名共用一次查询：全部账户（含已归档），名称重名也含已归档的（FS-ACT-01 异常第 1 条）
     List<Account> existing = accounts.findAllByLedgerId(ledgerId, true);
@@ -186,8 +192,15 @@ public class AccountService {
       throw duplicateName();
     }
     boolean hasTransactions = transactions.existsByAccount(ledgerId, accountId);
-    if (request.type() != account.getType()
-        || !request.currency().equals(account.getCurrencyCode())) {
+    boolean currencyChanged = !request.currency().equals(account.getCurrencyCode());
+    if (request.type() != account.getType() || currencyChanged) {
+      // 币种要改时核对它是账本启用的币种（FS-ACT-01 输入字段，设计 2.1 节 PUT 的错误码“同上”）；币种没变不查。
+      // 有交易时改币种本身就过不去（ACT-R01），让聚合的 ACT_TYPE_OR_CURRENCY_LOCKED 说话（ACT-I31 的口径）
+      if (currencyChanged
+          && !hasTransactions
+          && !ledgerService.getLedger(ledgerId).enabledCurrencies().contains(request.currency())) {
+        throw currencyNotEnabled();
+      }
       account.changeTypeAndCurrency(
           request.type(),
           request.currency(),
@@ -216,7 +229,12 @@ public class AccountService {
       changeOpeningChecked(
           account, ledgerId, accountId, request.openingBalance(), request.openingDate(), now);
     }
-    accounts.save(account);
+    try {
+      accounts.save(account);
+    } catch (DataIntegrityViolationException e) {
+      // 唯一约束兜底：并发把名称改成另一个账户的名称，翻成 ACT_NAME_DUPLICATE（照 create 的写法）
+      throw duplicateName();
+    }
     return AccountResponse.of(
         account,
         hasTransactions,
@@ -341,7 +359,10 @@ public class AccountService {
         now);
   }
 
-  /** 期初日期晚于已有的交易：明细里每笔受影响的交易一项（日期、金额、分类名，转账写转入账户的名称）， 总 message 写明一共多少笔（ACT-I33、I33a 的形状）。 */
+  /**
+   * 期初日期晚于已有的交易：明细里每笔受影响的交易一项（日期、金额、分类名，转账写转入账户的名称）， 总 message 写明一共多少笔（ACT-I33、I33a 的形状）。 受影响的 =
+   * 交易日期早于新的期初日期的那几笔（挪过去之后它们违反“交易日期不能早于期初日期”）。
+   */
   private FundAccountException openingAfterTransactions(
       UUID ledgerId, UUID accountId, LocalDate openingDate) {
     TransactionPage affected =
@@ -361,7 +382,7 @@ public class AccountService {
         FundAccountErrorCode.ACT_OPENING_DATE_AFTER_TRANSACTIONS, message, details);
   }
 
-  /** 一笔受影响的交易的说明：“日期 类型 金额 分类名”，转账的分类名位置写转入账户的名称。 */
+  /** 一笔受影响的交易的说明：“日期 类型 金额 分类名”，转账的分类名位置写转入账户的名称。 金额按账户币种的小数位显示（设计 2.3 节的例子：“12.50”，决策 12）。 */
   private String describe(Transaction transaction, UUID ledgerId) {
     String subject;
     if (transaction.getType() == TransactionType.TRANSFER) {
@@ -379,11 +400,16 @@ public class AccountService {
               .map(Category::getName)
               .orElse("");
     }
+    // 金额的小数位不在 bookkeeping 里写死，按币种字典的规矩显示（决策 12）；记账时小数位已经核过，setScale 不会丢精度
     return transaction.getTransactionDate()
         + " "
         + typeName(transaction.getType())
         + " "
-        + transaction.getAmount().amount().stripTrailingZeros().toPlainString()
+        + transaction
+            .getAmount()
+            .amount()
+            .setScale(currencies.decimalsOf(transaction.getAmount().currency()))
+            .toPlainString()
         + " "
         + subject;
   }
@@ -418,6 +444,11 @@ public class AccountService {
   /** 名称重复的异常（FS-ACT-01 异常第 1 条）。 */
   private static FundAccountException duplicateName() {
     return new FundAccountException(FundAccountErrorCode.ACT_NAME_DUPLICATE, "这个名称已经有账户在用了");
+  }
+
+  /** 币种不在账本启用的列表里（FS-ACT-01 输入字段“币种”）。 */
+  private static FundAccountException currencyNotEnabled() {
+    return new FundAccountException(FundAccountErrorCode.ACT_CURRENCY_NOT_ENABLED, "账本还没有启用这个币种");
   }
 
   /** 账户不在路径里的账本：404，响应里没有任何数据（设计 2.5 节）。 */
