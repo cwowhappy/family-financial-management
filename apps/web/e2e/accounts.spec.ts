@@ -136,11 +136,24 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.getByText("现金账户余额合计 1,500.00")).toBeVisible();
 
-    // 流水列表里点这一笔进详情，把金额改成 800
+    // 流水列表里点这一笔进详情，先只改备注保存一次：接口从数据库读出的
+    // 金额带着列的小数位（这里是 "500.0000"），不改金额直接保存也要能过
+    // 表单自己的“小数最多两位”的校验（真实浏览器里发现的缺陷）
     await page.getByRole("link", { name: "流水", exact: true }).click();
     await expect(page.getByText("共 1 笔")).toBeVisible();
     const entryRow = page.getByRole("link").filter({ hasText: "工资收入" });
     await entryRow.click();
+    await page.getByLabel("备注").fill("改过备注");
+    await page.getByRole("button", { name: "保存" }).click();
+
+    // 回到流水：这一行的备注变了，金额还是原来的 500.00
+    await expect(page).toHaveURL(/\/transactions$/);
+    const savedRow = page.getByRole("link").filter({ hasText: "工资收入" });
+    await expect(savedRow).toContainText("改过备注");
+    await expect(savedRow).toContainText("500.00");
+
+    // 再进详情，把金额改成 800
+    await savedRow.click();
     await page.getByLabel("金额").fill("800");
     await page.getByRole("button", { name: "保存" }).click();
 
