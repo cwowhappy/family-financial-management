@@ -186,31 +186,28 @@ export function AccountForm({
       openingBalance: values.openingBalance,
       openingDate: values.openingDate,
     };
+    // 条款字段只在信用卡的请求里出现：从信用卡改成别的类型时正文里不带
+    // （缺省的比例（选填）由接口按 10% 补，空着就不传）
+    const creditTerms = isCredit
+      ? {
+          creditLimit: values.creditLimit,
+          statementDay: Number(values.statementDay),
+          dueDay: Number(values.dueDay),
+          ...(values.minPaymentRatio?.trim()
+            ? { minPaymentRatio: ratioOf(values.minPaymentRatio) }
+            : {}),
+        }
+      : {};
     try {
       if (mode === "create") {
-        const body: CreateAccountRequest = { ...shared };
-        if (isCredit) {
-          body.creditLimit = values.creditLimit;
-          body.statementDay = Number(values.statementDay);
-          body.dueDay = Number(values.dueDay);
-          if (values.minPaymentRatio?.trim()) {
-            body.minPaymentRatio = ratioOf(values.minPaymentRatio);
-          }
-        }
+        const body: CreateAccountRequest = { ...shared, ...creditTerms };
         await createAccount(ledger.id, body);
       } else {
         const body: UpdateAccountRequest = {
           ...shared,
           sortOrder: Number(values.sortOrder),
+          ...creditTerms,
         };
-        if (isCredit) {
-          body.creditLimit = values.creditLimit;
-          body.statementDay = Number(values.statementDay);
-          body.dueDay = Number(values.dueDay);
-          if (values.minPaymentRatio?.trim()) {
-            body.minPaymentRatio = ratioOf(values.minPaymentRatio);
-          }
-        }
         await updateAccount(ledger.id, account.id, body);
       }
       // 成功后回到账户管理，刷新让服务端重新取数（设计 4.2）
