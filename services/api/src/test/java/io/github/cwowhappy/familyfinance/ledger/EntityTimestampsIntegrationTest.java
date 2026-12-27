@@ -96,14 +96,6 @@ class EntityTimestampsIntegrationTest extends AbstractIntegrationTest {
         id.toString());
   }
 
-  /** 某张表里一行（按 id 查）的 updated_at。 */
-  private Instant updatedAtOf(String table, UUID id) {
-    return jdbcTemplate.queryForObject(
-        "SELECT updated_at FROM " + table + " WHERE id = ?::uuid",
-        (rs, rowNum) -> rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
-        id.toString());
-  }
-
   /** 某张表里按归属列查出的所有行的 created_at。 */
   private List<Instant> createdAtsOf(String table, String ownerColumn, UUID ownerId) {
     return jdbcTemplate.query(
