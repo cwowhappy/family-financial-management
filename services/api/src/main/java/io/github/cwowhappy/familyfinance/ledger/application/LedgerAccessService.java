@@ -48,8 +48,32 @@ public class LedgerAccessService {
     if (ledger == null) {
       return false;
     }
+    // 角色直接用已经取到的账本判，不再回头按标识再查一次账本
     return permissionMatrix.allows(
-        ledger.getType(), roleOf(userId, ledgerId).orElse(null), permission);
+        ledger.getType(), roleIn(ledger, userId).orElse(null), permission);
+  }
+
+  /**
+   * 判定权限并返回通过判定的账本：一次查询同时完成“有没有权限”和“把账本取出来”， 给同一个请求里两步并成一步的调用方用（账本详情）。
+   *
+   * <p>判定和 {@link #requireAccess} 完全一样：账本不存在、这个用户没有角色、角色不够， 抛的都是 {@link
+   * LedgerAccessDeniedException}（接口设计 4.3 节），不泄露账本是否存在。 返回的是领域对象 {@code Ledger}，所以只给 ledger
+   * 模块内部用——别的模块只能调用这个模块的应用层， 而它们引用不了 ledger 的领域类型（代码规范 3.4，由架构规则强制）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   * @param permission 这次操作需要的权限
+   * @return 通过判定的账本
+   */
+  @Transactional(readOnly = true)
+  public Ledger accessibleLedger(UUID userId, UUID ledgerId, LedgerPermission permission) {
+    Ledger ledger = ledgers.findById(ledgerId).orElse(null);
+    if (ledger == null
+        || !permissionMatrix.allows(
+            ledger.getType(), roleIn(ledger, userId).orElse(null), permission)) {
+      throw new LedgerAccessDeniedException();
+    }
+    return ledger;
   }
 
   /**

@@ -1,6 +1,5 @@
 package io.github.cwowhappy.familyfinance.ledger.api;
 
-import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerSelectionService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerListResponse;
@@ -14,8 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 账本的接口（设计 2.2 节）。这个 feature 只有列表和详情两个读取的接口—— 首版不能新建、修改、删除账本，没有的方法是 405（FS-ACC-07 异常第 2 条）。
  *
- * <p>权限的校验在用例层再判一次（安全设计 4.2 节）：列表只查自己的账本， 详情先过 {@link LedgerAccessService} 的统一校验，不存在和无权访问都是同一个
- * 403（GR-02、GR-03）。
+ * <p>权限的校验在用例层再判一次（安全设计 4.2 节）：列表只查自己的账本， 详情经 {@code LedgerService.getLedgerFor}
+ * 判过权限再取，不存在和无权访问都是同一个 403（GR-02、GR-03）。
  */
 @RestController
 public class LedgerController {
@@ -30,15 +29,10 @@ public class LedgerController {
 
   private final LedgerSelectionService ledgerSelectionService;
 
-  private final LedgerAccessService ledgerAccessService;
-
   public LedgerController(
-      LedgerService ledgerService,
-      LedgerSelectionService ledgerSelectionService,
-      LedgerAccessService ledgerAccessService) {
+      LedgerService ledgerService, LedgerSelectionService ledgerSelectionService) {
     this.ledgerService = ledgerService;
     this.ledgerSelectionService = ledgerSelectionService;
-    this.ledgerAccessService = ledgerAccessService;
   }
 
   /**
@@ -55,7 +49,7 @@ public class LedgerController {
   }
 
   /**
-   * 账本的详情：先过统一的访问校验（GR-02、GR-03；接口设计 4.3 节），通过之后才读。
+   * 账本的详情：判权限和取账本由应用服务一次完成（GR-02、GR-03；接口设计 4.3 节）， 不存在和无权访问都是同一个 403。
    *
    * @param current 当前的用户
    * @param ledgerId 账本的标识，从路径里取（接口设计 2.1 节第 3 条）
@@ -63,7 +57,6 @@ public class LedgerController {
    */
   @GetMapping(PATH_LEDGER)
   public LedgerResponse detail(CurrentUser current, @PathVariable UUID ledgerId) {
-    ledgerAccessService.requireRead(current.userId(), ledgerId);
-    return ledgerService.getLedger(ledgerId);
+    return ledgerService.getLedgerFor(current.userId(), ledgerId);
   }
 }

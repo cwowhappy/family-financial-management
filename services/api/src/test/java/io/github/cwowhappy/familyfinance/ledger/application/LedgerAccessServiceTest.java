@@ -107,10 +107,33 @@ class LedgerAccessServiceTest {
     assertThat(service.roleOf(ZHANG, q)).isEmpty();
   }
 
-  /** 账本仓储的替身：账本放在内存的表里。 */
+  @Test
+  @DisplayName("判一次权限只查一次账本：取到的账本直接用来定角色，不回头再查")
+  void accessCheckQueriesTheLedgerOnce() {
+    service.canAccess(ZHANG, p, LedgerPermission.READ);
+    assertThat(ledgers.findByIdCalls()).isEqualTo(1);
+
+    ledgers.resetFindByIdCalls();
+    service.requireAccess(ZHANG, p, LedgerPermission.READ);
+    assertThat(ledgers.findByIdCalls()).isEqualTo(1);
+  }
+
+  /** 账本仓储的替身：账本放在内存的表里，findById 记下被调用的次数。 */
   private static final class StubLedgerRepository implements LedgerRepository {
 
     private final Map<UUID, Ledger> rows = new HashMap<>();
+
+    private int findByIdCalls;
+
+    /** findById 被调用的次数（核对权限判定的查询次数用）。 */
+    int findByIdCalls() {
+      return findByIdCalls;
+    }
+
+    /** 把 findById 的计数清零。 */
+    void resetFindByIdCalls() {
+      findByIdCalls = 0;
+    }
 
     /** 造一本个人账本放进表里（归属用户就是创建人），返回标识。 */
     UUID putPersonal(UUID id, UUID ownerUserId) {
@@ -126,6 +149,7 @@ class LedgerAccessServiceTest {
 
     @Override
     public Optional<Ledger> findById(UUID id) {
+      findByIdCalls++;
       return Optional.ofNullable(rows.get(id));
     }
 
