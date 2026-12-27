@@ -1520,7 +1520,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
     }
   }
 
-  /** 对同一个账本把六个写接口各发一个带指定请求头的请求（@code headers）， 返回按新建、编辑、隐藏、取消隐藏、合并、删除排序的响应数组； 数据有没有变化由调用方核对。 */
+  /** 对同一个账本把六个写接口各发一个带指定请求头的请求（{@code headers}）， 返回按新建、编辑、隐藏、取消隐藏、合并、删除排序的响应数组； 数据有没有变化由调用方核对。 */
   private HttpResponse<String>[] crossSiteWrites(Map<String, String> headers) throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("catw" + suffix());
     UUID coffee = createCategory(account, Map.of("type", "EXPENSE", "name", "咖啡")).id();
