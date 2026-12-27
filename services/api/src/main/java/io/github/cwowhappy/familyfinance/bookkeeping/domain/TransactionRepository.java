@@ -69,8 +69,10 @@ public interface TransactionRepository {
    * 把 {@code fromCategoryId} 名下的交易全部改归 {@code toCategoryId}（合并分类，F-003 设计 1.4 节；决策 05）：
    * 含已删除但还没清除的（条件里不过滤 {@code deletedAt}，F-002 遗留的“已删除的交易”一条），返回改了几笔。
    *
-   * <p>批量更新（{@code @Modifying} 的 JPQL）绕过持久化上下文：这个方法所在的事务里， 不要把 {@link Transaction}
-   * 的聚合当成最新的来读——要最新值就从数据库再读，或者用返回的行数而不是聚合的字段（合并的编排 Task 6 会用到）。
+   * <p>批量更新（{@code @Modifying} 的 JPQL）绕过持久化上下文，所在事务的两侧都要守： 读侧——不要把 {@link Transaction}
+   * 的聚合当成最新的来读，要最新值就从数据库再读，或者用返回的行数而不是聚合的字段（合并的编排 Task 6 会用到）； 写侧——不要在同一个事务里先改动并保存 {@link
+   * Transaction} 的聚合再调批量更新：挂着的写要等提交时才刷出去（{@code @Modifying} 默认不先 flush）， 会把批量更新刚写的行又盖回去（按设计，
+   * 合并和重算只经批量更新碰交易的行，所以不加 {@code flushAutomatically}）。
    */
   int recategorize(UUID ledgerId, UUID fromCategoryId, UUID toCategoryId);
 
