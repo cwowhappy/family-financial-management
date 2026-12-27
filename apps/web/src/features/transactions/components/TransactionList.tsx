@@ -7,7 +7,7 @@ import type {
   TransactionResponse,
 } from "@/lib/api/types.gen";
 import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type-names";
-import { type TransactionSearch } from "../search-params";
+import { toHref, type TransactionSearch } from "../search-params";
 import { transferSign } from "../transfer-direction";
 import { TransactionAmount } from "./TransactionAmount";
 import { TransactionPagination } from "./TransactionPagination";
@@ -34,6 +34,17 @@ import { TransactionPagination } from "./TransactionPagination";
 function recordEntryHref(): string {
   const query = new URLSearchParams({ next: "/transactions" });
   return `/transactions/new?${query.toString()}`;
+}
+
+/**
+ * 指向详情的链接（需求第 43 条，评审 H）：列表带了条件时把列表的地址编码进
+ * `next`，保存、删除之后回到带条件的列表；地址就是 `/transactions`（没有任何
+ * 条件、第 1 页）时保持原样、不带 `next`。
+ */
+function detailHref(id: string, listHref: string): string {
+  return listHref === "/transactions"
+    ? `/transactions/${id}`
+    : `/transactions/${id}?next=${encodeURIComponent(listHref)}`;
 }
 
 /** 列表的一行：日期、类型、分类（转账是两个账户）、账户、备注在左，金额和本金标记在右。 */
@@ -130,6 +141,7 @@ export function TransactionList({
       </Card>
     );
   }
+  const listHref = toHref(search);
   return (
     <Card title="流水">
       <Flex vertical gap={16}>
@@ -139,7 +151,7 @@ export function TransactionList({
           rowKey="id"
           virtual={false}
           itemRender={(transaction) => (
-            <Link href={`/transactions/${transaction.id}`}>
+            <Link href={detailHref(transaction.id, listHref)}>
               <TransactionRow
                 transaction={transaction}
                 accountIds={accountIds}

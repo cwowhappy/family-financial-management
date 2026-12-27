@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readSearch, type TransactionSearch } from "../search-params";
+import { readSearch, toHref, type TransactionSearch } from "../search-params";
 import { aTransaction, aTransactionListResponse } from "../test-fixtures";
 import { TransactionList } from "./TransactionList";
 
@@ -256,5 +256,48 @@ describe("流水列表（WEB-U11）", () => {
     expect(decodeURIComponent(push.mock.calls[0][0])).toBe(
       `/transactions?q=午饭&accountId=0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50`,
     );
+  });
+});
+
+describe("流水列表的详情链接（需求第 43 条，评审 H）", () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  it("列表带了条件时，行链接把列表的地址编码进 next，保存或删除后回到带条件的列表（评审 H）", () => {
+    const { income } = theThreeTransactions();
+    const search = aSearch({
+      keyword: "午饭",
+      accountIds: ["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"],
+      page: 2,
+    });
+    renderList(
+      <TransactionList
+        list={aTransactionListResponse([income], 2, 50, 1)}
+        accountIds={["0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50"]}
+        hasUserFilter
+        search={search}
+      />,
+    );
+
+    expect(detailLinks().map((link) => link.getAttribute("href"))).toEqual([
+      `/transactions/${income.id}?next=${encodeURIComponent(toHref(search))}`,
+    ]);
+  });
+
+  it("列表没有任何条件（地址就是 /transactions）时，行链接保持原样、不带 next（评审 H）", () => {
+    const { income } = theThreeTransactions();
+    renderList(
+      <TransactionList
+        list={aTransactionListResponse([income], 1, 50, 1)}
+        accountIds={[]}
+        hasUserFilter={false}
+        search={aSearch()}
+      />,
+    );
+
+    expect(detailLinks().map((link) => link.getAttribute("href"))).toEqual([
+      `/transactions/${income.id}`,
+    ]);
   });
 });

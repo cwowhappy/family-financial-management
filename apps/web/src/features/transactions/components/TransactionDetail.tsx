@@ -7,6 +7,7 @@ import { useCurrentLedger } from "@/features/app-shell/components/current-ledger
 import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type-names";
 import { ApiError } from "@/lib/api-client";
 import { formatAmount } from "@/lib/format-amount";
+import { safeNextPath } from "@/lib/routing";
 import type {
   AccountResponse,
   CategoryResponse,
@@ -20,16 +21,19 @@ import { TransactionForm } from "./TransactionForm";
  * 流水的详情、编辑和删除（设计 4.2、FS-TXN-06）：上面是这一笔的字段
  * （日期、类型、分类或两个账户、账户、金额、备注、本金），下面是编辑表单
  * （类型不能改）和删除——删除是逻辑删除，先确认再调接口（WEB-U12），失败时
- * 把接口的说明显示在按钮旁边。
+ * 把接口的说明显示在按钮旁边。`next` 是列表放进地址里的返回地址（需求第 43
+ * 条）：保存、删除成功后回到那里，不是站内路径或缺省时回 `/transactions`。
  */
 export function TransactionDetail({
   transaction,
   accounts,
   categories,
+  next,
 }: {
   transaction: TransactionResponse;
   accounts: AccountResponse[];
   categories: CategoryResponse[];
+  next?: string;
 }) {
   const ledger = useCurrentLedger();
   const router = useRouter();
@@ -41,8 +45,9 @@ export function TransactionDetail({
     setDeleteError(null);
     try {
       await deleteTransaction(ledger.id, transaction.id);
-      // 成功后回到流水列表，刷新让服务端重新取数，这一笔从列表里消失
-      router.push("/transactions");
+      // 成功后回到流水列表（带了 next 时是带条件的列表地址），刷新让服务端
+      // 重新取数，这一笔从列表里消失
+      router.push(safeNextPath(next, "/transactions"));
       router.refresh();
     } catch (error) {
       setDeleteError(
@@ -107,6 +112,7 @@ export function TransactionDetail({
             transaction={transaction}
             accounts={accounts}
             categories={categories}
+            next={next}
           />
           <Flex align="center" gap={16}>
             <Popconfirm

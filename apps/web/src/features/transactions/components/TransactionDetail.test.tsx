@@ -456,3 +456,71 @@ describe("流水详情（WEB-U12、WEB-U19）", () => {
     expect(push).not.toHaveBeenCalled();
   });
 });
+
+describe("详情之后回到带条件的列表（需求第 43 条，评审 H）", () => {
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  it("保存成功后回到 next 指的列表地址（评审 H）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        next="/transactions?q=午饭&page=2"
+      />,
+    );
+
+    await changeAmountAndSave(user, "15");
+
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/transactions?q=午饭&page=2"),
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("删除成功后回到 next 指的列表地址（评审 H）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(deleteTransaction).mockResolvedValue(undefined);
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        next="/transactions?q=午饭"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(await screen.findByRole("button", { name: "确认删除" }));
+
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/transactions?q=午饭"),
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("next 是站外地址时照 safeNextPath 的口径回退到 /transactions（评审 H）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        next="https://evil.example.com/list"
+      />,
+    );
+
+    await changeAmountAndSave(user, "15");
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
