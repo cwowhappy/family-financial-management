@@ -5,11 +5,11 @@
 | 中文名称 | 资金账户与记账 |
 | 一句话说明 | 用户在个人账本里添加资金账户、填期初余额，记收入、支出和转账，修改和删除流水，在首页看到每个账户和全部账户的余额 |
 | 所属的里程碑 | M1 基础记账 |
-| 状态 | 开发中 |
+| 状态 | 测试中 |
 | 涉及的产品模块 | 资金账户；收支管理 |
 | 涉及的代码库 | `apps/web`、`services/api` |
 | 关联的 issue | [#14](https://github.com/cwowhappy/family-financial-management/issues/14) |
-| 关联的 PR | 还没有，开发完成后开 |
+| 关联的 PR | [#23](https://github.com/cwowhappy/family-financial-management/pull/23)（已合并，2026-12-27） |
 
 各份文档的入口：
 
