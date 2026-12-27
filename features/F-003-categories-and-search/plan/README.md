@@ -182,7 +182,7 @@ public class Category {
 
 public class CategoryPolicyDomainService {   // 跨聚合的规则；账本的分类由调用方一次读出来整份传入，这里不查库
   public void checkParent(Category category, UUID newParentId, List<Category> ledgerCategories);
-      // 不在账本里、类型不一致：CAT_PARENT_NOT_USABLE；是自己或自己的下级：CAT_PARENT_CYCLE；挂上去超过三级：CAT_DEPTH_EXCEEDED
+      // 不在账本里、类型不一致：CAT_PARENT_NOT_USABLE；是自己或自己的下级：CAT_PARENT_CYCLE；挂上去之后自己或自己的下级超过三级：CAT_DEPTH_EXCEEDED（执行 Task 3 时更正：原文写“挂上去超过三级”，只看了新父分类的深度，漏了带着下级挪动的情形——需求第 8 条“造成超过三级”）
   public void checkName(Category category, List<Category> ledgerCategories);            // 同一父分类（一级用空比）、同一类型下重名，不分状态：CAT_NAME_DUPLICATE；排除自己
   public void checkNoActiveChildren(Category category, List<Category> ledgerCategories); // 有状态正常的下级：CAT_HAS_CHILDREN
   public void checkNoChildren(Category category, List<Category> ledgerCategories);       // 有下级（任何状态）：CAT_HAS_CHILDREN
