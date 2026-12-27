@@ -17,6 +17,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.Transaction
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
@@ -195,7 +196,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(response.statusCode()).isEqualTo(201);
     CategoryResponse body = http.read(response, CategoryResponse.class);
     assertThat(body.parentId()).isEqualTo(dining);
-    assertThat(body.icon()).contains("coffee");
+    assertThat(body.icon()).isEqualTo("coffee");
     assertThat(body.sortOrder()).isEqualTo(1);
   }
 
@@ -439,7 +440,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(response.statusCode()).isEqualTo(200);
     CategoryResponse body = http.read(response, CategoryResponse.class);
     assertThat(body.name()).isEqualTo("咖啡豆");
-    assertThat(body.icon()).contains("coffee");
+    assertThat(body.icon()).isEqualTo("coffee");
     assertThat(body.isPrincipalFlow()).isTrue();
     assertThat(body.type()).isEqualTo(CategoryType.EXPENSE);
     assertThat(body.status()).isEqualTo(CategoryStatus.ACTIVE);
@@ -1174,19 +1175,33 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("来源没有正常的下级之后，目标是来源隐藏了的下级：422 CAT_MERGE_TARGET_INVALID（CAT-I87）")
-  void mergeWithHiddenDescendantAsTargetIsRejected() throws Exception {
+  @DisplayName("来源没有状态正常的直接下级时，目标是保持正常的下级：422 CAT_MERGE_TARGET_INVALID，消息写明不能是下级（CAT-I87）")
+  void mergeWithActiveDescendantAsTargetIsRejected() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("catw" + suffix());
     UUID dining = presetId(account.ledgerId(), "餐饮");
     UUID breakfast =
         createCategory(account, Map.of("type", "EXPENSE", "name", "早餐", "parentId", dining)).id();
-    hide(account, breakfast);
+    UUID soymilk =
+        createCategory(account, Map.of("type", "EXPENSE", "name", "豆浆", "parentId", breakfast))
+            .id();
+    // 隐藏中间那级（早餐），让来源餐饮没有状态正常的直接下级；目标豆浆保持正常。
+    // 早餐名下有正常的豆浆，隐藏接口会按 CAT_HAS_CHILDREN 拦（那是 CAT-I60 的情形），
+    // 前置的这个状态走聚合加仓储直接落库（照 CategoryEndpointsIntegrationTest 的造数做法）
+    Category breakfastCategory =
+        categoryRepository.findAllByLedgerId(account.ledgerId()).stream()
+            .filter(candidate -> candidate.getId().equals(breakfast))
+            .findFirst()
+            .orElseThrow();
+    breakfastCategory.hide(Instant.now(clock));
+    categoryRepository.save(breakfastCategory);
 
     HttpResponse<String> response =
         http.postJson(
-            mergePath(account.ledgerId(), dining), account.token(), Map.of("targetId", breakfast));
+            mergePath(account.ledgerId(), dining), account.token(), Map.of("targetId", soymilk));
 
-    http.assertError(response, 422, "CAT_MERGE_TARGET_INVALID");
+    ErrorResponse body = http.assertError(response, 422, "CAT_MERGE_TARGET_INVALID");
+    // 目标是正常状态才走到“是下级”的分支；目标要是已隐藏的，报的是“已隐藏”，那是 CAT-I88
+    assertThat(body.message()).contains("下级");
     assertThat(categoryByName(listAll(account).items(), "餐饮").status())
         .isEqualTo(CategoryStatus.ACTIVE);
   }
@@ -1491,7 +1506,6 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
     for (HttpResponse<String> response : responses) {
       http.assertError(response, 403, "FORBIDDEN");
     }
-    assertThat(responses[3].statusCode()).isEqualTo(403);
   }
 
   @Test

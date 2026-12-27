@@ -47,7 +47,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 /**
  * 分类应用服务的用例编排（计划 Task 6）：每个公开方法第一行是权限判定、锁在读写之前（F-003 决策 04 的次序， 用 {@code InOrder} 断言， 领域服务用 {@code
- * spy} 包住真实例排进次序）、九个错误码各一条、 批量更新只在标记变了的时候调、合并的次序（改归 → 重算 → 隐藏 → 保存）、 唯一约束的违例翻成 {@code
+ * spy} 包住真实例排进次序）、九个错误码各一条、 批量更新只在标记变了的时候调、合并的次序（改归 → 重算 → 保存， 隐藏在保存之前由捕获的保存实例断言）、 唯一约束的违例翻成 {@code
  * CAT_NAME_DUPLICATE}（CAT-I28）。
  *
  * <p>仓储、{@link LedgerAccessService}、{@link TransactionRepository} 用 Mockito 替身；聚合和 {@link
@@ -130,6 +130,10 @@ class CategoryServiceTest {
     order.verify(policy).checkName(any(), any());
     order.verify(policy).nextSortOrder(any(), any());
     order.verify(categories).save(any(Category.class));
+    // 餐饮下面还没有别的下级：挂在它下面的早餐落位的排序是 1
+    ArgumentCaptor<Category> saved = ArgumentCaptor.forClass(Category.class);
+    verify(categories).save(saved.capture());
+    assertThat(saved.getValue().getSortOrder()).isEqualTo(1);
   }
 
   @Test
@@ -520,7 +524,7 @@ class CategoryServiceTest {
   // ---------------------------------------------------------------- merge
 
   @Test
-  @DisplayName("merge 次序：权限判定 → 锁来源和目标 → 读全账本 → 两项检查 → 改归 → 重算 → 隐藏 → 保存（设计 1.2 节的编排）")
+  @DisplayName("merge 次序：权限判定 → 锁来源和目标 → 读全账本 → 两项检查 → 改归 → 重算 → 保存，保存的实例已隐藏（设计 1.2 节的编排）")
   void mergeOrderIsRecategorizeApplyHideSave() {
     Category dining = presetExpense("餐饮", 1);
     dining.change(Optional.empty(), 1, "餐饮", Optional.empty(), false, true, T0);
@@ -541,6 +545,11 @@ class CategoryServiceTest {
     order.verify(transactions).recategorize(LEDGER, coffee.getId(), dining.getId());
     order.verify(transactions).applyPrincipalAmount(LEDGER, dining.getId());
     order.verify(categories).save(coffee);
+    // 隐藏没有单独的替身可排进 InOrder（hide 是聚合上的方法）：捕获保存的实例，状态已经是 HIDDEN 就证明隐藏发生在保存之前
+    ArgumentCaptor<Category> saved = ArgumentCaptor.forClass(Category.class);
+    verify(categories).save(saved.capture());
+    assertThat(saved.getValue()).isSameAs(coffee);
+    assertThat(saved.getValue().getStatus()).isEqualTo(CategoryStatus.HIDDEN);
     assertThat(response.status()).isEqualTo(CategoryStatus.HIDDEN);
     assertThat(response.id()).isEqualTo(coffee.getId());
   }

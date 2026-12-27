@@ -19,6 +19,7 @@ import io.github.cwowhappy.familyfinance.support.TestClockConfig;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -121,9 +122,15 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
           assertThat(item.status()).as("%s 的 status", item.name()).isEqualTo(CategoryStatus.ACTIVE);
           assertThat(item.parentId()).as("%s 的 parentId", item.name()).isNull();
         });
-    // 收入在前、支出在后，同一类型里按 sortOrder
-    assertThat(body.items()).extracting(CategoryResponse::type).startsWith(CategoryType.INCOME);
-    assertThat(body.items()).extracting(CategoryResponse::type).endsWith(CategoryType.EXPENSE);
+    // 收入在前、支出在后，同一类型里按 sortOrder：整条列表按类型、排序值（I05 排序值相同的再按标识）有序；
+    // 预置的收入 24 项、支出 29 项（《总览》5.1 节），收入段恰好在前 24 项
+    assertThat(body.items()).isSortedAccordingTo(listOrder());
+    assertThat(body.items().stream().filter(item -> item.type() == CategoryType.INCOME).toList())
+        .hasSize(24);
+    assertThat(body.items().stream().filter(item -> item.type() == CategoryType.EXPENSE).toList())
+        .hasSize(29);
+    assertThat(body.items().get(23).type()).isEqualTo(CategoryType.INCOME);
+    assertThat(body.items().get(24).type()).isEqualTo(CategoryType.EXPENSE);
     // 《总览》5.1 节的两个标记：餐饮两个标记都是假；利息收入、租金收入是被动收入；收回借款带本金往来
     CategoryResponse dining = categoryByName(body.items(), "餐饮");
     assertThat(dining.isPassiveIncome()).isFalse();
@@ -160,8 +167,18 @@ class CategoryEndpointsIntegrationTest extends AbstractIntegrationTest {
     CategoryResponse morningTea = categoryByName(body.items(), "早茶");
     assertThat(morningTea.isPreset()).isFalse();
     assertThat(morningTea.parentId()).isEqualTo(dining);
-    // 收入在前、支出在后，同一类型里按 sortOrder、再按标识
-    assertThat(body.items()).extracting(CategoryResponse::type).startsWith(CategoryType.INCOME);
+    // 收入在前、支出在后，同一类型里按 sortOrder、排序值相同的（餐饮和它下面的早茶都是 1）再按标识
+    assertThat(body.items()).isSortedAccordingTo(listOrder());
+  }
+
+  /**
+   * 分类列表的次序（设计 2.1 节）：类型按枚举的声明顺序（收入在前、支出在后），同一类型里按 {@code sortOrder}， 排序值相同的再按标识——整条列表是一个 {@code
+   * Comparator}，用例里对它断言有序。
+   */
+  private static Comparator<CategoryResponse> listOrder() {
+    return Comparator.comparing((CategoryResponse item) -> item.type())
+        .thenComparingInt(CategoryResponse::sortOrder)
+        .thenComparing(CategoryResponse::id);
   }
 
   @Test
