@@ -15,7 +15,11 @@ import {
 import { ACCOUNT_TYPE_NAMES } from "@/features/accounts/account-type-names";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
-import { AMOUNT_PATTERN, positiveAmount } from "@/lib/amount-rules";
+import {
+  AMOUNT_PATTERN,
+  plainAmount,
+  positiveAmount,
+} from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
   AccountResponse,
@@ -142,10 +146,15 @@ export function AccountForm({
           icon: ACCOUNT_ICONS[account.icon as AccountIconKey]
             ? (account.icon as AccountIconKey)
             : defaultIconFor(account.type),
-          openingBalance: account.openingBalance,
+          // 金额带着接口（数据库列）的小数位，先规范成表单能接受的写法再预填
+          // （否则会被自己的“小数最多两位”拦下，见 `plainAmount` 的注释）
+          openingBalance: plainAmount(account.openingBalance),
           openingDate: account.openingDate,
           sortOrder: account.sortOrder,
-          creditLimit: account.creditLimit ?? undefined,
+          creditLimit:
+            account.creditLimit == null
+              ? undefined
+              : plainAmount(account.creditLimit),
           statementDay:
             account.statementDay == null
               ? undefined

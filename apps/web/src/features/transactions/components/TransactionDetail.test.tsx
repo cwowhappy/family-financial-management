@@ -106,10 +106,48 @@ describe("流水详情（WEB-U12）", () => {
     expect(detail.getByText("餐饮")).toBeInTheDocument();
     expect(detail.getByText("-12.50")).toBeInTheDocument();
     expect(detail.getByText("午饭")).toBeInTheDocument();
-    // 编辑表单里是这一笔的原值
-    expect(screen.getByLabelText("金额")).toHaveValue("12.50");
+    // 编辑表单里是这一笔的原值（金额的预填经 plainAmount 规范写法，
+    // "12.50" 的末尾 0 被去掉，数值不变）
+    expect(screen.getByLabelText("金额")).toHaveValue("12.5");
     expect(screen.getByLabelText("交易日期")).toHaveValue("2026-12-20");
     expect(screen.getByLabelText("备注")).toHaveValue("午饭");
+  });
+
+  it("接口读出的金额带着列的小数位时，预填成表单能接受的写法（12.5000 显示成 12.5）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID, amount: "12.5000" })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    expect(screen.getByLabelText("金额")).toHaveValue("12.5");
+  });
+
+  it("不改金额只改备注也能保存：替身收到的金额是预填的写法，没有被自己的校验拦下", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID, amount: "12.5000" })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("备注"), "改过备注");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.amount).toBe("12.5");
+    expect(body.note).toBe("改过备注");
+    // 金额的输入框下没有“小数最多两位”之类的校验错误
+    const amountItem = screen.getByLabelText("金额").closest(".ant-form-item");
+    expect(
+      amountItem?.querySelector(".ant-form-item-explain-error"),
+    ).toBeNull();
   });
 
   it("改金额提交：正文的类型和原来一样，金额原样是字符串，成功后回到列表并刷新（WEB-U12）", async () => {

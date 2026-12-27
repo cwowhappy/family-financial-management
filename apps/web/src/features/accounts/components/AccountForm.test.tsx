@@ -258,6 +258,51 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16）", () => {
     expect(message.closest(".ant-alert")).toBeNull();
   });
 
+  it("接口读出的金额带着列的小数位时，预填成表单能接受的写法，不改也能保存", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateAccount).mockResolvedValue(anAccount());
+    renderForm(
+      <AccountForm
+        mode="edit"
+        account={anAccount({
+          id: ACCOUNT_ID,
+          name: "信用卡",
+          type: "CREDIT_CARD",
+          category: "CREDIT",
+          icon: "credit-card",
+          hasTransactions: true,
+          openingBalance: "1000.0000",
+          creditLimit: "10000.5000",
+          statementDay: 10,
+          dueDay: 25,
+          minPaymentRatio: "0.100000",
+          balance: null,
+          outstanding: "1000.0000",
+          usedCredit: "1000",
+          availableCredit: "9000.5000",
+        })}
+      />,
+    );
+
+    // 预填的写法：四位小数变成了表单能接受的写法；比例经 percentOf 变成百分数
+    expect(screen.getByLabelText("期初欠款")).toHaveValue("1000");
+    expect(screen.getByLabelText("额度")).toHaveValue("10000.5");
+    expect(screen.getByLabelText("最低还款额比例（%）")).toHaveValue("10");
+
+    // 什么都不改直接保存也能过校验：替身收到的就是预填的写法
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateAccount).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateAccount).mock.calls[0][2];
+    expect(body.openingBalance).toBe("1000");
+    expect(body.creditLimit).toBe("10000.5");
+    // 期初欠款、额度的输入框下都没有格式类的校验错误
+    for (const label of ["期初欠款", "额度"]) {
+      const item = screen.getByLabelText(label).closest(".ant-form-item");
+      expect(item?.querySelector(".ant-form-item-explain-error")).toBeNull();
+    }
+    expect(push).toHaveBeenCalledWith("/accounts");
+  });
+
   it("接口 reject 了不是 ApiError 的错误时，表单上方显示“请求没有成功”，按钮恢复可点（W12）", async () => {
     const user = userEvent.setup();
     let rejectSubmit!: (reason: unknown) => void;

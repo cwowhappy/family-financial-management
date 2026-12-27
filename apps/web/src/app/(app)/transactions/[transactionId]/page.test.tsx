@@ -78,8 +78,8 @@ describe("流水详情页", () => {
     expect(serverRequest).toHaveBeenCalledWith(
       `/ledgers/${LEDGER_ID}/transactions/${TXN_ID}`,
     );
-    // 详情的字段和表单的初始值都在
+    // 详情的字段和表单的初始值都在（金额的预填经 plainAmount 规范写法）
     expect(screen.getByText("午饭")).toBeInTheDocument();
-    expect(screen.getByLabelText("金额")).toHaveValue("12.50");
+    expect(screen.getByLabelText("金额")).toHaveValue("12.5");
   });
 });

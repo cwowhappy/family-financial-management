@@ -6,6 +6,7 @@ import { useState } from "react";
 import styles from "@/components/form.module.css";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type-names";
+import { plainAmount } from "@/lib/amount-rules";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
 import type {
@@ -80,7 +81,9 @@ export function TransactionForm({
 
   const initialValues: TransactionFormValues = {
     type: transaction.type,
-    amount: transaction.amount,
+    // 接口读出来的金额带着列的小数位，先规范成表单能接受的写法再预填
+    // （否则会被自己的“小数最多两位”拦下，见 `plainAmount` 的注释）
+    amount: plainAmount(transaction.amount),
     categoryId: transaction.categoryId ?? undefined,
     accountId: transaction.accountId,
     fromAccountId: transaction.accountId,
