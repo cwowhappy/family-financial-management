@@ -45,13 +45,13 @@ function categoryRow(page: Page, name: string): Locator {
   });
 }
 
-/** beforeAll 经接口注册的账号，三条用例各自经页面登录它。 */
-let credentials: { username: string; password: string };
-
 // 串行的含义和注册预算的算法见文件头：一条失败，整组在新 worker 里重跑。
 test.describe.configure({ mode: "serial" });
 
 test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
+  /** beforeAll 经接口注册的账号，三条用例各自经页面登录它。 */
+  let credentials: { username: string; password: string };
+
   test.beforeAll(async () => {
     const username = uniqueUsername("e2e");
     const password = randomPassword();
@@ -174,13 +174,15 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     const entryRow = page.getByRole("link").filter({ hasText: "记错了" });
     await expect(entryRow).toContainText("30.00");
 
-    // 从带条件的列表点进详情（行链接里带着 next）：备注显示在详情的字段里
+    // 从带条件的列表点进详情（行链接里带着 next）：备注显示在详情的字段里。
+    // 地址先变、页面内容后换，下面按“金额”定位要精确匹配——列表页的筛选栏里
+    // 也有带“金额”的输入框，子串匹配会落在旧页面上
     await entryRow.click();
     await expect(page).toHaveURL(/\/transactions\/[^/]+\?next=/);
     await expect(page.getByText("记错了")).toBeVisible();
 
     // 把金额改成 25 保存：应用自己回到带条件的列表，条件还在，这一笔是 25.00
-    await page.getByLabel("金额").fill("25");
+    await page.getByLabel("金额", { exact: true }).fill("25");
     await page.getByRole("button", { name: "保存" }).click();
     await expect(page).toHaveURL((url) =>
       Boolean(
@@ -194,7 +196,8 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
       page.getByRole("link").filter({ hasText: "记错了" }),
     ).toContainText("25.00");
 
-    // 重置之后按分类“餐饮”查询：这一笔也在
+    // 重置（用例表之外的一步：不清掉关键词的话就成了两个条件的组合查询）
+    // 之后按分类“餐饮”查询：这一笔也在
     await page.getByRole("button", { name: "重置" }).click();
     await expect(page).toHaveURL(
       (url) => url.pathname === "/transactions" && url.search === "",
@@ -214,13 +217,13 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
       ),
     );
     await expect(page.getByText("共 1 笔")).toBeVisible();
-    const categoryRow = page.getByRole("link").filter({ hasText: "记错了" });
-    await expect(categoryRow).toContainText("25.00");
+    const filteredRow = page.getByRole("link").filter({ hasText: "记错了" });
+    await expect(filteredRow).toContainText("25.00");
 
     // 清理（用例表之外的一步，见文件头）：把这笔流水删掉，账本回到只有
     // 造数账户的状态，E2E-17 的合计才是它自己记的流水。删除之后应用回到
     // 带条件的列表，显示“没有找到符合条件的结果”
-    await categoryRow.click();
+    await filteredRow.click();
     await expect(page).toHaveURL(/\/transactions\/[^/]+\?next=/);
     await page.getByRole("button", { name: "删除" }).click();
     await page.getByRole("button", { name: "确认删除" }).click();
@@ -317,6 +320,7 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     await expect(page.getByText("共 1 笔")).toBeVisible();
     await expect(transferRow).toContainText("300.00");
     await expect(transferRow).not.toContainText("-300.00");
+    await expect(transferRow).not.toContainText("+");
     await expect(
       page.getByRole("link").filter({ hasText: "工资收入" }),
     ).toHaveCount(0);

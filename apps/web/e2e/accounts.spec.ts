@@ -145,8 +145,6 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await expect(page.getByText("共 1 笔")).toBeVisible();
     const entryRow = page.getByRole("link").filter({ hasText: "工资收入" });
     await entryRow.click();
-    // 等详情页出来再操作：流水页的筛选栏（F-003）里也有带“金额”的输入框，
-    // 导航完成前就按文字定位会落在旧页面上
     await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
     await page.getByLabel("备注").fill("改过备注");
     await page.getByRole("button", { name: "保存" }).click();
@@ -157,10 +155,12 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await expect(savedRow).toContainText("改过备注");
     await expect(savedRow).toContainText("500.00");
 
-    // 再进详情，把金额改成 800
+    // 再进详情，把金额改成 800。地址先变、页面内容后换，按“金额”定位要
+    // 精确匹配：流水页的筛选栏（F-003）里也有带“金额”的输入框，子串匹配
+    // 会落在旧页面上
     await savedRow.click();
     await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
-    await page.getByLabel("金额").fill("800");
+    await page.getByLabel("金额", { exact: true }).fill("800");
     await page.getByRole("button", { name: "保存" }).click();
 
     // 流水里这一行是 800.00，首页的合计是 1,800.00
