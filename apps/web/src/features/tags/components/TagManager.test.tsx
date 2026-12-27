@@ -69,7 +69,7 @@ describe("标签管理", () => {
     expect(screen.getByRole("button", { name: "新增" })).toBeInTheDocument();
   });
 
-  it("WEB-U05：输入名称点新增后调新增的接口一次，成功后刷新服务端的取数", async () => {
+  it("WEB-U05：输入名称点新增后调新增的接口一次，成功后输入框清空并刷新服务端的取数", async () => {
     vi.mocked(createTag).mockResolvedValue(
       aTag({ id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c89", name: "可报销" }),
     );
@@ -81,6 +81,9 @@ describe("标签管理", () => {
 
     await waitFor(() => expect(createTag).toHaveBeenCalledTimes(1));
     expect(createTag).toHaveBeenCalledWith(LEDGER_ID, { name: "可报销" });
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("输入新标签的名称")).toHaveValue(""),
+    );
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
 
@@ -101,6 +104,12 @@ describe("标签管理", () => {
     expect(inputArea).toContainElement(message);
     expect(createTag).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
+
+    // 再改输入框，上一次失败的说明就撤掉（不让它一直留着）
+    await user.type(screen.getByPlaceholderText("输入新标签的名称"), "x");
+    expect(
+      screen.queryByText("已经有同名的标签，换一个名称"),
+    ).not.toBeInTheDocument();
   });
 
   it("WEB-U07：满 50 个标签时显示 50 / 50，输入框禁用并提示上限", () => {

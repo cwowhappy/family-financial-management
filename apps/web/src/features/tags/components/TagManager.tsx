@@ -137,7 +137,11 @@ export function TagManager({ tags }: { tags: TagListResponse }) {
         <Flex align="center" gap={8}>
           <Input
             value={newName}
-            onChange={(event) => setNewName(event.target.value)}
+            onChange={(event) => {
+              setNewName(event.target.value);
+              // 改了输入就撤掉上一次新增失败的说明，不让它一直留着
+              setCreateError(null);
+            }}
             placeholder={full ? "标签最多 50 个" : "输入新标签的名称"}
             disabled={full}
             style={{ width: 240 }}

@@ -116,6 +116,8 @@ describe("分类与标签管理页", () => {
       `/ledgers/${LEDGER_ID}/categories?includeHidden=true`,
     );
     expect(serverRequest).toHaveBeenCalledWith(`/ledgers/${LEDGER_ID}/tags`);
+    // 一共取三次：当前账本、分类、标签（没有多取的）
+    expect(serverRequest).toHaveBeenCalledTimes(3);
     // 分类在前、标签在后
     const categoriesTitle = screen.getByText("分类管理");
     const tagsTitle = screen.getByText("标签");

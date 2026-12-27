@@ -121,7 +121,12 @@ describe("分类管理列表", () => {
       "href",
       "/settings/categories/0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c71/edit",
     );
-    expect(screen.getAllByRole("link", { name: "合并" })).toHaveLength(4);
+    const mergeLinks = screen.getAllByRole("link", { name: "合并" });
+    expect(mergeLinks).toHaveLength(4);
+    expect(mergeLinks[0]).toHaveAttribute(
+      "href",
+      "/settings/categories/0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c71/merge",
+    );
     expect(screen.getAllByRole("button", { name: "隐藏" })).toHaveLength(4);
     // 自定义的还有「删除」：早餐、咖啡 两份；预置的 餐饮 没有
     expect(screen.getAllByRole("button", { name: "删除" })).toHaveLength(2);
