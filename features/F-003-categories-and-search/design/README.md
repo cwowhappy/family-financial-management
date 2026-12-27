@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
+| 版本 | v0.2 |
 | 日期 | 2026-12-27 |
 | 状态 | 已通过（2026-12-27） |
 
@@ -133,7 +133,7 @@ boolean existsByCategory(UUID ledgerId, UUID categoryId);
 |---|---|
 | 名称的长度和空白、支出分类不能带被动收入标记（需求 2、4） | 接口边缘的 Bean Validation；聚合里再断言一次；数据库的 `CHECK` |
 | 最多三级、父分类的类型和归属、不能成环（需求 3、8） | `CategoryPolicyDomainService.checkParent` |
-| 同一父分类下不重名（需求 2、8） | `checkName` 先查，`ux_categories_ledger_id_type_parent_id_name` 兜底；违反唯一约束时也转成 `CAT_NAME_DUPLICATE` |
+| 同一父分类下不重名（需求 2、8） | `checkName` 先查，`ux_categories_ledger_id_type_parent_id_name` 兜底；保存时唯一约束被违反也转成 `CAT_NAME_DUPLICATE`（在 `CategoryService` 里捕获，照 `AccountService` 处理 `ACT_NAME_DUPLICATE` 的写法；`GlobalExceptionHandler` 不认识模块专用的码，不在那里转） |
 | 隐藏和合并前先处理下级、取消隐藏的次序、删除的条件（需求 12、14、18、20 到 22） | `CategoryPolicyDomainService` 的各个检查，由 `CategoryService` 在锁住之后调用 |
 | 合并的类型、目标、不是下级（需求 16） | `checkMergeTarget` |
 | 改标记后的重算（需求 23、24） | `CategoryService.update`、`merge` 调 `TransactionRepository` 的批量更新；被动收入没有落库的字段，不用重算 |
@@ -286,7 +286,21 @@ boolean existsByCategory(UUID ledgerId, UUID categoryId);
 ### 4.3 数据怎么取、怎么改
 
 - 页面照旧是服务端取数：流水页从地址栏读条件，补上默认的日期范围，拼接口的查询串；三个请求并行发。
-- 读地址栏的参数统一成一个公共的读法（`src/lib/query-params.ts`）：只该有一个值的参数取第一个（F-002 遗留第 7 条），可重复的参数全收。
+- 读地址栏的参数统一成一个公共的读法（`src/lib/query-params.ts`）：只该有一个值的参数取第一个（F-002 遗留第 7 条），可重复的参数全收。地址栏的参数名：
+
+| 参数 | 能否重复 | 含义 |
+|---|---|---|
+| `q` | 否 | 关键词 |
+| `from`、`to` | 否 | 交易日期的闭区间 |
+| `range` | 否 | `all` 表示不限日期（“全部”） |
+| `type` | 是 | 交易类型 |
+| `min`、`max` | 否 | 金额的闭区间 |
+| `category` | 是 | 分类 |
+| `accountId` | 是 | 资金账户（沿用 F-002 的名字，从账户页进来的链接不用改） |
+| `principal` | 否 | `true`、`false` |
+| `page` | 否 | 页码 |
+
+  地址栏里不带 `from`、`to`、`range` 时页面补上本月（决策 06）。
 - 筛选栏是客户端组件，提交时 `router.push` 到带条件的地址；翻页的组件把条件原样带上，只换 `page`。
 - 改数据的动作（隐藏、取消隐藏、删除、标签的新增、改名、删除）成功后 `router.refresh()`，让服务端页面重新取数；失败时把接口的说明显示在旁边。分类与标签管理页是第三个带“动作失败”状态的列表，出现时和账户的两处收拢（F-002 遗留第 10 条）。
 - 表单（新增、编辑、合并分类）的提交用公共的 `useFormSubmit`（第 5 章第 1 条）。

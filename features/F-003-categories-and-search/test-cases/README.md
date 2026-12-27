@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
+| 版本 | v0.2 |
 | 日期 | 2026-12-27 |
 | 状态 | 已通过（2026-12-27）
 
@@ -13,7 +13,7 @@
 | 文档 | 版本 |
 |---|---|
 | [需求规格](../requirements/README.md) | v0.1（已通过） |
-| [技术设计](../design/README.md) | v0.1（已通过） |
+| [技术设计](../design/README.md) | v0.2（已通过） |
 | [技术决策记录](../adr/README.md) | v0.1（已通过） |
 
 功能点：FS-TXN-02、FS-TXN-05、FS-SET-02。用户故事：US-TXN-02、US-TXN-04、US-SET-02。操作流程：F-03 的第 7 步（记错时在流水列表里找到那一笔并修改）。
@@ -24,13 +24,13 @@
 
 | 文档 | 内容 | 数量 |
 |---|---|---|
-| [分类与标签](分类与标签.md) | `Category`、`Tag` 的规则，分类的领域服务，分类的 7 个接口，标签的 4 个接口，`categories`、`tags` 的约束，合并和重算的批量更新，行锁 | 131 |
+| [分类与标签](分类与标签.md) | `Category`、`Tag` 的规则，分类的领域服务，分类的 7 个接口，标签的 4 个接口，`categories`、`tags` 的约束，合并和重算的批量更新，行锁 | 132 |
 | [流水查找](流水查找.md) | 关键词的规范化，流水列表的筛选参数、排序和合计，合计用的金额 | 29 |
 | [页面、端到端与手工验收](页面、端到端与手工验收.md) | 页面的规则，`useFormSubmit`，三条端到端用例，产品负责人手工核对的验收要点 | 38 |
 
 ## 3. 验收标准到用例的对照
 
-需求规格的 53 条验收标准，每条都有落点。
+需求规格的 53 条验收标准，每条都有落点。共 199 条（v0.2：独立预审后更正了 10 处、补了 1 条，见[用例评审](评审.md)）。
 
 | 验收标准 | 自动化的用例 | 手工验收 |
 |---|---|---|
@@ -80,7 +80,7 @@
 | 44 分类选项到三级 | WEB-U20 | MAN-24 |
 | 45 上次使用的分类被隐藏或合并 | CAT-I64、CAT-I93 | 无 |
 | 46 编辑分类已隐藏的流水 | CAT-I65、WEB-U20 | MAN-24 |
-| 47 只作用于自己的账本 | CAT-I03、CAT-I12、CAT-I18、CAT-I33、CAT-I57、CAT-I82、CAT-I99、TAG-I03、TAG-I13、SRCH-I28、WEB-U29 | 无 |
+| 47 只作用于自己的账本 | CAT-I03、CAT-I12、CAT-I18、CAT-I33、CAT-I51、CAT-I57、CAT-I82、CAT-I99、TAG-I03、TAG-I13、SRCH-I28、WEB-U29 | 无 |
 | 48 引用的分类必须属于本账本 | CAT-I18、CAT-I40、CAT-I89、CAT-D03 | 无 |
 | 49 跨站的请求改不了数据 | CAT-I110、CAT-I111 | 无 |
 | 50 操作流程 F-03 第 7 步 | E2E-16 | MAN-25 |
@@ -105,12 +105,13 @@
 | 接口 | 用例 | 数量 |
 |---|---|---|
 | `GET /ledgers/{ledgerId}/categories` | CAT-I01 到 CAT-I06（F-002 的 TXN-I51 到 TXN-I54 沿用） | 6 |
+| 访问别人的账本的写请求（分类的六个写接口共用） | CAT-I51 | 1 |
 | `POST /ledgers/{ledgerId}/categories` | CAT-I10 到 CAT-I28 | 19 |
 | `PUT /ledgers/{ledgerId}/categories/{categoryId}` | CAT-I31 到 CAT-I50（含 I50a） | 21 |
 | `POST …/categories/{categoryId}/hide`、`…/unhide` | CAT-I55 到 CAT-I65、CAT-I70 到 CAT-I76 | 18 |
 | `POST …/categories/{categoryId}/merge` | CAT-I80 到 CAT-I94（含 I84a） | 16 |
 | `DELETE /ledgers/{ledgerId}/categories/{categoryId}` | CAT-I97 到 CAT-I105 | 9 |
-| `GET`、`POST /ledgers/{ledgerId}/tags`；`PUT`、`DELETE …/tags/{tagId}` | TAG-I01 到 TAG-I14 | 14 |
+| `GET`、`POST /ledgers/{ledgerId}/tags`；`PUT`、`DELETE …/tags/{tagId}` | TAG-I01 到 TAG-I14（401、必须先改密码、别人的账本三条各对四个方法都发一遍） | 14 |
 | `GET /ledgers/{ledgerId}/transactions` | SRCH-I04 到 SRCH-I28（F-002 的 TXN-I01 到 TXN-I09 沿用） | 25 |
 | 跨站的写请求（九个写接口共用） | CAT-I110、CAT-I111 | 2 |
 
