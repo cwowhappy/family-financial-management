@@ -411,7 +411,7 @@ public class TransactionDefaultsService {
 }
 ```
 
-- **要写的测试**：`CategoryEndpointsIntegrationTest`：TXN-I51 到 TXN-I54；`TransactionDefaultsIntegrationTest`：TXN-I52、TXN-I53、TXN-I55 到 TXN-I58、TXN-I58a。
+- **要写的测试**：`CategoryEndpointsIntegrationTest`：TXN-I51 到 TXN-I54；`TransactionDefaultsIntegrationTest`：TXN-I52、TXN-I53、TXN-I55、TXN-I55a、TXN-I56 到 TXN-I58、TXN-I58a。
 - **怎么验证**：`./gradlew test --tests '*Category*' --tests '*TransactionDefaults*'`；`./gradlew exportOpenApi`；`./gradlew spotlessApply check`。
 - **步骤**：
   - [ ] 写两个集成测试，跑，确认失败

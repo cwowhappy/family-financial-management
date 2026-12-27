@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 6 个，共 17 个 |
+| 整体进度 | 已完成 7 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-002-accounts-and-entries`，从 `main` 的 `0fe7fd7` 之后起 |
 | PR | 还没有，开发完成后开 |
 
@@ -155,3 +155,18 @@
   6. 预置分类的名称以种子数据为准：收入的分类是“工资收入”，用例文案里写的 `c工资` 是简称，测试按种子里的名字断言
   7. `TestAccounts` 加了 `recordExpense`、`recordIncome`、`transfer`（直接用聚合加仓储、过一遍领域服务）
 - **遗留的问题**：集成测试在共享的测试库里留下幂等键的行，现在靠 `@AfterEach` 里按用户名前缀清理；根因是 Task 4 的 `IdempotencyAdapterIntegrationTest.deleteOlderThanDeletesOnlyOlderRows` 断言全局的删除行数，Task 8 改 `deleteOlderThan` 签名时把它改成只断言自己的行。接口文档里响应的媒体类型都是 `*/*`（只有记一笔的 201 这次钉成了 `application/json`），留到整条分支评审定要不要统一。TXN-I29 里收集结果的 `CopyOnWriteArrayList` 可以换成普通的 `ArrayList`（纯痕迹）
+
+### Task 7
+
+- **执行人**：实现由一个子代理完成，评审由另一个子代理完成
+- **时间**：2026-12-27 14:41 到 15:22（实现到 14:47，评审到 15:10，修复到 15:16，复核到 15:22）
+- **提交**：`8fe873e`（实现）；评审后的修复 `31d7307`
+- **测试的命令和结果**：`./gradlew test --tests '*CategoryEndpointsIntegrationTest*' --tests '*TransactionDefaultsIntegrationTest*'` 先因为类不存在编译失败，实现后 11 个全过；`./gradlew exportOpenApi` 之后 `openapi.json` 只多出 2 个接口和 5 个类型，既有接口的 `operationId` 没有变；`./gradlew spotlessApply check` 通过。实现之后、修复之后控制者各用 `./gradlew cleanTest check` 重跑了一遍：784 个、785 个，都是 0 失败、0 跳过，覆盖率的底线检查通过
+- **评审结果**：修复后通过。第一轮的结论是需要修，只有一条重要：默认值的退路要排除信用卡，这条规则只有实现、没有测试（删掉过滤器整套测试照样全绿），而账本先建信用卡再建现金账户时这个分支是可达的。控制者在用例文档里加了 TXN-I55a，实现者补了集成测试，并用“临时撤掉过滤器、看到只有这条用例失败”证明了它钉住了这条规则。其余三条轻微都留到以后（见遗留的问题）
+- **和计划不一致的地方及原因**：
+  1. 多一个文件 `CategoryListResponse`：设计 2.2 节的响应形状是 `{ items: [...] }`，契约测试要求响应类型的每个属性都在 required 里，要有包装的类型；服务的签名照计划不变，包装在 Controller 里做
+  2. `TransactionDefaultsResponse` 里用两个嵌套的 record（`CategoryDefaults`、`TransferDefaults`），接口文档里生成的是独立的类型
+  3. `CategoryRepositoryImpl` 把排序抽成共用的私有方法，原来的 `findAllByLedgerId` 行为不变
+  4. 动了两个既有测试文件各一处（`TransactionControllerValidationTest` 构造 Controller 的参数、`CategorySetupServiceTest` 的替身补新方法），都是实现强加的
+  5. 新增用例 TXN-I55a（见上）；计划的测试清单和用例的索引跟着加
+- **遗留的问题**：两个 GET 的 200 在接口文档里媒体类型是 `*/*`，和既有的 GET 一致，留到整条分支评审统一处理；“上次使用的分类被隐藏后退成空”这条分支在 F-002 里触发不到，F-003 做隐藏功能时补用例；几个集成测试类各自复制了一套请求和断言的辅助方法（照 F-001 的写法），到抽测试公共件的时候合并
