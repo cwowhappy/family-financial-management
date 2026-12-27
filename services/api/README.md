@@ -134,8 +134,8 @@ services/api/
 - `domain/SampleItem`：聚合根。不变量在它自己的方法里检查（已归档的不能再归档）；主键是 UUIDv7。样例仍由 Hibernate 的 `@UuidGenerator` 在保存时生成，业务聚合不一样：标识在构造时由 `shared/domain` 的 `UuidV7Generator` 生成、应用赋值，不靠 Hibernate（见[数据模型](../../docs/technical/数据模型.md)3.5 节）。
 - `domain/SampleItemRepository`：仓储的接口，定义在领域层。
 - `infrastructure/persistence/SampleItemRepositoryImpl`：仓储的实现。Spring Data 的接口 `JpaSampleItems` 只在这一层内部使用。
-- 聚合里取当前时间用的 `Clock` 不保存到数据库，从数据库读出之后在 `@PostLoad` 里补回来，否则读出、修改、再保存时会出错。
-- 时钟在聚合里截断到微秒，写业务聚合时照这样做。数据库的时间戳（`timestamptz`）只存到微秒，而 Linux 上的系统时钟精确到纳秒；不截断的话，同一个时间读出来会和保存时差不到 1 微秒，这样的测试在本机的 Mac 上通过、在持续集成上失败。
+- 聚合里不存时钟：创建时间和修改时间由调用方传入（工厂和修改方法都带 `now`，应用服务取 `Instant.now(clock)`），不在 `@PrePersist`、`@PreUpdate`、`@PostLoad` 里取时间（F-002 起的写法；业务聚合的 `@PrePersist`、`@PostLoad` 只补“已保存”的标记，完整的例子看 `bookkeeping/domain/Account`）。
+- 应用里的 `Clock` 在 `config/DomainConfig` 里截断到微秒（`MicrosecondClock`），注入到哪一层用的都是它。数据库的时间戳（`timestamptz`）只存到微秒，而 Linux 上的系统时钟精确到纳秒；不截断的话，同一个时间读出来会和保存时差不到 1 微秒，这样的测试在本机的 Mac 上通过、在持续集成上失败。
 
 架构规则在 `architecture/ArchitectureRules`，来自代码规范第 3 章。改了规则，`ArchitectureTest` 和 `ArchitectureRulesTest` 会一起提醒。
 

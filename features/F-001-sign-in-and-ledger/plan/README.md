@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.3 |
+| 版本 | v0.4 |
 | 日期 | 2026-12-27 |
 | 状态 | 已通过（2026-12-26） |
-| 依据 | 技术设计 v0.4、测试用例 v0.4 |
+| 依据 | 技术设计 v0.5、测试用例 v0.5 |
 
 依据技术设计生成的、任务粒度的编码和测试计划。写法见 [feature 开发](../../README.md)。
 
@@ -40,7 +40,7 @@
 - 依赖只能顺着 `api → application → domain ← infrastructure`。领域层不依赖 Spring、Jackson 和 Servlet 的包，JPA 的注解可以用；领域层里的类一律不加 Spring 的注解（`@Service`、`@Component` 都会被 ArchUnit 拦下）。领域服务、网关的实现在 `config` 里用 `@Bean` 装配；应用服务（`application` 包里）才加 `@Service`。
 - 接口层不碰领域对象：应用服务返回给 Controller 的一律是 DTO 或 `String` 这类的值。
 - `@Transactional` 只写在应用层类的公开方法上。口令的散列和校验一次要几十毫秒，必须放在事务外面（代码规范 3.8 第 4 条）。所以**编排用的服务不加事务**（`AuthService`、`PasswordService`、`PasswordResetService`），事务边界在它们调用的协作者（`UserService`、`SessionService`、`AuditLogService`、`LedgerService`）的公开方法上。不要在一个类里自己调用自己的事务方法，那样事务不生效。
-- 应用服务不碰 `SecurityContextHolder` 和 `HttpServletRequest`：当前的用户由 Controller 用 `@CurrentUser` 传进来，地址和客户端由 Controller 读出来包成 `ClientInfo` 传进来。
+- 应用服务不碰 `SecurityContextHolder` 和 `HttpServletRequest`：当前的用户由 Controller 里 `CurrentUser` 类型的参数接进来（`CurrentUserArgumentResolver` 按参数的类型解析，没有这个注解），地址和客户端由 Controller 读出来包成 `ClientInfo` 传进来。
 - 模块之间只调用对方应用层的服务，传 DTO。`account` 调 `ledger` 的 `LedgerService`，`ledger` 调 `bookkeeping` 的 `CategorySetupService`。
 - 安全过滤链里的过滤器出错时自己写响应，用 `RestApiErrorWriter.write(response, status, code, message, details)`，不抛异常指望 `GlobalExceptionHandler`（它只管 `DispatcherServlet` 里的异常）。
 
@@ -608,7 +608,7 @@ public class LedgerSelectionService {
 }
 ```
 
-  两个 Controller 的三个接口，都用 `@CurrentUser CurrentUser current` 取当前用户。前两个在 `LedgerController`，第三个在 `UserController`：
+  两个 Controller 的三个接口，都用 `CurrentUser current` 取当前用户（按参数的类型解析，没有注解）。前两个在 `LedgerController`，第三个在 `UserController`：
 
   | 方法 | 路径 | 做什么 | 成功时 |
   |---|---|---|---|
@@ -1120,7 +1120,7 @@ export async function loginThroughUi(page: Page, username: string, password: str
     - `在两个浏览器里登录，结束另一个会话`（E2E-06）
     - `页面的脚本带 nonce`（E2E-07）
     - `没有登录直接访问接口返回 401`（E2E-08）
-    - `经反向代理进来时记下的是真实的客户端地址`（E2E-10；`E2E_BASE_URL` 没设置时跳过：经 Caddy 登录后调 `GET /api/v1/auth/sessions`，`ipAddress` 是环回地址，不是编排网段里 Caddy 的地址）
+    - `经反向代理进来时记下的是真实的客户端地址`（E2E-10；`E2E_BASE_URL` 没设置时跳过：经 Caddy 登录后调 `GET /api/v1/auth/sessions`，`ipAddress` 是发起请求的客户端地址——本机是环回地址，持续集成里是编排网络的网桥网关、经 `E2E_EXPECTED_CLIENT_IP` 告诉用例——不是编排网段里 Caddy 自己的地址）
 - **怎么验证**：本机先起开发库（仓库根目录 `docker compose -f deploy/compose.dev.yaml up -d`）和接口服务（`services/api` 下 `./gradlew bootRun`），再在 `apps/web` 下 `pnpm exec playwright install chromium && pnpm test:e2e`，全部通过（跳过的用例会标成 skipped）。
 - **步骤**：
   - [ ] 起开发库和接口服务，写 `support.ts` 和 `auth.spec.ts`，跑 `pnpm test:e2e`，确认新的用例失败
