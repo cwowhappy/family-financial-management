@@ -331,40 +331,68 @@ class AccountTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("typeChangesWithoutTransactions")
-  @DisplayName("没有交易时可以改类型（含和信用卡之间）和币种；改出信用卡后条款清空")
+  @DisplayName("没有交易时可以改类型（含和信用卡之间）和币种，条款随类型一起改；改得不一致被拦下")
   void changeTypeAndCurrencyWithoutTransactions(
-      String description,
-      AccountType fromType,
-      AccountType toType,
-      String toCurrency,
-      boolean followWithTerms)
+      String description, AccountType fromType, AccountType toType, String toCurrency, String mode)
       throws Throwable {
-    // ACT-U06（FS-ACT-01 处理逻辑第 4、5 步，ACT-R01、ACT-R02；验收 6）
+    // ACT-U06（FS-ACT-01 处理逻辑第 4、5 步，ACT-R01、ACT-R02；验收 6）；最后两行是条款和类型不一致的补充行
     Account account = create(fromType);
+    CreditTerms terms =
+        "terms".equals(mode) ? CreditTerms.of(new BigDecimal("10000"), 5, 25, null) : null;
 
-    account.changeTypeAndCurrency(toType, toCurrency, false, T1);
+    if ("missing".equals(mode)) {
+      // 改成信用卡却不带条款：条款必填，明细每个缺的字段一项 REQUIRED
+      assertThatThrownBy(() -> account.changeTypeAndCurrency(toType, toCurrency, false, null, T1))
+          .isInstanceOfSatisfying(
+              DomainException.class,
+              thrown -> {
+                assertThat(thrown.getErrorCode()).isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+                assertThat(thrown.getDetails()).hasSize(3);
+                assertThat(detail(thrown, "creditLimit")).isEqualTo("REQUIRED");
+                assertThat(detail(thrown, "statementDay")).isEqualTo("REQUIRED");
+                assertThat(detail(thrown, "dueDay")).isEqualTo("REQUIRED");
+              });
+      assertThat(account.getType()).isEqualTo(fromType);
+      assertThat(account.getUpdatedAt()).isEqualTo(T0);
+      return;
+    }
+    if ("unexpected".equals(mode)) {
+      // 改成现金却带了条款：只有信用卡能带条款
+      assertThatThrownBy(
+              () -> account.changeTypeAndCurrency(toType, toCurrency, false, validTerms(), T1))
+          .isInstanceOfSatisfying(
+              DomainException.class,
+              thrown -> assertThat(detail(thrown, "terms")).isEqualTo("UNEXPECTED"));
+      assertThat(account.getType()).isEqualTo(fromType);
+      assertThat(account.getUpdatedAt()).isEqualTo(T0);
+      return;
+    }
+
+    account.changeTypeAndCurrency(toType, toCurrency, false, terms, T1);
 
     assertThat(account.getType()).isEqualTo(toType);
     assertThat(account.getCurrencyCode()).isEqualTo(toCurrency);
     assertThat(account.getUpdatedAt()).isEqualTo(T1);
-    if (fromType == AccountType.CREDIT_CARD && toType != AccountType.CREDIT_CARD) {
-      // 改出信用卡后条款清空
-      assertThat(account.getCreditTerms()).isEmpty();
-    }
-    if (followWithTerms) {
-      // 储蓄卡改成信用卡后条款是传入的（签名不带条款，条款由 updateDetails 补上）
-      CreditTerms terms = CreditTerms.of(new BigDecimal("10000"), 5, 25, null);
-      account.updateDetails("工资卡", "wallet", 0, terms, T2);
+    if ("terms".equals(mode)) {
+      // 改成信用卡后条款是传入的（ACT-U06、ACT-I30：类型和条款在同一步里保持一致）
       assertThat(account.getCreditTerms()).contains(terms);
+      assertThat(account.getCreditTerms().orElseThrow().minPaymentRatio())
+          .isEqualByComparingTo("0.10");
+    } else {
+      // 改出信用卡后条款清空；现金账户本来就没有条款
+      assertThat(account.getCreditTerms()).isEmpty();
     }
   }
 
   static Stream<Arguments> typeChangesWithoutTransactions() {
     return Stream.of(
-        arguments("储蓄卡改币种", AccountType.DEBIT_CARD, AccountType.DEBIT_CARD, "USD", false),
-        arguments("储蓄卡改成信用卡，再补条款", AccountType.DEBIT_CARD, AccountType.CREDIT_CARD, "CNY", true),
-        arguments("信用卡改成现金，条款清空", AccountType.CREDIT_CARD, AccountType.CASH, "CNY", false),
-        arguments("现金改成第三方支付", AccountType.CASH, AccountType.THIRD_PARTY, "CNY", false));
+        arguments("储蓄卡改币种", AccountType.DEBIT_CARD, AccountType.DEBIT_CARD, "USD", "ok"),
+        arguments("储蓄卡改成信用卡（带条款）", AccountType.DEBIT_CARD, AccountType.CREDIT_CARD, "CNY", "terms"),
+        arguments("信用卡改成现金，条款清空", AccountType.CREDIT_CARD, AccountType.CASH, "CNY", "ok"),
+        arguments("现金改成第三方支付", AccountType.CASH, AccountType.THIRD_PARTY, "CNY", "ok"),
+        arguments(
+            "改成信用卡却不带条款被拦下", AccountType.DEBIT_CARD, AccountType.CREDIT_CARD, "CNY", "missing"),
+        arguments("改成现金却带了条款被拦下", AccountType.CREDIT_CARD, AccountType.CASH, "CNY", "unexpected"));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -382,14 +410,14 @@ class AccountTest {
     String originalCurrency = account.getCurrencyCode();
 
     if (expectSuccess) {
-      account.changeTypeAndCurrency(toType, toCurrency, true, T1);
+      account.changeTypeAndCurrency(toType, toCurrency, true, null, T1);
       assertThat(account.getType()).isEqualTo(toType);
       assertThat(account.getCurrencyCode()).isEqualTo(toCurrency);
       assertThat(account.getUpdatedAt()).isEqualTo(T1);
       return;
     }
 
-    assertThatThrownBy(() -> account.changeTypeAndCurrency(toType, toCurrency, true, T1))
+    assertThatThrownBy(() -> account.changeTypeAndCurrency(toType, toCurrency, true, null, T1))
         .isInstanceOfSatisfying(
             FundAccountException.class,
             thrown ->

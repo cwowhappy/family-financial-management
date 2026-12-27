@@ -206,10 +206,11 @@ public class Account {
    * 改类型和币种（FS-ACT-01 处理逻辑第 4、5 步，ACT-R01、ACT-R02）：有没有交易由应用服务查了告诉它。 有交易时，改币种、改成信用卡或者从信用卡改成别的类型 抛
    * {@code ACT_TYPE_OR_CURRENCY_LOCKED}； 现金账户之间改类型（比如储蓄卡改成第三方支付）照常允许。
    *
-   * <p>改成信用卡时条款保持原样（通常是空，调用方随后经 {@link #updateDetails} 把条款补上）； 改出信用卡后条款清空。
+   * <p>类型和信用卡的条款在同一步里改到一致（ACT-U06、ACT-I30）：改成的类型是信用卡时 {@code terms} 必须是完整的条款（校验和 {@link #create}
+   * 一致），改完账户就带着这组条款； 改成的类型不是信用卡时 {@code terms} 必须为空（传了非空的条款按“只有信用卡能带条款”拦下）， 改出信用卡后条款清空。
    */
   public void changeTypeAndCurrency(
-      AccountType type, String currency, boolean hasTransactions, Instant now) {
+      AccountType type, String currency, boolean hasTransactions, CreditTerms terms, Instant now) {
     Objects.requireNonNull(type, "账户类型不能为空");
     Objects.requireNonNull(currency, "币种不能为空");
     Objects.requireNonNull(now, "当前时间不能为空");
@@ -218,12 +219,10 @@ public class Account {
       throw new FundAccountException(
           FundAccountErrorCode.ACT_TYPE_OR_CURRENCY_LOCKED, "这个账户已经有交易，不能再改币种，也不能改成或改出信用卡");
     }
-    boolean wasCreditCard = isCreditCard();
+    CreditTerms checkedTerms = checkTerms(type, terms);
     this.type = type;
     this.currencyCode = currency;
-    if (wasCreditCard && !isCreditCard()) {
-      applyTerms(this, null);
-    }
+    applyTerms(this, checkedTerms);
     this.updatedAt = now;
   }
 
