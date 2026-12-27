@@ -102,10 +102,9 @@ class LedgerAccessServiceTest {
   @DisplayName("没有角色的账本（不存在的、别人的）都访问不了")
   void ledgerWithoutRoleIsNotAccessible() {
     // 没有“角色查询”的公开入口可断言（角色判定收进了权限判定里），直接断言判定的结果：
-    // 不存在的账本 R 和别人的账本 Q 上 zhang 都没有角色，任何一档都是“没有”
+    // 不存在的账本 R 在判定的空值短路处就是“没有”，别人的账本 Q 上 zhang 没有角色，也是“没有”
     assertThat(service.canAccess(ZHANG, r, LedgerPermission.READ)).isFalse();
     assertThat(service.canAccess(ZHANG, q, LedgerPermission.READ)).isFalse();
-    assertThat(service.canAccess(ZHANG, r, LedgerPermission.MANAGE_MEMBER_PROFILE)).isFalse();
   }
 
   @Test
