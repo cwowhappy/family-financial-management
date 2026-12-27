@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.fail;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
@@ -40,6 +41,12 @@ class AccountLockingTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
+  /** 等被挡住的会话出现的上限：慢的运行器上事务二从提交任务到走到锁等待可能要一会儿。 */
+  private static final long BLOCKED_SESSION_TIMEOUT_SECONDS = 3;
+
+  /** 轮询 pg_stat_activity 的间隔。 */
+  private static final long BLOCKED_SESSION_POLL_MILLIS = 50;
+
   @Test
   @DisplayName("事务一锁住账户未提交，事务二在另一个线程被挡住，事务一结束才返回（TXN-D10）")
   void lockingBlocksSecondTransactionUntilFirstFinishes() throws Exception {
@@ -52,6 +59,7 @@ class AccountLockingTest extends AbstractIntegrationTest {
     CountDownLatch lockHeld = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     ExecutorService pool = Executors.newFixedThreadPool(2);
+    boolean poolTerminated = false;
     try {
       // 事务一：锁住 A 的行，不提交，等到放行信号才结束事务
       Future<?> first =
@@ -80,12 +88,8 @@ class AccountLockingTest extends AbstractIntegrationTest {
           .as("事务二应被事务一挡住")
           .isInstanceOf(TimeoutException.class);
 
-      // 被挡住的会话在等行锁；这个版本（Hibernate 7.4）的 PESSIMISTIC_WRITE 在 PostgreSQL 上发的是 for no key update
-      List<String> waitingQueries =
-          jdbcTemplate.queryForList(
-              "SELECT query FROM pg_stat_activity WHERE wait_event_type = 'Lock'", String.class);
-      assertThat(waitingQueries)
-          .anySatisfy(query -> assertThat(query).contains("for no key update"));
+      // 事务二发出的加锁语句出现在 pg_stat_activity 里：它真的在等行锁（评审意见：这是“锁真的在等、线程也起来了”的唯一运行时证据）
+      awaitBlockedLockSession();
 
       release.countDown();
       List<Account> lockedFromSecond = second.get(10, TimeUnit.SECONDS);
@@ -93,11 +97,43 @@ class AccountLockingTest extends AbstractIntegrationTest {
       assertThat(lockedFromSecond.get(0).getId()).isEqualTo(accountA);
       first.get(10, TimeUnit.SECONDS);
     } finally {
-      // 兜底放行，把两个线程都收干净，不要让它们挂着
+      // 兜底放行，把两个线程都收干净，不要让它们挂着。这里只收、只记结果，不抛和正文无关的异常；
+      // 收没干净的断言放在 try 之外，免得盖掉正文里的原始异常
       release.countDown();
       pool.shutdownNow();
-      assertThat(pool.awaitTermination(30, TimeUnit.SECONDS)).as("线程应收干净").isTrue();
+      try {
+        poolTerminated = pool.awaitTermination(30, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
+    assertThat(poolTerminated).as("线程应收干净").isTrue();
+  }
+
+  /**
+   * 轮询等被挡住的会话出现：单次快照可能在事务二还没走到锁等待之前查到空（很慢的运行器上尤其如此）， 所以最多等 {@value
+   * BLOCKED_SESSION_TIMEOUT_SECONDS} 秒、每 {@value BLOCKED_SESSION_POLL_MILLIS} 毫秒查一次 pg_stat_activity，
+   * 等到 wait_event_type = 'Lock' 且语句含 {@code for no key update}（这个版本 Hibernate 7.4 的 PESSIMISTIC_WRITE 在
+   * PostgreSQL 上的实际语句）的行为止； 等不到才判失败，失败信息里把当时查到的会话打出来，方便排查。
+   */
+  private void awaitBlockedLockSession() throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(BLOCKED_SESSION_TIMEOUT_SECONDS);
+    List<String> lockedSessions = List.of();
+    while (System.nanoTime() < deadline) {
+      lockedSessions =
+          jdbcTemplate.queryForList(
+              "SELECT pid::text || ' ' || coalesce(wait_event, '') || ' | ' || query"
+                  + " FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+              String.class);
+      if (lockedSessions.stream().anyMatch(session -> session.contains("for no key update"))) {
+        return;
+      }
+      TimeUnit.MILLISECONDS.sleep(BLOCKED_SESSION_POLL_MILLIS);
+    }
+    fail(
+        BLOCKED_SESSION_TIMEOUT_SECONDS
+            + " 秒内没有等到等行锁的会话（wait_event_type = 'Lock'、语句含 for no key update）；当时查到的会话："
+            + lockedSessions);
   }
 
   @Test
