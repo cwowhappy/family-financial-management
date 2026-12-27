@@ -4,9 +4,77 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AccountListResponse = {
+    items: Array<AccountResponse>;
+    totals: AccountTotals;
+};
+
+export type AccountResponse = {
+    availableCredit: string | null;
+    balance: string | null;
+    category: 'CASH' | 'CREDIT';
+    createdAt: string;
+    creditLimit: string | null;
+    currency: string;
+    dueDay: number | null;
+    hasTransactions: boolean;
+    icon: string;
+    id: string;
+    ledgerId: string;
+    minPaymentRatio: string | null;
+    name: string;
+    openingBalance: string;
+    openingDate: string;
+    outstanding: string | null;
+    sortOrder: number;
+    statementDay: number | null;
+    status: 'ACTIVE' | 'ARCHIVED';
+    type: 'CASH' | 'DEBIT_CARD' | 'THIRD_PARTY' | 'STORED_VALUE' | 'CREDIT_CARD';
+    updatedAt: string;
+    usedCredit: string | null;
+};
+
+export type AccountTotals = {
+    cashBalance: string;
+    creditOutstanding: string;
+};
+
+export type CategoryDefaults = {
+    accountId: string | null;
+    categoryId: string | null;
+};
+
+export type CategoryListResponse = {
+    items: Array<CategoryResponse>;
+};
+
+export type CategoryResponse = {
+    icon: string | null;
+    id: string;
+    isPassiveIncome: boolean;
+    isPrincipalFlow: boolean;
+    name: string;
+    parentId: string | null;
+    sortOrder: number;
+    type: 'INCOME' | 'EXPENSE';
+};
+
 export type ChangePasswordRequest = {
     currentPassword: string;
     newPassword: string;
+};
+
+export type CreateAccountRequest = {
+    creditLimit?: string;
+    currency?: string;
+    dueDay?: number;
+    icon?: string;
+    minPaymentRatio?: string;
+    name: string;
+    openingBalance?: string;
+    openingDate?: string;
+    statementDay?: number;
+    type?: 'CASH' | 'DEBIT_CARD' | 'THIRD_PARTY' | 'STORED_VALUE' | 'CREDIT_CARD';
 };
 
 export type CurrentLedgerResponse = {
@@ -42,6 +110,17 @@ export type LoginRequest = {
     username: string;
 };
 
+export type RecordTransactionRequest = {
+    accountId?: string;
+    amount: string;
+    categoryId?: string;
+    fromAccountId?: string;
+    note?: string;
+    toAccountId?: string;
+    transactionDate: string;
+    type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
+};
+
 export type RegisterRequest = {
     inviteCode: string;
     nickname?: string;
@@ -65,6 +144,60 @@ export type SessionResponse = {
     isCurrent: boolean;
     lastUsedAt: string;
     userAgent: string | null;
+};
+
+export type TransactionDefaultsResponse = {
+    expense: CategoryDefaults;
+    income: CategoryDefaults;
+    transfer: TransferDefaults;
+};
+
+export type TransactionListResponse = {
+    items: Array<TransactionResponse>;
+    page: number;
+    pageSize: number;
+    total: number;
+};
+
+export type TransactionResponse = {
+    accountId: string;
+    accountName: string;
+    amount: string;
+    baseAmount: string;
+    categoryId: string | null;
+    categoryName: string | null;
+    createdAt: string;
+    currency: string;
+    exchangeRate: string;
+    id: string;
+    isPrincipalFlow: boolean;
+    ledgerId: string;
+    note: string | null;
+    principalAmount: string | null;
+    source: 'MANUAL' | 'RECURRING_BILL' | 'INVESTMENT_INCOME' | 'INSURANCE_PREMIUM' | 'LOAN_REGISTRATION' | 'BORROWING_REGISTRATION' | 'IMPORT' | 'CROSS_LEDGER' | 'LOAN_REPAYMENT_OFFSET';
+    toAccountId: string | null;
+    toAccountName: string | null;
+    transactionDate: string;
+    type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
+    updatedAt: string;
+};
+
+export type TransferDefaults = {
+    accountId: string | null;
+};
+
+export type UpdateAccountRequest = {
+    creditLimit?: string;
+    currency: string;
+    dueDay?: number;
+    icon?: string;
+    minPaymentRatio?: string;
+    name: string;
+    openingBalance: string;
+    openingDate: string;
+    sortOrder: number;
+    statementDay?: number;
+    type: 'CASH' | 'DEBIT_CARD' | 'THIRD_PARTY' | 'STORED_VALUE' | 'CREDIT_CARD';
 };
 
 export type UserResponse = {
@@ -206,6 +339,259 @@ export type DetailResponses = {
 };
 
 export type DetailResponse = DetailResponses[keyof DetailResponses];
+
+export type ListAccountsData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+    };
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/api/v1/ledgers/{ledgerId}/accounts';
+};
+
+export type ListAccountsResponses = {
+    /**
+     * OK
+     */
+    200: AccountListResponse;
+};
+
+export type ListAccountsResponse = ListAccountsResponses[keyof ListAccountsResponses];
+
+export type CreateData = {
+    body: CreateAccountRequest;
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/accounts';
+};
+
+export type CreateResponses = {
+    /**
+     * 建好的账户
+     */
+    201: AccountResponse;
+};
+
+export type CreateResponse = CreateResponses[keyof CreateResponses];
+
+export type GetAccountData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        accountId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/accounts/{accountId}';
+};
+
+export type GetAccountResponses = {
+    /**
+     * OK
+     */
+    200: AccountResponse;
+};
+
+export type GetAccountResponse = GetAccountResponses[keyof GetAccountResponses];
+
+export type UpdateData = {
+    body: UpdateAccountRequest;
+    path: {
+        ledgerId: string;
+        accountId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/accounts/{accountId}';
+};
+
+export type UpdateResponses = {
+    /**
+     * OK
+     */
+    200: AccountResponse;
+};
+
+export type UpdateResponse = UpdateResponses[keyof UpdateResponses];
+
+export type ArchiveData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        accountId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/accounts/{accountId}/archive';
+};
+
+export type ArchiveResponses = {
+    /**
+     * 账户已归档，没有返回的内容
+     */
+    204: void;
+};
+
+export type ArchiveResponse = ArchiveResponses[keyof ArchiveResponses];
+
+export type UnarchiveData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        accountId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/accounts/{accountId}/unarchive';
+};
+
+export type UnarchiveResponses = {
+    /**
+     * 账户已恢复，没有返回的内容
+     */
+    204: void;
+};
+
+export type UnarchiveResponse = UnarchiveResponses[keyof UnarchiveResponses];
+
+export type ListCategoriesData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/categories';
+};
+
+export type ListCategoriesResponses = {
+    /**
+     * OK
+     */
+    200: CategoryListResponse;
+};
+
+export type ListCategoriesResponse = ListCategoriesResponses[keyof ListCategoriesResponses];
+
+export type GetTransactionDefaultsData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/transaction-defaults';
+};
+
+export type GetTransactionDefaultsResponses = {
+    /**
+     * OK
+     */
+    200: TransactionDefaultsResponse;
+};
+
+export type GetTransactionDefaultsResponse = GetTransactionDefaultsResponses[keyof GetTransactionDefaultsResponses];
+
+export type ListTransactionsData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+    };
+    query?: {
+        accountId?: string;
+        page?: number;
+        pageSize?: number;
+    };
+    url: '/api/v1/ledgers/{ledgerId}/transactions';
+};
+
+export type ListTransactionsResponses = {
+    /**
+     * OK
+     */
+    200: TransactionListResponse;
+};
+
+export type ListTransactionsResponse = ListTransactionsResponses[keyof ListTransactionsResponses];
+
+export type RecordTransactionData = {
+    body: RecordTransactionRequest;
+    headers: {
+        /**
+         * 幂等键：客户端生成的 UUID；重复的请求带同样的键和内容返回第一次的结果
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/transactions';
+};
+
+export type RecordTransactionResponses = {
+    /**
+     * 记好的交易；带过幂等键的重复请求返回第一次的结果
+     */
+    201: TransactionResponse;
+};
+
+export type RecordTransactionResponse = RecordTransactionResponses[keyof RecordTransactionResponses];
+
+export type DeleteTransactionData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        transactionId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/transactions/{transactionId}';
+};
+
+export type DeleteTransactionResponses = {
+    /**
+     * 交易已删除，没有返回的内容
+     */
+    204: void;
+};
+
+export type DeleteTransactionResponse = DeleteTransactionResponses[keyof DeleteTransactionResponses];
+
+export type GetTransactionData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+        transactionId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/transactions/{transactionId}';
+};
+
+export type GetTransactionResponses = {
+    /**
+     * OK
+     */
+    200: TransactionResponse;
+};
+
+export type GetTransactionResponse = GetTransactionResponses[keyof GetTransactionResponses];
+
+export type UpdateTransactionData = {
+    body: RecordTransactionRequest;
+    path: {
+        ledgerId: string;
+        transactionId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/transactions/{transactionId}';
+};
+
+export type UpdateTransactionResponses = {
+    /**
+     * OK
+     */
+    200: TransactionResponse;
+};
+
+export type UpdateTransactionResponse = UpdateTransactionResponses[keyof UpdateTransactionResponses];
 
 export type MeData = {
     body?: never;
