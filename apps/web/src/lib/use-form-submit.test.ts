@@ -83,4 +83,37 @@ describe("useFormSubmit（WEB-U17、WEB-U18）", () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith(failure);
   });
+
+  it("提交函数在返回 promise 之前同步抛错：错误交给 onError，pending 复位，之后还能再提交一次（WEB-U18）", async () => {
+    const failure = new Error("同步抛出");
+    // 返回 Promise 的签名允许同步抛错的实现：护栏必须接住它，不能让异常
+    // 冲出 submit（否则标记和 pending 都不复位，表单之后永远提交不了）
+    const onSubmit = vi.fn((values: Values): Promise<void> => {
+      throw failure;
+    });
+    const onError = vi.fn();
+    const { result } = renderHook(() =>
+      useFormSubmit<Values>({ onSubmit, onError }),
+    );
+
+    // 这一句要是往外抛，测试本身就会挂：同步抛的错被收进 onError
+    act(() => {
+      result.current.submit({ name: "第一次" });
+    });
+
+    expect(result.current.pending).toBe(false);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(failure);
+
+    // 护栏没有卡死：换回正常的提交函数，还能再提交一次
+    onSubmit.mockImplementation(async () => {});
+    act(() => {
+      result.current.submit({ name: "第二次" });
+    });
+    await act(async () => {});
+
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(result.current.pending).toBe(false);
+  });
 });

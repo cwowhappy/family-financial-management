@@ -7,11 +7,13 @@ import { useRef, useState } from "react";
  * 四个表单（和后面 F-003 新加的表单）都用它，不再各抄一份 `pending` 加
  * `try/catch` 的骨架。
  *
- * `submit` 在提交期间再被调用（输入框里按回车、连点）直接忽略——护栏放在
- * 提交函数上而不是按钮上，因为回车不经过按钮；标记用 `useRef`，`useState`
- * 的值在同一个事件循环里来不及更新，连按两次回车时两次 `onFinish` 看到的
- * 都还是“没在提交”。`onSubmit` 返回或抛错之后都把标记和 `pending` 复位；
- * 错误交给 `onError` 落位，不往外抛。
+ * `submit` 在提交期间再被调用直接忽略。提交中的再提交有两道：按钮的
+ * `disabled` 是第一道，回车的隐式提交会去点默认按钮，禁用的按钮挡下它；
+ * 函数上的标记兜住不经过按钮的提交（`form.requestSubmit()` 这类程序化提交、
+ * 按钮保护不到的情形）。标记用 `useRef`，`useState` 的值在同一个事件循环里
+ * 来不及更新，连续两次调用看到的都还是“没在提交”。`onSubmit` 返回或抛错
+ * （包括在返回 promise 之前同步抛的）之后都把标记和 `pending` 复位；错误
+ * 交给 `onError` 落位，不往外抛。
  */
 export function useFormSubmit<Values>(options: {
   /** 只管发请求和成功之后的事（跳转、刷新）；表单级的错误状态由它在这里清掉 */
@@ -35,14 +37,23 @@ export function useFormSubmit<Values>(options: {
     }
     inFlight.current = true;
     setPending(true);
-    onSubmit(values)
-      .catch((error: unknown) => {
-        onError(error);
-      })
-      .finally(() => {
-        inFlight.current = false;
-        setPending(false);
-      });
+    // 同步抛的函数也能赋给返回 Promise 的签名：它的错在 .catch 挂上之前
+    // 就抛出来了，要在 try 里接住，否则标记和 pending 都不复位，
+    // 之后每次提交都被护栏吞掉
+    const reset = () => {
+      inFlight.current = false;
+      setPending(false);
+    };
+    try {
+      onSubmit(values)
+        .catch((error: unknown) => {
+          onError(error);
+        })
+        .finally(reset);
+    } catch (error) {
+      onError(error);
+      reset();
+    }
   };
 
   return { pending, submit };
