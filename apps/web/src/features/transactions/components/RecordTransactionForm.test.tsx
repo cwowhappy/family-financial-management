@@ -1,0 +1,411 @@
+import type { ComponentProps, ReactElement } from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { ConfigProvider } from "antd";
+import { anAccount } from "@/features/accounts/test-fixtures";
+import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
+import { ApiError } from "@/lib/api-client";
+import type {
+  LedgerResponse,
+  TransactionDefaultsResponse,
+  TransactionResponse,
+} from "@/lib/api/types.gen";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recordTransaction } from "../api";
+import { aCategory, aTransaction } from "../test-fixtures";
+import { RecordTransactionForm } from "./RecordTransactionForm";
+
+// 路由的跳转换成替身：成功后去了哪里，看替身收到了什么地址
+const push = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
+
+// 接口的调用一律用替身，不访问真实的接口服务（测试规范第 3 章第 7 条）
+vi.mock("../api", () => ({ recordTransaction: vi.fn() }));
+
+// “今天”固定到 2026-12-28（WEB-U05：日期默认按账本的时区算）
+vi.mock("@/lib/ledger-date", () => ({
+  todayInLedgerZone: () => "2026-12-28",
+}));
+
+const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
+const ACCOUNT_A_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
+const ACCOUNT_B_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51";
+const ACCOUNT_C_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c52";
+const ACCOUNT_D_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c55";
+const CATEGORY_FOOD_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
+const CATEGORY_TRAFFIC_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c71";
+const CATEGORY_SALARY_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c72";
+
+/** UUID 的形状（WEB-U07：请求头的幂等键）。 */
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** 造一个启用了人民币的账本。 */
+function aLedger(): LedgerResponse {
+  return {
+    id: LEDGER_ID,
+    name: "我的账本",
+    type: "PERSONAL",
+    status: "ACTIVE",
+    icon: "wallet",
+    baseCurrency: "CNY",
+    enabledCurrencies: ["CNY"],
+    createdAt: "2026-12-27T08:00:00Z",
+  };
+}
+
+/** WEB-U05 的选项：正常的现金账户 A、B，信用卡 C，已归档的 D。 */
+function theAccounts() {
+  return [
+    anAccount({ id: ACCOUNT_A_ID, name: "A" }),
+    anAccount({ id: ACCOUNT_B_ID, name: "B" }),
+    anAccount({
+      id: ACCOUNT_C_ID,
+      name: "C",
+      type: "CREDIT_CARD",
+      category: "CREDIT",
+      creditLimit: "10000",
+      statementDay: 1,
+      dueDay: 28,
+      balance: null,
+      outstanding: "0",
+      usedCredit: "0",
+      availableCredit: "10000",
+    }),
+    anAccount({ id: ACCOUNT_D_ID, name: "D", status: "ARCHIVED" }),
+  ];
+}
+
+/** WEB-U05 的分类：支出 c餐饮、c交通，收入 c工资。 */
+function theCategories() {
+  return [
+    aCategory({ id: CATEGORY_FOOD_ID, name: "c餐饮", type: "EXPENSE" }),
+    aCategory({
+      id: CATEGORY_TRAFFIC_ID,
+      name: "c交通",
+      type: "EXPENSE",
+      sortOrder: 1,
+    }),
+    aCategory({ id: CATEGORY_SALARY_ID, name: "c工资", type: "INCOME" }),
+  ];
+}
+
+/** WEB-U05 的默认值：支出是（B，c交通），收入没有上次的记录。 */
+function theDefaults(): TransactionDefaultsResponse {
+  return {
+    expense: { accountId: ACCOUNT_B_ID, categoryId: CATEGORY_TRAFFIC_ID },
+    income: { accountId: null, categoryId: null },
+    transfer: { accountId: ACCOUNT_A_ID },
+  };
+}
+
+/** 缺省的记一笔表单，属性可覆盖。 */
+function theForm(
+  overrides: Partial<ComponentProps<typeof RecordTransactionForm>> = {},
+): ReactElement {
+  return (
+    <RecordTransactionForm
+      accounts={theAccounts()}
+      categories={theCategories()}
+      defaults={theDefaults()}
+      {...overrides}
+    />
+  );
+}
+
+/** 测试用的渲染：表单要读当前账本的上下文，照账户表单的测试包一层。 */
+function renderForm(ui: ReactElement) {
+  return render(
+    <ConfigProvider
+      wave={{ disabled: true }}
+      button={{ autoInsertSpace: false }}
+    >
+      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+    </ConfigProvider>,
+  );
+}
+
+/** 一个字段输入框下方当前显示的错误（antd 渲染成 .ant-form-item-explain-error）。 */
+function fieldMessages(label: string): string[] {
+  const item = screen.getByLabelText(label).closest(".ant-form-item");
+  return Array.from(
+    item?.querySelectorAll(".ant-form-item-explain-error") ?? [],
+  ).map((node) => node.textContent ?? "");
+}
+
+/** 打开一个下拉并选中那一项。 */
+async function chooseOption(user: UserEvent, label: string, option: string) {
+  await user.click(screen.getByRole("combobox", { name: label }));
+  await user.click(await screen.findByRole("option", { name: option }));
+}
+
+/**
+ * 点类型切换的按钮（WEB-U05）：按钮样式的 Radio 的原生 input 有
+ * `pointer-events: none`，点它外面包着的 label 才算点在控件上。
+ */
+async function chooseType(user: UserEvent, name: string) {
+  const label = screen.getByRole("radio", { name }).closest("label");
+  expect(label).not.toBeNull();
+  await user.click(label as HTMLElement);
+}
+
+/** 填一笔能通过客户端校验的支出：金额 12.50、账户 A、分类 c餐饮，提交。 */
+async function fillValidExpenseAndSubmit(user: UserEvent) {
+  await user.clear(screen.getByLabelText("金额"));
+  await user.type(screen.getByLabelText("金额"), "12.50");
+  await chooseOption(user, "资金账户", "A");
+  await chooseOption(user, "分类", "c餐饮");
+  await user.click(screen.getByRole("button", { name: "保存" }));
+}
+
+describe("记一笔表单（WEB-U05、WEB-U06）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  it("类型默认是支出，日期默认是 2026-12-28（按账本的时区算），金额空着（WEB-U05）", () => {
+    renderForm(theForm());
+
+    expect(
+      (screen.getByRole("radio", { name: "支出" }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("radio", { name: "收入" }) as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(screen.getByLabelText("交易日期")).toHaveValue("2026-12-28");
+    expect(screen.getByLabelText("金额")).toHaveValue("");
+  });
+
+  it("账户默认选 B（上次使用的），下拉里只有正常的现金账户 A、B（WEB-U05）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm());
+
+    expect(screen.getByText("B")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "资金账户" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["A", "B"]);
+  });
+
+  it("分类默认选 c交通，下拉里只有支出的分类（WEB-U05）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm());
+
+    expect(screen.getByText("c交通")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "c餐饮",
+      "c交通",
+    ]);
+  });
+
+  it("切到收入后分类下拉只有收入的分类、分类不预选，账户不动（WEB-U05）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm());
+
+    await chooseType(user, "收入");
+
+    // 收入的默认分类是 null，不再预选；账户还是 B（不因切换类型被换掉）
+    expect(screen.queryByText("c交通")).not.toBeInTheDocument();
+    expect(screen.getByText("B")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "分类" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["c工资"]);
+  });
+
+  it("依次输入 0、-5、1.005、abc 后提交，金额下方恰好一条提示，都没有调接口（WEB-U06）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm());
+    const cases: [string, string][] = [
+      ["0", "金额必须大于 0"],
+      ["-5", "金额必须大于 0"],
+      ["1.005", "金额最多两位小数"],
+      ["abc", "请输入数字"],
+    ];
+
+    for (const [input, message] of cases) {
+      await user.clear(screen.getByLabelText("金额"));
+      await user.type(screen.getByLabelText("金额"), input);
+      await user.click(screen.getByRole("button", { name: "保存" }));
+      await waitFor(() => expect(fieldMessages("金额")).toEqual([message]));
+    }
+
+    expect(recordTransaction).not.toHaveBeenCalled();
+  });
+
+  it("金额填对、分类没选时提交，分类下方提示“请选择分类”，不调接口（WEB-U06）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm());
+
+    // 分类没有“清空”的控件：切到收入后收入的默认分类是 null，等价于清空
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "12.50");
+    await chooseType(user, "收入");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(fieldMessages("分类")).toEqual(["请选择分类"]));
+    expect(recordTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("记一笔表单的提交（WEB-U07、WEB-U08）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  it("填 12.50、选 A 和 c餐饮提交：接口调用一次，请求头带 UUID 形状的幂等键，正文金额是字符串、类型是支出（WEB-U07）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm());
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const [ledgerId, body, idempotencyKey] =
+      vi.mocked(recordTransaction).mock.calls[0];
+    expect(ledgerId).toBe(LEDGER_ID);
+    expect(body.type).toBe("EXPENSE");
+    expect(body.amount).toBe("12.50");
+    expect(body.accountId).toBe(ACCOUNT_A_ID);
+    expect(body.categoryId).toBe(CATEGORY_FOOD_ID);
+    expect(body.transactionDate).toBe("2026-12-28");
+    // 第三个参数就是幂等键（请求头的拼写由 features/transactions/api.ts 负责，
+    // 头确实发出去的用例在 api-client.test.ts）
+    expect(idempotencyKey).toMatch(UUID_PATTERN);
+    expect(push).toHaveBeenCalledWith("/");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("提交期间按钮禁用（WEB-U07）", async () => {
+    const user = userEvent.setup();
+    let resolveSubmit!: (value: TransactionResponse) => void;
+    vi.mocked(recordTransaction).mockImplementation(
+      () =>
+        new Promise<TransactionResponse>((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+    renderForm(theForm());
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalled());
+    // 提交期间按钮禁用（转圈；按钮里多了图标，按角色找，不按名字）
+    expect(screen.getByRole("button")).toBeDisabled();
+    resolveSubmit(aTransaction());
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("接口返回 amount 的字段级错误时显示在金额下方，再提交带的还是同一个键（WEB-U07）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockRejectedValue(
+      new ApiError("VALIDATION_FAILED", "提交的内容有不符合要求的地方", {
+        details: [
+          { field: "amount", code: "POSITIVE", message: "金额必须大于 0" },
+        ],
+      }),
+    );
+    renderForm(theForm());
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const firstKey = vi.mocked(recordTransaction).mock.calls[0][2];
+    const message = await screen.findByText("金额必须大于 0");
+    expect(message.closest(".ant-form-item")).toContainElement(
+      screen.getByLabelText("金额"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(2));
+    const secondKey = vi.mocked(recordTransaction).mock.calls[1][2];
+    expect(secondKey).toMatch(UUID_PATTERN);
+    expect(secondKey).toBe(firstKey);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("成功后回到首页并重新取数（WEB-U08）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm());
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("接口返回 TXN_DATE_BEFORE_OPENING 时留在表单，说明显示在表单上方（WEB-U08）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockRejectedValue(
+      new ApiError("TXN_DATE_BEFORE_OPENING", "交易日期不能早于账户的期初日期"),
+    );
+    renderForm(theForm());
+
+    await fillValidExpenseAndSubmit(user);
+
+    const message = await screen.findByText("交易日期不能早于账户的期初日期");
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    expect(message.closest(".ant-form-item")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("记一笔表单的入口参数（控制者要求的另加用例）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  it("type=income 进入时类型是收入，分类按收入的默认值不预选", () => {
+    renderForm(theForm({ type: "INCOME" }));
+
+    expect(
+      (screen.getByRole("radio", { name: "收入" }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(screen.queryByText("c交通")).not.toBeInTheDocument();
+  });
+
+  it("accountId 在选项里时预选它", () => {
+    renderForm(theForm({ accountId: ACCOUNT_A_ID }));
+
+    expect(screen.getByText("A")).toBeInTheDocument();
+    expect(screen.queryByText("B")).not.toBeInTheDocument();
+  });
+
+  it("accountId 不在选项里（比如信用卡）时用这个类型的默认账户 B", () => {
+    renderForm(theForm({ accountId: ACCOUNT_C_ID }));
+
+    expect(screen.getByText("B")).toBeInTheDocument();
+    expect(screen.queryByText("A")).not.toBeInTheDocument();
+  });
+
+  it("next 是站内的路径时成功后回到那里", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm({ next: "/transactions" }));
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("next 是站外的地址时成功后回到首页", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm({ next: "https://evil.example.com/phishing" }));
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});

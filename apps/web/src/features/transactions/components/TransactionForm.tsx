@@ -156,7 +156,12 @@ export function TransactionForm({
             virtual={false}
           />
         </Form.Item>
-        <Form.Item name="amount" label="金额" rules={amountRules()}>
+        <Form.Item
+          name="amount"
+          label="金额"
+          rules={amountRules()}
+          validateFirst
+        >
           <Input />
         </Form.Item>
         {isTransfer ? (

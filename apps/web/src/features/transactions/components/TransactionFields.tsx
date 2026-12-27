@@ -1,7 +1,7 @@
 "use client";
 
 import { Select, type SelectProps } from "antd";
-import { AMOUNT_PATTERN, positiveAmount } from "@/lib/amount-rules";
+import { positiveAmount } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
   AccountResponse,
@@ -96,15 +96,52 @@ export function AccountSelect({
 /** 分类的下拉控件：实现就是 `AccountSelect`，不维护两份。 */
 export const CategorySelect = AccountSelect;
 
-/** 金额的校验（设计 4.3、验收 24）：必填、格式、要大于 0。 */
+/**
+ * 数字的写法（WEB-U06 的“请输入数字”）：带可选的负号、整数、可选的小数部分；
+ * `abc`、`.5`、`1e3` 都不算。负号放行给后面的“大于 0”去报（WEB-U06 规定
+ * `-5` 的提示是“金额必须大于 0”），所以这里和 AMOUNT_PATTERN 不一样。
+ */
+const NUMERIC_AMOUNT_PATTERN = /^-?\d+(\.\d+)?$/;
+
+/** 整数部分（负号不算在内）。 */
+function integerPartOf(value: string): string {
+  return value.replace(/^-/, "").split(".")[0];
+}
+
+/** 小数位的位数（没有小数点是 0）。 */
+function decimalPlacesOf(value: string): number {
+  const dot = value.indexOf(".");
+  return dot < 0 ? 0 : value.length - dot - 1;
+}
+
+/**
+ * 金额的校验（WEB-U06 逐字的文案）：每条输入只出现命中的第一条提示，配合
+ * Form.Item 的 `validateFirst` 使用——antd 6.7.5 默认把没通过的规则全显示
+ * 出来（实测 `abc` 会同时报“请输入数字”和“金额最多两位小数”），`validateFirst`
+ * 遇到第一条没过的就停。顺序照 WEB-U06：空 → 不是数字 → 整数位 → 小数位
+ * → 大于 0（整数 15 位、小数两位的上限是设计 4.3）。
+ */
 export function amountRules() {
   return [
     { required: true, message: "请输入金额" },
+    { pattern: NUMERIC_AMOUNT_PATTERN, message: "请输入数字" },
     {
-      pattern: AMOUNT_PATTERN,
-      message: "金额要是数字，整数最多 15 位、小数最多两位",
+      validator: (_rule: unknown, value?: string) =>
+        !value ||
+        !NUMERIC_AMOUNT_PATTERN.test(value) ||
+        integerPartOf(value).length <= 15
+          ? Promise.resolve()
+          : Promise.reject(new Error("金额的整数部分最多 15 位")),
     },
-    positiveAmount("金额要大于 0"),
+    {
+      validator: (_rule: unknown, value?: string) =>
+        !value ||
+        !NUMERIC_AMOUNT_PATTERN.test(value) ||
+        decimalPlacesOf(value) <= 2
+          ? Promise.resolve()
+          : Promise.reject(new Error("金额最多两位小数")),
+    },
+    positiveAmount("金额必须大于 0"),
   ];
 }
 
