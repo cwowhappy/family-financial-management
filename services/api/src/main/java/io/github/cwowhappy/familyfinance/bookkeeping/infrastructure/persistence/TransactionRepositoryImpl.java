@@ -8,6 +8,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSums;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashMap;
@@ -24,7 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 交易仓储的实现。具体的技术（Spring Data JPA）只出现在这里。
  *
  * <p>主键由应用赋值（决策 13）：Spring Data 会把没保存过的聚合当成已存在的实体去 merge，所以 {@link #save(Transaction)} 按聚合是否保存过来区分
- * persist 和 merge。 事务的边界在应用层（代码规范 3.8）；这里用编程式的事务模板只是为了在没有外层事务时（集成测试、运维脚本）也能跑，有外层事务时加入它。
+ * persist 和 merge。 事务的边界在应用层（代码规范 3.8）；这里用编程式的事务模板是为了在没有外层事务的调用方（清除任务的按批删除、集成测试、运维脚本）也能跑，
+ * 有外层事务时加入它。
  */
 @Repository
 class TransactionRepositoryImpl implements TransactionRepository {
@@ -122,6 +124,15 @@ class TransactionRepositoryImpl implements TransactionRepository {
         jpa.selectAffectedByOpeningDate(ledgerId, accountId, openingDate, PageRequest.of(0, limit));
     return new TransactionPage(
         items, jpa.countAffectedByOpeningDate(ledgerId, accountId, openingDate));
+  }
+
+  @Override
+  public int deleteDeletedBefore(Instant threshold, int limit) {
+    // @Modifying 的查询没有事务跑不了（这个版本抛 InvalidDataAccessApiUsageException，Task 8 探针查证）：
+    // 这里用事务模板包住，有外层事务时加入它，没有时这一批自己一个事务（清除任务就是没有外层事务的调用方，一批一个事务）。
+    // 原生查询直接绑 Instant 在这个版本（Hibernate 7.4）上是可行的，不用转 OffsetDateTime（Task 8 探针查证，
+    // 和 JdbcTemplate 的 setObject 不同——Hibernate 自己先把 Instant 转换好再交给驱动）
+    return transactions.execute(status -> jpa.deleteDeletedBefore(threshold, limit));
   }
 
   /** 插入并返回受管实例。 */

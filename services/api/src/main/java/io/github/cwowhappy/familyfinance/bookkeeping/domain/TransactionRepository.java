@@ -1,5 +1,6 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
@@ -56,4 +57,11 @@ public interface TransactionRepository {
    */
   TransactionPage findAffectedByOpeningDate(
       UUID ledgerId, UUID accountId, LocalDate openingDate, int limit);
+
+  /**
+   * 物理删除删除时间早于 {@code threshold} 的已删除交易（GR-18：删除满 30 天清除，清除任务用）： 没删除的行不动（它们的 {@code deleted_at}
+   * 为空，条件自然不成立），边界是严格小于—— 删除时间正好等于 {@code threshold} 的那一行留下。按批删：这一批最多 {@code limit} 行，行按标识排序取，
+   * 每一批删哪些是确定的；返回这一批删掉的行数（一批删了 0 行就是删完了）。
+   */
+  int deleteDeletedBefore(Instant threshold, int limit);
 }

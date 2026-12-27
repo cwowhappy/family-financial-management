@@ -12,20 +12,24 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * 幂等键网关的实现：具体的技术（{@code JdbcTemplate}，没有 JPA 的实体）只出现在这里。没有 JPA 的接口所以叫 Jdbc（计划 Task 4）。
  *
- * <p>键的行和业务在同一个事务里提交或回滚（设计 1.4 节第 1、3 步），事务的边界在应用服务的公开方法上：
- * 这里的方法不自己开事务，有外层事务时加入它，没有时每条语句按自动提交立即生效（实际行为见 {@code IdempotencyAdapterIntegrationTest}）。占键用一条
- * {@code INSERT … ON CONFLICT (user_id, idempotency_key) DO NOTHING}（设计 1.4 节第 1
- * 步，不能“先查再插”），键已存在时这条插入等到占用它的那个事务结束。
+ * <p>占键、读结果、存结果三条和业务在同一个事务里提交或回滚（设计 1.4 节第 1、3 步），事务的边界在应用服务的公开方法上：
+ * 这三条不自己开事务，有外层事务时加入它，没有时每条语句按自动提交立即生效（实际行为见 {@code IdempotencyAdapterIntegrationTest}）；占键用一条
+ * {@code INSERT … ON CONFLICT (user_id, idempotency_key) DO NOTHING}，键已存在时这条插入等到占用它的那个事务结束。
+ * 清除（{@link #deleteOlderThan}）是定时任务的编排调进来的，调用方没有事务：它在实现里按批各开一个事务 （{@code TransactionTemplate}，照
+ * {@code CategoryRepositoryImpl.saveAll} 的先例），一批删了 0 行为止。
  */
 @Repository
 class JdbcIdempotencyAdapter implements IdempotencyGateway {
 
   private final JdbcTemplate jdbc;
+
+  private final TransactionTemplate transactions;
 
   private final UuidV7Generator ids;
 
@@ -35,8 +39,13 @@ class JdbcIdempotencyAdapter implements IdempotencyGateway {
   private final ObjectMapper objectMapper;
 
   JdbcIdempotencyAdapter(
-      JdbcTemplate jdbc, UuidV7Generator ids, Clock clock, ObjectMapper objectMapper) {
+      JdbcTemplate jdbc,
+      TransactionTemplate transactions,
+      UuidV7Generator ids,
+      Clock clock,
+      ObjectMapper objectMapper) {
     this.jdbc = jdbc;
+    this.transactions = transactions;
     this.ids = ids;
     this.clock = clock;
     this.objectMapper = objectMapper;
@@ -90,9 +99,14 @@ class JdbcIdempotencyAdapter implements IdempotencyGateway {
   }
 
   @Override
-  public int deleteOlderThan(Instant threshold) {
-    return jdbc.update(
-        "DELETE FROM idempotency_keys WHERE created_at < ?", toOffsetDateTime(threshold));
+  public int deleteOlderThan(Instant threshold, int limit) {
+    // 调用方（清除任务）没有事务，这里按批开：一批最多 limit 行，事务模板在类里包住这一次删除
+    return transactions.execute(status ->
+        jdbc.update(
+            "DELETE FROM idempotency_keys WHERE id IN"
+                + " (SELECT id FROM idempotency_keys WHERE created_at < ? ORDER BY id LIMIT ?)",
+            toOffsetDateTime(threshold),
+            limit));
   }
 
   /**

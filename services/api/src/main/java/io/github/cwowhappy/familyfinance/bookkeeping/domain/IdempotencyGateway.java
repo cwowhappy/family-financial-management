@@ -9,7 +9,8 @@ import java.util.UUID;
  * 同一个事务里提交或回滚——业务失败时键一起回滚，客户端可以重试；提交了的键一定带着第一次的结果（24 小时后由清除任务删掉）。
  *
  * <p>定义在领域层，表示应用的持久化契约（代码规范 3.9）；实现在基础设施层（{@code JdbcTemplate}， {@code INSERT … ON CONFLICT DO
- * NOTHING}），不感知具体的技术。所有方法都在调用方的事务里执行，自己不开事务。
+ * NOTHING}），不感知具体的技术。占键、读结果、存结果三条都在调用方的事务里执行，自己不开事务； 清除（{@code
+ * deleteOlderThan}）按批删，一批一个事务，事务的边界在实现里 （清除任务的编排不管事务，代码规范 3.8）。
  */
 public interface IdempotencyGateway {
 
@@ -28,6 +29,10 @@ public interface IdempotencyGateway {
    */
   void storeResponse(UUID userId, String key, int status, Object body);
 
-  /** 删除创建时间早于 {@code threshold} 的键（清除任务用；键保存 24 小时，接口设计第 6 章），返回删掉的行数。 */
-  int deleteOlderThan(Instant threshold);
+  /**
+   * 删除创建时间早于 {@code threshold} 的键（清除任务用；键保存 24 小时，接口设计第 6 章第 3 条）： 边界是严格小于，创建时间正好等于 {@code
+   * threshold} 的行留下；不带用户的条件，删的是所有用户的过期键。 按批删：这一批最多 {@code limit} 行，行按标识排序取，每一批删哪些是确定的；实现里按批开事务
+   * （一批删了 0 行就是删完了），返回这一批删掉的行数。
+   */
+  int deleteOlderThan(Instant threshold, int limit);
 }

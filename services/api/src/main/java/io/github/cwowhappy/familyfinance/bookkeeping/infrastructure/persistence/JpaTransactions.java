@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -126,6 +128,19 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
       @Param("ledgerId") UUID ledgerId,
       @Param("accountId") UUID accountId,
       @Param("openingDate") LocalDate openingDate);
+
+  /**
+   * 物理删除一批已删除的交易（GR-18，清除任务用）：删除时间早于 {@code threshold} 的行里按标识取前 {@code limit} 行删掉。 JPQL
+   * 的批量删除没有条数的上限，按批删要用原生 SQL——子查询按标识排序、{@code limit} 截断， 每一批删哪些行是确定的；{@code deleted_at} 上有 {@code
+   * ix_transactions_deleted_at}。
+   */
+  @Modifying
+  @Query(
+      value =
+          "delete from transactions where id in"
+              + " (select id from transactions where deleted_at < :threshold order by id limit :limit)",
+      nativeQuery = true)
+  int deleteDeletedBefore(@Param("threshold") Instant threshold, @Param("limit") int limit);
 
   /** {@link #sumByAccountSide} 一行的投影：转出侧一个账户的三项合计。 */
   interface AccountSideSums {

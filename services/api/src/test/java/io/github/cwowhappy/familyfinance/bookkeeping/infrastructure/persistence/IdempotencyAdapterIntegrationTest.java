@@ -185,9 +185,11 @@ class IdempotencyAdapterIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("deleteOlderThan 只删创建时间早于阈值的行，返回删掉的行数")
+  @DisplayName("deleteOlderThan 删的是所有用户的过期键：自己的过期键没了、新鲜键还在，返回值不少于 1")
   void deleteOlderThanDeletesOnlyOlderRows() {
-    // 清除任务按 created_at 删过期的键（接口设计第 6 章：键保存 24 小时；删除的查询在 Task 8 的 TXN-D09 里再整用例）
+    // 清除任务按 created_at 删过期的键（接口设计第 6 章第 3 条：键保存 24 小时）；分批、边界和返回的行数由 Task 8 的 TXN-D09 钉。
+    // 测试库是各个测试类共享的，别的用例会留下自己的键行（Task 6 的集成测试留下的是用户名前缀 txn 的用户的键），
+    // 所以这里只断言自己造的两行，返回值只断言不少于 1
     UUID userId = newUser();
     String freshKey = "k1-" + randomSuffix();
     String staleKey = "k2-" + randomSuffix();
@@ -195,9 +197,10 @@ class IdempotencyAdapterIntegrationTest extends AbstractIntegrationTest {
     insertKey(userId, staleKey, OffsetDateTime.now(ZoneOffset.UTC).minusHours(48));
 
     int deleted =
-        gateway.deleteOlderThan(OffsetDateTime.now(ZoneOffset.UTC).minusHours(24).toInstant());
+        gateway.deleteOlderThan(
+            OffsetDateTime.now(ZoneOffset.UTC).minusHours(24).toInstant(), 1000);
 
-    assertThat(deleted).isEqualTo(1);
+    assertThat(deleted).isGreaterThanOrEqualTo(1);
     assertThat(queryKeyCount(userId)).isEqualTo(1);
     assertThat(
             jdbcTemplate.queryForObject(
