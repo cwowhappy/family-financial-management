@@ -304,7 +304,7 @@ public interface RequestFingerprint {                                           
   - 新建 `bookkeeping/api/AccountController.java`
   - 修改 `shared/api/OpenApiContractTest.java`（接口清单加 6 个）、`services/api/openapi.json`
   - 测试 `bookkeeping/application/AccountServiceTest.java`、`bookkeeping/api/AccountControllerValidationTest.java`、`AccountEndpointsIntegrationTest.java`
-- **用到的接口**：Task 1 到 Task 3 的全部产出；`ledger/application/LedgerAccessService.requireAccess`（读 `READ`、写 `MANAGE_ACCOUNT`）、`LedgerService.getLedger(ledgerId)`（取启用的币种）；`DomainException` 转成 422 由 `GlobalExceptionHandler` 做；名称重复时 PostgreSQL 的唯一约束异常由应用服务转成 `ACT_NAME_DUPLICATE`（照 `AuthService` 处理用户名重复的写法）。
+- **用到的接口**：Task 1 到 Task 3 的全部产出；`ledger/application/LedgerAccessService` 的 `requireRead`（读）和 `requireManageAccount`（写，这个任务新增：权限的枚举 `LedgerPermission` 在 `ledger.domain`，别的模块不能引用它，照 `requireRead` 的先例在应用层固定一档）、`LedgerService.getLedger(ledgerId)`（取启用的币种）；`DomainException` 转成 422 由 `GlobalExceptionHandler` 做；名称重复时 PostgreSQL 的唯一约束异常由应用服务转成 `ACT_NAME_DUPLICATE`：先查一遍，再在 `save` 外捕获兜底——`AuthService.register` 自己不加事务、内层服务自己提交，所以接得住；这里事务在应用服务的方法上，仓储的 `AccountRepositoryImpl.save` 在 persist 或 merge 之后立即 flush，违例在 `save` 处抛出才接得住（否则并发的重名落到 500）。
 - **产出的接口**：
 
 ```java
@@ -317,7 +317,7 @@ public class AccountService {
   public void unarchive(UUID userId, UUID ledgerId, UUID accountId);
 }
 // CreateAccountRequest（Bean Validation）：name @NotBlank @Size(max = 20)；type（可空，缺省 DEBIT_CARD，由应用服务填）；
-//   currency（可空，缺省本位币）；icon（可空，缺省按类型的默认键）；openingBalance（可空，缺省 0）；
+//   currency（可空，缺省本位币）；icon @Size(max = 64)（可空，缺省按类型的默认键）；openingBalance（可空，缺省 0）；
 //   openingDate（可空，缺省今天）；creditLimit @Positive；statementDay、dueDay @Min(1) @Max(28)；
 //   minPaymentRatio @DecimalMin("0.000001") @DecimalMax("1")。没有 sortOrder。
 // UpdateAccountRequest：字段相同，type、sortOrder、currency、openingBalance、openingDate 都是 @NotNull。
@@ -326,9 +326,9 @@ public class AccountService {
 // AccountResponse 的字段见技术设计 2.1 节；每个字段标 @Schema(requiredMode = REQUIRED)，可为空的再标 nullable = true。
 ```
 
-  Controller 的路径常量：`PATH_ACCOUNTS = "/api/v1/ledgers/{ledgerId}/accounts"`。更新、归档、取消归档之前 `findByIdForUpdate` 锁住账户；`update` 里查 `existsByAccount`（给 `changeTypeAndCurrency`）和 `findEarliestTransactionDate`（给 `changeOpening`）；`ACT_OPENING_DATE_AFTER_TRANSACTIONS` 的 `details` 里带受影响的交易最多 5 条（日期、金额、分类名），用 Task 3 的分页查询按日期正序取——实现时如果排序方向不方便，加一个只读的查询方法，报告里说明。
+  Controller 的路径常量：`PATH_ACCOUNTS = "/api/v1/ledgers/{ledgerId}/accounts"`。更新、归档、取消归档之前 `findByIdForUpdate` 锁住账户；`update` 里查 `existsByAccount`（给 `changeTypeAndCurrency`）和 `findEarliestTransactionDate`（给 `changeOpening`）；`ACT_OPENING_DATE_AFTER_TRANSACTIONS` 的 `details` 里带受影响的交易最多 5 条（日期、金额、分类名）：受影响的 = 交易日期**早于**新期初日期的交易（挪过去之后它们违反“交易日期不能早于期初日期”），按日期正序取最早的几笔，总数另算——给 `TransactionRepository` 加一个只读的查询方法 `findAffectedByOpeningDate(ledgerId, accountId, openingDate, limit)`，返回 `TransactionPage`。
 
-新建的账户 `sortOrder` 取账本里现有账户（含已归档）的最大值加 1，没有账户时是 0。`update` 先锁账户；类型和币种与原来相同时不调 `changeTypeAndCurrency`，期初余额和期初日期与原来相同时不调 `changeOpening`（所以已归档的账户只改名称也能通过）；账户有交易而币种变了、或者类型换成或换出信用卡时抛 `ACT_TYPE_OR_CURRENCY_LOCKED`；已归档的账户改期初时抛 `ACT_ARCHIVED`。
+新建的账户 `sortOrder` 取账本里现有账户（含已归档）的最大值加 1，没有账户时是 0。`update` 先锁账户；类型和币种与原来相同时不调 `changeTypeAndCurrency`，期初余额和期初日期与原来相同时不调 `changeOpening`（所以已归档的账户只改名称也能通过）；账户有交易而币种变了、或者类型换成或换出信用卡时抛 `ACT_TYPE_OR_CURRENCY_LOCKED`；没有交易的账户改币种时要还是账本启用的币种，否则抛 `ACT_CURRENCY_NOT_ENABLED`；已归档的账户改期初时抛 `ACT_ARCHIVED`。
 
 - **要写的测试**：
   - `AccountServiceTest`（Mockito）：用例之间的编排——权限判定的调用、`hasTransactions` 的来源、`details` 的组装。
@@ -351,7 +351,7 @@ public class AccountService {
   - 新建 `bookkeeping/api/TransactionController.java`
   - 修改 `shared/api/OpenApiContractTest.java`（加 5 个）、`services/api/openapi.json`
   - 测试 `bookkeeping/application/TransactionServiceTest.java`、`bookkeeping/api/TransactionControllerValidationTest.java`、`TransactionEndpointsIntegrationTest.java`
-- **用到的接口**：Task 2 到 Task 4 的产出；`currency/application/CurrencyQueryService.decimalsOf(code)`（按资金账户的币种取小数位，传给领域服务）；`LedgerAccessService.requireAccess`（读 `READ`，记 `RECORD_TRANSACTION`，改和删 `MODIFY_TRANSACTION`）；`AccountService` 不在这里调用，直接用仓储（同一个模块）。
+- **用到的接口**：Task 2 到 Task 4 的产出；`currency/application/CurrencyQueryService.decimalsOf(code)`（按资金账户的币种取小数位，传给领域服务）；`LedgerAccessService` 的 `requireRead`（读）、`requireRecordTransaction`（记）、`requireModifyTransaction`（改和删；后两个这个任务照 Task 5 的 `requireManageAccount` 新增）；`AccountService` 不在这里调用，直接用仓储（同一个模块）。
 - **产出的接口**：
 
 ```java
@@ -369,11 +369,11 @@ public class TransactionService {
 // TransactionController：POST 的方法多一个参数 @RequestHeader(value = "Idempotency-Key", required = false) String key。
 ```
 
-  `record` 的顺序：`requireAccess` → 幂等键为空抛 `VALIDATION_FAILED` → `tryReserve`，没插进去就读 `findStored`：指纹相同返回存的结果，不同抛 `IDEMPOTENCY_KEY_REUSED`（`GlobalErrorCode`，409）→ 锁账户（`findAllForUpdate`）→ 取分类 → 组装交易、调领域服务 → 保存 → 组装响应并 `storeResponse`。所有步骤在同一个事务里；返回存的结果时不再做业务。小数位用 `CurrencyQueryService.decimalsOf(账户的币种)` 取。
+  `record` 的顺序：`requireRecordTransaction` → 幂等键为空抛 `VALIDATION_FAILED` → `tryReserve`，没插进去就读 `findStored`：指纹相同返回存的结果，不同抛 `IDEMPOTENCY_KEY_REUSED`（`GlobalErrorCode`，409）→ 锁账户（`findAllForUpdate`）→ 取分类 → 组装交易、调领域服务 → 保存 → 组装响应并 `storeResponse`。所有步骤在同一个事务里；返回存的结果时不再做业务。小数位用 `CurrencyQueryService.decimalsOf(账户的币种)` 取。
 
 条件必填由应用服务判：转账缺 `fromAccountId` 或 `toAccountId`、收入支出缺 `accountId` 或 `categoryId`，抛 `VALIDATION_FAILED`（`REQUIRED`，`field` 写缺的那个）。
 
-`update` 的顺序：`requireAccess` → 锁改前和改后涉及的账户（`findAllForUpdate`）→ 取改后引用的账户和分类的快照 → `checkForChange`（只有改动了的引用才查“能不能用”）→ `change(…, now)` → 保存 → 组装响应。
+`update` 的顺序：`requireModifyTransaction` → 锁改前和改后涉及的账户（`findAllForUpdate`）→ 取改后引用的账户和分类的快照 → `checkForChange`（只有改动了的引用才查“能不能用”）→ `change(…, now)` → 保存 → 组装响应。
 
 - **要写的测试**：
   - `TransactionServiceTest`（Mockito）：幂等的四条分支（TXN-I24、TXN-I25、TXN-I28 的编排）、锁的调用顺序、`hasTransactions` 无关。
@@ -446,7 +446,7 @@ public class TransactionMaintenanceJobs {
 - **要写的测试**：五个实体各自的时间戳用例（修改后 `updatedAt` 等于传入的 `now`）；一条集成用例：用 `TestClock` 把时间拨到某个时刻后改一个分类、一个账本，断言库里的 `updated_at` 是那个时刻。查询次数：`LedgerAccessServiceTest`（已存在）加“判一次权限只查一次账本”（Mockito 核对 `LedgerRepository.findById` 调用一次）；账本详情“一次请求只查一次”写在 `LedgerEndpointsIntegrationTest` 里，用 `@MockitoSpyBean` 包住 `LedgerRepository` 核对（这个注解在依赖的 spring-test 7.0.12 里有，2026-12-27 核实；要是和现有的测试基类合不来，就换办法并在报告里说明）。`LedgerServiceTest` 这个类现在不存在。
 - **怎么验证**：`./gradlew spotlessCheck check jacocoTestReport`：全部通过；`build/test-results/test/*.xml` 用 glob 统计（文件名可能带主机前缀），0 失败；JaCoCo 领域层每个类的分支覆盖率不低于 90%（`bookkeeping.domain` 新增的类也在内）。
 - **步骤**：
-  - [ ] 核对 `OpenApiContractTest` 的清单：13 个接口；`./gradlew exportOpenApi` 后没有差异
+  - [ ] 核对 `OpenApiContractTest` 的清单：一共 23 个接口（F-001 的 10 个加这个 feature 的 13 个）；`./gradlew exportOpenApi` 后没有差异
   - [ ] 五个实体的时钟：先写失败的测试，再改实体和调用它们的应用服务，跑到通过
   - [ ] 多余的查询：先写失败的测试，再改。两处：`LedgerAccessService.canAccess` 取到账本之后又调 `roleOf(userId, ledgerId)`，后者再查一次账本——改成用已经取到的账本调私有的 `roleIn`，每次权限判定从两次查询变成一次（所有接口都受益）；账本详情 `LedgerController.detail` 里 `requireRead` 和 `getLedger` 各查一次——给 `LedgerAccessService` 加一个“判权限并返回账本”的方法（判定仍然只在这个类里做），`LedgerService` 加一个接收 `userId` 的方法（比如 `getLedgerFor(userId, ledgerId)`）用它一次取到账本，Controller 的 `detail` 改调这一个方法；原来的 `getLedger(ledgerId)` 不动，留给模块内的调用方（Task 5 的 `AccountService` 用它取启用的币种）。实现时如果有更顺手的写法，在报告里说明
   - [ ] 跑 `./gradlew spotlessCheck check jacocoTestReport`

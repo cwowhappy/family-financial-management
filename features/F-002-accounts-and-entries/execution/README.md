@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 4 个，共 17 个 |
+| 整体进度 | 已完成 5 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-002-accounts-and-entries`，从 `main` 的 `0fe7fd7` 之后起 |
 | PR | 还没有，开发完成后开 |
 
@@ -30,7 +30,7 @@
 | 6 → 7、8 | `TransactionService`、`TransactionResponse`、`RecordTransactionRequest`、`TestAccounts.recordIncome`、`recordExpense`、`transfer` | 一致。响应里的账户名和分类名要按标识批量取，需要的话给仓储加只读方法 |
 | 1、2、4 的建表 | `V0009` 到 `V0011`、两个期望值的 CSV、`SchemaMatchesDesignMigrationTest` 的表和外键清单 | 一致。序号和开发的先后一致；每张表都在对应实体出现的那个任务里建（`ddl-auto: validate`）；类注释里表的数量依次是十张、十一张、十二张 |
 | 2、3 ↔ 9 | `config/DomainConfig` | 一致。Task 2、3 各追加一个领域服务的装配；Task 9 不动它 |
-| 5、6、7、9 ↔ 接口契约 | `OpenApiContractTest` 的清单和 `@DisplayName`、`services/api/openapi.json` | 一致。三个任务分别加 6、5、2 个接口，都在同一个任务里重新导出；Task 9 核对一共 13 个 |
+| 5、6、7、9 ↔ 接口契约 | `OpenApiContractTest` 的清单和 `@DisplayName`、`services/api/openapi.json` | 一致。三个任务分别加 6、5、2 个接口，都在同一个任务里重新导出；Task 9 核对一共 23 个（F-001 的 10 个加这个 feature 的 13 个；开工前核对时写的 13 是旧数，执行 Task 5 时更正） |
 | 9 ↔ 1、2 | 实体取时间的写法 | 一致。新实体一开始就不存时钟；Task 9 把 F-001 的五个实体改成同样的写法，并去掉权限判定和账本详情里多余的两次查询，`LedgerService.getLedger(ledgerId)` 不动（Task 5 用它取启用的币种） |
 | 9 → 10 | `services/api/openapi.json` 定稿 | 一致。Task 10 之后才生成前端的类型 |
 | 10 → 11、12、13、14 | `formatAmount`、`todayInLedgerZone`、`ACCOUNT_ICONS`、`defaultIconFor`、`types.gen.ts` | 一致 |
@@ -120,3 +120,21 @@
   - pgjdbc 42.7.15 不能直接绑定 `Instant`，适配器转成 UTC 的 `OffsetDateTime`
   - 适配器不在方法里开事务：有外层事务时加入它；没有时每条语句按自动提交立即生效
 - **遗留的问题**：键的行要和应用服务的事务在一起才可靠。应用服务漏了事务时，占键的行会立刻提交、业务却可能回滚，之后同一个键的请求读到“指纹相同、结果为空”。Task 6 必须把占键、业务、存响应放在同一个 `@Transactional` 里，读到缺状态码或正文的结果时按程序错误处理。完整的清除用例（TXN-D09）归 Task 8
+
+### Task 5
+
+- **执行人**：实现由一个子代理完成，评审由另一个子代理完成；复核之后的三处小改由控制者直接做
+- **时间**：2026-12-27 13:05 到 13:53（实现到 13:30，评审到 13:37，修复到 13:46，复核到 13:48，打磨到 13:52）
+- **提交**：`2e13bbb`（实现）；评审后的修复 `c495dba`；打磨 `cec6da4`
+- **测试的命令和结果**：`./gradlew test --tests '*Account*'` 通过（三个新测试类 19、8、51 个）；`./gradlew exportOpenApi` 之后 `openapi.json` 只多出 6 个接口和 5 个类型；`./gradlew spotlessApply check` 通过。实现之后、修复之后、打磨之后控制者各用 `./gradlew cleanTest check` 重跑了一遍：683 个、688 个、689 个，都是 0 失败、0 跳过，覆盖率的底线检查通过
+- **评审结果**：修复后通过。第一轮的结论是需要修：评审者确认了控制者核对出来的三处（下面第 2 到 4 条），另外指出 ACT-I06 少一项断言、`icon` 没有长度校验、既有接口的 `operationId` 被顺延改名。修完之后复核，七条都已解决，没有新的重要问题。复核留下的三处轻微由控制者直接改：金额的舍入模式写明；Javadoc 段落的位置；补一条不依赖并发时序的仓储级用例（去掉 `save` 里的 flush 时这条用例会失败，控制者试过）
+- **和计划不一致的地方及原因**：
+  1. 权限判定不走 `requireAccess(…, LedgerPermission.X)`。计划和控制者的任务说明都让 `bookkeeping` 的应用服务直接引用权限的枚举，但枚举在 `ledger.domain`，架构规则禁止别的模块引用它。实现者照 `requireRead` 的先例给 `LedgerAccessService` 加了 `requireManageAccount`（纯新增）。计划和设计 2.5 节已跟着改，Task 6 照这个先例再加两个方法
+  2. “受影响的交易”的方向。计划没有写明方向；用例 ACT-I33 的期望写反了（列的是晚于新期初日期的交易），ACT-I33a 的请求日期是笔误。实现者按写反的 ACT-I33 反方向实现，又把 ACT-I33a 的造数改了来迁就实现。控制者对照需求规格（记到账户的交易日期不能早于期初日期）和 WEB-U15 更正了两条用例：受影响的是早于新期初日期的交易，ACT-I33 是 12-05、12-10 两笔，ACT-I33a 的请求是 12-12。实现改成这个方向。为此给 `TransactionRepository` 加了只读的查询 `findAffectedByOpeningDate(ledgerId, accountId, openingDate, limit)`（计划允许）
+  3. 重名的兜底捕获。计划说照 `AuthService` 处理用户名重复的写法，但 `AuthService.register` 自己不加事务、内层服务自己提交，违例在 try 里冒出来；`AccountService.create` 自己带事务，仓储的 `save` 不 flush，违例要到提交时才抛，接不住（并发重名落到 500）。`AccountRepositoryImpl.save` 改成 persist 或 merge 之后立即 flush（Task 1 的类，一处），`update` 的保存也包进捕获。计划已补上
+  4. 编辑账户时校验币种是否启用（`ACT_CURRENCY_NOT_ENABLED`）。计划的 `update` 顺序漏了这一步，设计 2.1 节 PUT 的错误码写着“同上”。限定在币种变了且账户没有交易时；有交易的账户改币种由 `ACT_TYPE_OR_CURRENCY_LOCKED` 拦（ACT-I31）
+  5. `icon` 加了 `@Size(max = 64)`（表的列宽），用例 ACT-I16 加了一行
+  6. `operationId`：springdoc 按方法名生成，账户的 `list`、`detail` 把账本和会话接口的 `operationId` 顺延改名了；用 `@Operation(operationId = …)` 钉成 `listAccounts`、`getAccount`，既有接口的不变
+  7. 测试支撑：`TestAccounts` 加了 `createAccount(ledgerId, userId, name, type, terms, openingBalance, openingDate)` 和 `createArchivedAccount(…)`；`AccountServiceTest` 用 Mockito（计划写明）；切片测试的独立环境 MockMvc 自带校验器（实现者反查了 spring-webmvc 确认）
+  8. 顺带更正计划 Task 9 的“13 个接口”：那是旧数，应为 23（F-001 的 10 个加这个 feature 的 13 个）
+- **遗留的问题**：`list` 里每个账户查一次 `existsByAccount`（N+1），账户的数量少，留到整条分支评审再定要不要合并成一次查询。并发重名的集成用例两个线程不一定真的重叠（结论不受影响，flush 本身由仓储级的用例守住）

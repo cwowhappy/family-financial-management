@@ -42,7 +42,7 @@
 - `AccountStatus`：`ACTIVE`、`ARCHIVED`。
 - `CreditTerms`（值对象）：额度大于 0；账单日、还款日 1 到 28；最低还款额比例大于 0 且不大于 100%，默认 10%。
 - `AccountBalanceDomainService`（领域服务，在 `domain/service`，纯函数）：现金账户的余额 = 期初余额 + 收入 − 支出 − 转出 + 转入；信用账户的欠款 = 期初欠款（本 feature 没有让欠款变化的交易，M2 加信用消费、退款、还款的项）。已用额度 = max(欠款, 0)，可用额度 = 额度 − 欠款。
-- 名称 1 到 20 个字；账本内不重名由 `accounts` 上的唯一约束保证，违反时转成 `ACT_NAME_DUPLICATE`（和用户名重复的处理一样）。
+- 名称 1 到 20 个字；账本内不重名由 `accounts` 上的唯一约束保证，违反时转成 `ACT_NAME_DUPLICATE`（和用户名重复的处理一样）。应用服务先查一遍，再在 `save` 外捕获兜底；仓储的 `save` 在 persist 或 merge 之后立即 flush，违例在 `save` 处抛出才接得住（事务在应用服务的方法上，和 `AuthService` 不加事务、内层服务自己提交的分工不同）。
 - **时间**：实体里不存时钟，也不在 `@PostLoad` 里自建（F-001 遗留 5 说的就是这个缺陷）。创建时间和修改时间由调用方传入：工厂方法和每个修改方法都带 `now`，创建时两个时间都是 `now`，修改时更新修改时间；`@PrePersist`、`@PostLoad` 只补“已保存”的标记（照 `Session` 的写法），不用它们取时间。应用服务统一取 `Instant.now(clock)`。下面方法表里的签名省略了 `now`，完整的签名见计划 Task 1。`Transaction`（1.3 节）和计划 Task 9 里回改的五个 F-001 实体都是这个写法。
 - 领域异常在 `bookkeeping/domain/exception`，每个对应规格里的一条“异常与边界”，错误码见 2.3 节。枚举按模块码分两个：`ACT` 开头的放 `FundAccountErrorCode`，`TXN` 开头的放 `TransactionErrorCode`（`account` 模块里已经有一个 `AccountErrorCode`，同名容易混）。
 
@@ -201,6 +201,8 @@ config/             DomainConfig 里多装配两个领域服务
 | `GET`、`PUT`、`archive`、`unarchive` 一个账户 | 同上（读是 `READ`） | 查询条件带账本的标识和账户的标识；账户不在路径里的账本时返回 404，响应里没有数据 |
 | `POST /transactions` | `RECORD_TRANSACTION` | 账本取路径里的；账户和分类必须属于这个账本（领域服务比对快照里的账本）；数据库再用复合外键兜底 |
 | `GET`、`PUT`、`DELETE` 一个交易 | 读 `READ`，写 `MODIFY_TRANSACTION` | 查询条件带账本的标识和交易的标识；不在的返回 404 |
+
+权限的枚举 `LedgerPermission` 在 `ledger.domain`，`bookkeeping` 的应用服务不能引用它（架构规则：模块只对外暴露应用层）。所以每一档权限在 `LedgerAccessService` 上固定一个方法：读 `requireRead`，管理账户 `requireManageAccount`，记一笔 `requireRecordTransaction`，改和删流水 `requireModifyTransaction`；表里写的 `requireAccess(…)` 只在 `ledger` 模块内部用。
 
 个人账本只有所有者有角色（`OWNER`），别的用户请求这些接口都是 403，响应里没有任何数据。测试规范第 2 章要求的四种用例每个接口都有。
 
