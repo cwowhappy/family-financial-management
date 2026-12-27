@@ -12,6 +12,8 @@ import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CategoryLis
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.CategoryResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.MergeCategoryRequest;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.RecordTransactionRequest;
+import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TagListResponse;
+import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TagResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionDefaultsResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionListResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.dto.TransactionResponse;
@@ -1498,7 +1500,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
   // ---------------------------------------------------------------- 2.8 跨站的写请求
 
   @Test
-  @DisplayName("六个写接口带 Origin 跨站请求都是 403，数据没有变化（CAT-I110）")
+  @DisplayName("六个分类的写接口和三个标签的写接口带 Origin 跨站请求都是 403，数据没有变化（CAT-I110）")
   void crossSiteWritesWithOriginAreRejected() throws Exception {
     HttpResponse<String>[] responses =
         crossSiteWrites(Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
@@ -1509,7 +1511,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("六个写接口带 Sec-Fetch-Site: cross-site 都是 403，数据没有变化（CAT-I111）")
+  @DisplayName("六个分类的写接口和三个标签的写接口带 Sec-Fetch-Site: cross-site 都是 403，数据没有变化（CAT-I111）")
   void crossSiteWritesWithFetchSiteHeaderAreRejected() throws Exception {
     HttpResponse<String>[] responses =
         crossSiteWrites(
@@ -1520,11 +1522,15 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
     }
   }
 
-  /** 对同一个账本把六个写接口各发一个带指定请求头的请求（{@code headers}）， 返回按新建、编辑、隐藏、取消隐藏、合并、删除排序的响应数组； 数据有没有变化由调用方核对。 */
+  /**
+   * 对同一个账本把分类的六个写接口和标签的三个写接口各发一个带指定请求头的请求（{@code headers}），
+   * 返回按分类的新建、编辑、隐藏、取消隐藏、合并、删除和标签的新增、改名、删除排序的响应数组； 数据有没有变化由调用方核对。
+   */
   private HttpResponse<String>[] crossSiteWrites(Map<String, String> headers) throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("catw" + suffix());
     UUID coffee = createCategory(account, Map.of("type", "EXPENSE", "name", "咖啡")).id();
     UUID dining = presetId(account.ledgerId(), "餐饮");
+    TagResponse expenseTag = createTag(account, "可报销");
 
     HttpResponse<String> created =
         http.postRaw(
@@ -1550,15 +1556,37 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
             headers);
     HttpResponse<String> deleted =
         http.delete(categoryPath(account.ledgerId(), coffee), account.token(), headers);
+    HttpResponse<String> tagCreated =
+        http.postRaw(
+            tagsPath(account.ledgerId()), account.token(), json(Map.of("name", "出差")), headers);
+    HttpResponse<String> tagRenamed =
+        http.putRaw(
+            tagPath(account.ledgerId(), expenseTag.id()),
+            account.token(),
+            json(Map.of("name", "报销中")),
+            headers);
+    HttpResponse<String> tagDeleted =
+        http.delete(tagPath(account.ledgerId(), expenseTag.id()), account.token(), headers);
 
     @SuppressWarnings("unchecked")
     HttpResponse<String>[] responses =
         (HttpResponse<String>[])
-            new HttpResponse<?>[] {created, updated, hidden, unhidden, merged, deleted};
-    // 数据没有变化：咖啡还是正常，账本里只有它一个自定义分类
+            new HttpResponse<?>[] {
+              created,
+              updated,
+              hidden,
+              unhidden,
+              merged,
+              deleted,
+              tagCreated,
+              tagRenamed,
+              tagDeleted,
+            };
+    // 数据没有变化：咖啡还是正常，账本里只有它一个自定义分类；可报销还在、没有多出来的标签
     CategoryResponse unchanged = categoryByName(listAll(account).items(), "咖啡");
     assertThat(unchanged.status()).isEqualTo(CategoryStatus.ACTIVE);
     assertThat(listAll(account).items()).hasSize(54);
+    assertThat(listTags(account).items()).extracting(TagResponse::name).containsExactly("可报销");
     return responses;
   }
 
@@ -1876,6 +1904,29 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   private String categoriesPath(UUID ledgerId) {
     return "/api/v1/ledgers/" + ledgerId + "/categories";
+  }
+
+  /** 走接口新建一个标签并断言是 201，返回响应（跨站用例的造数用）。 */
+  private TagResponse createTag(TestAccounts.TestAccount owner, String name) throws Exception {
+    HttpResponse<String> response =
+        http.postJson(tagsPath(owner.ledgerId()), owner.token(), Map.of("name", name));
+    assertThat(response.statusCode()).as("响应正文：%s", response.body()).isEqualTo(201);
+    return http.read(response, TagResponse.class);
+  }
+
+  /** 读自己的标签列表并断言是 200（跨站用例核对数据没有变化用）。 */
+  private TagListResponse listTags(TestAccounts.TestAccount owner) throws Exception {
+    HttpResponse<String> response = http.get(tagsPath(owner.ledgerId()), owner.token());
+    assertThat(response.statusCode()).isEqualTo(200);
+    return http.read(response, TagListResponse.class);
+  }
+
+  private String tagsPath(UUID ledgerId) {
+    return "/api/v1/ledgers/" + ledgerId + "/tags";
+  }
+
+  private String tagPath(UUID ledgerId, UUID tagId) {
+    return tagsPath(ledgerId) + "/" + tagId;
   }
 
   private String categoryPath(UUID ledgerId, UUID categoryId) {
