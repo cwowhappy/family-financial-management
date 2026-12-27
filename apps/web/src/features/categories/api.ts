@@ -2,9 +2,12 @@ import { apiClient } from "@/lib/api-client";
 import type {
   CategoryListResponse,
   CategoryResponse,
+  CreateCategoryRequest,
   CreateTagRequest,
+  MergeCategoryRequest,
   TagListResponse,
   TagResponse,
+  UpdateCategoryRequest,
   UpdateTagRequest,
 } from "@/lib/api/types.gen";
 
@@ -55,6 +58,45 @@ export function deleteCategory(
 ): Promise<void> {
   return apiClient.delete<void>(
     `/ledgers/${ledgerId}/categories/${categoryId}`,
+  );
+}
+
+/** 新建分类（接口契约：POST /ledgers/{ledgerId}/categories，201 返回建好的分类）。 */
+export function createCategory(
+  ledgerId: string,
+  body: CreateCategoryRequest,
+): Promise<CategoryResponse> {
+  return apiClient.post<CategoryResponse>(
+    `/ledgers/${ledgerId}/categories`,
+    body,
+  );
+}
+
+/**
+ * 修改分类（接口契约：PUT /ledgers/{ledgerId}/categories/{categoryId}，200
+ * 返回改后的分类）。正文是整体替换：选填项不带等于清掉，所以「不选图标」
+ * 提交时正文里不带 `icon` 字段即可。
+ */
+export function updateCategory(
+  ledgerId: string,
+  categoryId: string,
+  body: UpdateCategoryRequest,
+): Promise<CategoryResponse> {
+  return apiClient.put<CategoryResponse>(
+    `/ledgers/${ledgerId}/categories/${categoryId}`,
+    body,
+  );
+}
+
+/** 合并分类（接口契约：POST …/categories/{categoryId}/merge，200 返回来源（已隐藏））。 */
+export function mergeCategory(
+  ledgerId: string,
+  categoryId: string,
+  body: MergeCategoryRequest,
+): Promise<CategoryResponse> {
+  return apiClient.post<CategoryResponse>(
+    `/ledgers/${ledgerId}/categories/${categoryId}/merge`,
+    body,
   );
 }
 
