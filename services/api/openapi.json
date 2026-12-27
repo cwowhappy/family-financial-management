@@ -553,6 +553,12 @@
       },
       "TransactionListResponse" : {
         "properties" : {
+          "expenseTotal" : {
+            "type" : "string"
+          },
+          "incomeTotal" : {
+            "type" : "string"
+          },
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/TransactionResponse"
@@ -572,7 +578,7 @@
             "type" : "integer"
           }
         },
-        "required" : [ "items", "page", "pageSize", "total" ],
+        "required" : [ "expenseTotal", "incomeTotal", "items", "page", "pageSize", "total" ],
         "type" : "object"
       },
       "TransactionResponse" : {
@@ -1592,8 +1598,79 @@
           "name" : "accountId",
           "required" : false,
           "schema" : {
-            "format" : "uuid",
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        }, {
+          "in" : "query",
+          "name" : "categoryId",
+          "required" : false,
+          "schema" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        }, {
+          "in" : "query",
+          "name" : "type",
+          "required" : false,
+          "schema" : {
+            "items" : {
+              "enum" : [ "INCOME", "EXPENSE", "TRANSFER" ],
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        }, {
+          "in" : "query",
+          "name" : "keyword",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 200,
+            "minLength" : 0,
             "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "dateFrom",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "dateTo",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "amountMin",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "amountMax",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "principal",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
           }
         }, {
           "in" : "query",
