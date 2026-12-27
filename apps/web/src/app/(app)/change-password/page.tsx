@@ -1,5 +1,6 @@
 import { Alert } from "antd";
 import type { Metadata } from "next";
+import styles from "@/components/form.module.css";
 import { ChangePasswordForm } from "@/features/account-settings/components/ChangePasswordForm";
 import { requireUser } from "@/lib/auth";
 
@@ -25,7 +26,7 @@ export default async function ChangePasswordPage({
           type="warning"
           showIcon
           title="这个账号的密码被重置过，要先改密码才能继续使用。"
-          style={{ marginBottom: 16 }}
+          className={styles.hint}
         />
       )}
       <ChangePasswordForm next={typeof next === "string" ? next : ""} />
