@@ -107,6 +107,23 @@ describe("流水列表（WEB-U10、WEB-U11）", () => {
     );
   });
 
+  it("越界的页码提示“这一页没有流水”，分页还在，没有记一笔的入口", () => {
+    renderList(
+      <TransactionList list={aTransactionListResponse([], 5, 50, 60)} />,
+    );
+
+    expect(screen.getByText("这一页没有流水")).toBeInTheDocument();
+    // 分页照常显示，让人能点回有数据的页
+    expect(screen.getByText("共 60 笔")).toBeInTheDocument();
+    expect(screen.getByText("第 5 页，共 2 页")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上一页" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "记一笔" }),
+    ).not.toBeInTheDocument();
+    // “还没有流水”是账本里一笔都没有时的提示，这里不该出现
+    expect(screen.queryByText("还没有流水")).not.toBeInTheDocument();
+  });
+
   it("带账户筛选时，“记一笔”的入口带上这个账户（WEB-U11）", () => {
     renderList(
       <TransactionList

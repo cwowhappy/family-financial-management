@@ -73,7 +73,10 @@ export function withCurrentOption(
   return [...options, { value, label: `${label ?? value}（${note}）` }];
 }
 
-/** 资金账户的下拉控件（资金账户、转出、转入共用）。 */
+/**
+ * 资金账户的下拉控件（资金账户、转出、转入共用）；分类的下拉是同一个
+ * 控件（`CategorySelect` 是它的别名），两个名字留给两处字段各自的语义。
+ */
 export function AccountSelect({
   options,
   disabled,
@@ -90,21 +93,8 @@ export function AccountSelect({
   );
 }
 
-/** 分类的下拉控件。 */
-export function CategorySelect({
-  options,
-  disabled,
-  ...selectProps
-}: SelectProps) {
-  return (
-    <Select
-      options={options}
-      disabled={disabled}
-      virtual={false}
-      {...selectProps}
-    />
-  );
-}
+/** 分类的下拉控件：实现就是 `AccountSelect`，不维护两份。 */
+export const CategorySelect = AccountSelect;
 
 /** 金额的校验（设计 4.3、验收 24）：必填、格式、要大于 0。 */
 export function amountRules() {
