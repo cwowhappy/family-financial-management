@@ -31,7 +31,7 @@
 
 **账本的隔离**（数据库规范第 3、9 章，安全设计第 5 章）：`accounts`、`transactions` 带 `ledger_id NOT NULL`；交易引用账户和分类用复合外键 `(id, ledger_id)`；仓储的每个查询方法都带账本的标识；账本的标识只从路径里取。
 
-**时间**（设计 1.2 节）：新实体 `Account`、`Transaction` 里不存时钟，不用 `@PrePersist`、`@PreUpdate`，也不要在 `@PostLoad` 里 `new MicrosecondClock(Clock.systemUTC())`（F-001 遗留 5 的缺陷，Task 9 回改）。创建时间和修改时间由调用方传入：工厂方法和每个修改方法都带 `Instant now`，应用服务取 `Instant.now(clock)`；`@PostLoad` 只补“已保存”的标记（照 `account/domain/Session.java`）。
+**时间**（设计 1.2 节）：新实体 `Account`、`Transaction` 里不存时钟，不用 `@PrePersist`、`@PreUpdate` 取时间，也不要在 `@PostLoad` 里 `new MicrosecondClock(Clock.systemUTC())`（F-001 遗留 5 的缺陷，Task 9 回改）。创建时间和修改时间由调用方传入：工厂方法和每个修改方法都带 `Instant now`，应用服务取 `Instant.now(clock)`；`@PrePersist`、`@PostLoad` 只补“已保存”的标记（照 `account/domain/Session.java`）。
 
 **“今天”**（GR-26）：业务日期的“今天”按 `Asia/Shanghai` 算：`LocalDate.now(clock.withZone(ZoneId.of("Asia/Shanghai")))`，`clock` 是注入的。写在一个地方（`TransactionPolicyDomainService` 和应用服务共用的一个常量加一个小函数，放 `bookkeeping/domain`），别处不要各算各的。
 
@@ -95,7 +95,7 @@
   - 新建 `bookkeeping/infrastructure/persistence/JpaAccounts.java`、`AccountRepositoryImpl.java`
   - 修改测试的 `schema/SchemaMatchesDesignMigrationTest.java`（`BUSINESS_TABLES`、`TABLE_LIST` 加 `accounts`；`EXPECTED_FOREIGN_KEYS` 加 `fk_accounts_ledger_id`、`fk_accounts_currency_code`、`fk_accounts_created_by`；类注释里的“九张”改成“十张”）、`src/test/resources/schema/expected-columns.csv`、`schema/expected-indexes.csv`
   - 测试 `bookkeeping/domain/AccountTest.java`、`CreditTermsTest.java`、`bookkeeping/AccountsMigrationTest.java`（放模块根，和 `CategoriesMigrationTest` 一样）
-- **用到的接口**：`shared/domain/model/Money`（`of`、`add`、`subtract`、`compareTo` 走 `amount()`）、`UuidV7Generator.next()`、`MicrosecondClock`、`DomainException`、`ErrorCode`；实体映射的写法照 `ledger/domain/Ledger.java`（应用赋值的主键、`@Transient` 的字段），**时间戳的写法不要照它**：实体里不存时钟，不用 `@PrePersist`、`@PreUpdate`，`@PostLoad` 只补“已保存”的标记（照 `account/domain/Session.java`），时间由调用方传入（全局约束的“时间”一条）；迁移的写法照 `V0006__create_ledgers.sql`、`V0008__create_categories.sql`（`UNIQUE (id, ledger_id)`、带前缀的约束名）。
+- **用到的接口**：`shared/domain/model/Money`（`of`、`add`、`subtract`、`compareTo` 走 `amount()`）、`UuidV7Generator.next()`、`MicrosecondClock`、`DomainException`、`ErrorCode`；实体映射的写法照 `ledger/domain/Ledger.java`（应用赋值的主键、`@Transient` 的字段），**时间戳的写法不要照它**：实体里不存时钟，不用 `@PrePersist`、`@PreUpdate` 取时间，`@PrePersist`、`@PostLoad` 只补“已保存”的标记（照 `account/domain/Session.java`），时间由调用方传入（全局约束的“时间”一条）；迁移的写法照 `V0006__create_ledgers.sql`、`V0008__create_categories.sql`（`UNIQUE (id, ledger_id)`、带前缀的约束名）。
 - **产出的接口**：
 
 ```java
@@ -113,7 +113,7 @@ public class Account {                                   // 聚合根
       Optional<LocalDate> earliestTransactionDate, Instant now);   // 已归档时抛 ACT_ARCHIVED
   public void archive(Instant now);                      // 信用卡的期初欠款不为 0 时抛 ACT_CREDIT_OUTSTANDING
   public void unarchive(Instant now);
-  // 只读的 getter 同 Ledger 的风格；没有 clock 字段，没有 @PrePersist、@PreUpdate
+  // 只读的 getter 同 Ledger 的风格；没有 clock 字段；@PrePersist、@PostLoad 只设“已保存”的标记，不取时间
 }
 public record CreditTerms(BigDecimal creditLimit, int statementDay, int dueDay, BigDecimal minPaymentRatio) {
   public static final BigDecimal DEFAULT_MIN_PAYMENT_RATIO = new BigDecimal("0.10");
@@ -434,7 +434,7 @@ public class TransactionMaintenanceJobs {
 
 - **改哪些文件**：
   - 修改 `shared/api/ApiEndpointsIntegrationTest.java`（接口的总清单，如果有）
-  - 修改五个实体：`ledger/domain/Ledger.java`、`EnabledCurrency.java`、`LedgerSelection.java`、`bookkeeping/domain/Category.java`、`account/domain/User.java`。它们都在 `@PostLoad` 里 `clock = new MicrosecondClock(Clock.systemUTC())`，绕过注入的时钟，测试里控制不了它们修改时的时间戳（F-001 遗留 5 点名了中间三个，前后两个是同一个缺陷，一起改，免得留下两套写法）。改法和新实体一样（全局约束的“时间”一条）：去掉 `clock` 字段和 `@PrePersist`、`@PreUpdate`，工厂方法和每个修改方法带 `now`，`@PostLoad` 只补“已保存”的标记；调用它们的应用服务和测试跟着改。**不要照 `Ledger` 现在的写法改，它自己就是这个缺陷**
+  - 修改五个实体：`ledger/domain/Ledger.java`、`EnabledCurrency.java`、`LedgerSelection.java`、`bookkeeping/domain/Category.java`、`account/domain/User.java`。它们都在 `@PostLoad` 里 `clock = new MicrosecondClock(Clock.systemUTC())`，绕过注入的时钟，测试里控制不了它们修改时的时间戳（F-001 遗留 5 点名了中间三个，前后两个是同一个缺陷，一起改，免得留下两套写法）。改法和新实体一样（全局约束的“时间”一条）：去掉 `clock` 字段，`@PrePersist`、`@PreUpdate` 不再取时间（照 `Session` 只留“已保存”的标记），工厂方法和每个修改方法带 `now`；调用它们的应用服务和测试跟着改。**不要照 `Ledger` 现在的写法改，它自己就是这个缺陷**
   - 修改 `ledger/application/LedgerAccessService.java`、`LedgerService.java`、`ledger/api/LedgerController.java`（权限判定和账本详情里多余的查询，见下面的步骤）
   - 测试相应加（五个实体的时间戳测试；查询次数的测试，见下面）
 - **要写的测试**：五个实体各自的时间戳用例（修改后 `updatedAt` 等于传入的 `now`）；一条集成用例：用 `TestClock` 把时间拨到某个时刻后改一个分类、一个账本，断言库里的 `updated_at` 是那个时刻。查询次数：`LedgerAccessServiceTest`（已存在）加“判一次权限只查一次账本”（Mockito 核对 `LedgerRepository.findById` 调用一次）；账本详情“一次请求只查一次”写在 `LedgerEndpointsIntegrationTest` 里，用 `@MockitoSpyBean` 包住 `LedgerRepository` 核对（这个注解在依赖的 spring-test 7.0.12 里有，2026-12-27 核实；要是和现有的测试基类合不来，就换办法并在报告里说明）。`LedgerServiceTest` 这个类现在不存在。
