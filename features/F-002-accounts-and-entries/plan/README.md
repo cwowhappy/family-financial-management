@@ -516,9 +516,9 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 
 ### Task 13：流水列表、详情、编辑和删除
 
-- **改哪些文件**：新建 `app/(app)/transactions/page.tsx`、`transactions/[transactionId]/page.tsx`；新建 `features/transactions/components/TransactionList.tsx`、`TransactionPagination.tsx`、`TransactionDetail.tsx`、`TransactionForm.tsx`（编辑已有的一笔；记一笔的表单在 Task 14 另写，两者可以共用字段的组件）、`features/transactions/api.ts`；测试 `features/transactions/components/TransactionList.test.tsx`、`TransactionDetail.test.tsx`；修改 `features/app-shell/components/AppShell.tsx`（导航加“流水”“账户”，到这里两个页面都有了）。
+- **改哪些文件**：新建 `app/(app)/transactions/page.tsx`、`transactions/[transactionId]/page.tsx`；新建 `features/transactions/components/TransactionList.tsx`、`TransactionPagination.tsx`、`TransactionDetail.tsx`、`TransactionForm.tsx`（编辑已有的一笔；记一笔的表单在 Task 14 另写，两者可以共用字段的组件）、`features/transactions/api.ts`；测试 `features/transactions/components/TransactionList.test.tsx`、`TransactionDetail.test.tsx`；修改 `features/app-shell/components/AppShell.tsx`（导航加“流水”“账户”，到这里两个页面都有了）。（执行时补充：`TransactionList` 渲染 antd 的 `Listy`、`itemRender` 是函数属性，所以标成客户端组件；分页由它在内部渲染，带账户筛选时翻页保留 `accountId`。新建了没点名的 `TransactionFields.tsx`（两个下拉、选项的组装、金额和日期的校验规则，Task 14 的记一笔表单复用）、`TransactionAmount.tsx`、`transaction-type-names.ts`、流水这边的 `test-fixtures.ts`、`src/lib/amount-rules.ts`（金额的校验规则从 `AccountForm` 里抽出来，账户表单和流水表单共用）和两个页面的测试。账本里没有流水和这一页没有流水是两种空：前者显示“还没有流水”和记一笔的入口，后者（比如越界的页码）显示“这一页没有流水”、分页照常。）
 - **用到的接口**：`serverRequest<TransactionListResponse>(…)`（列表在服务端取，`await searchParams` 里读 `page`）；`apiClient.put`、`delete`；详情页用 `PageProps<'/transactions/[transactionId]'>`，`await params`。
-- **要写的测试**：WEB-U10、WEB-U11、WEB-U12、WEB-U19（流水列表页和账户管理页的登录保护，直接断言 `requireUser()` 的重定向结果，照 F-001 的 WEB-U14）。
+- **要写的测试**：WEB-U10、WEB-U11、WEB-U12、WEB-U19（流水列表页和账户管理页的登录保护，直接断言 `requireUser()` 的重定向结果，照 F-001 的 WEB-U14）。（执行时调整：重定向的目标由 F-001 的 `auth.test.ts` 锁着，页面级测试断言的是页面先调了 `requireUser()`。）
 - **怎么验证**：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build`。
 - **步骤**：
   - [ ] 写测试，跑，确认失败
