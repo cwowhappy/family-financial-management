@@ -1,12 +1,19 @@
 package io.github.cwowhappy.familyfinance.account.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** 用户聚合。用例是 ACC-U03 到 ACC-U09（FS-ACC-01），见 test-cases/账号安全.md。 */
 class UserTest {
@@ -223,6 +230,28 @@ class UserTest {
 
     assertThat(user.getCreatedAt()).isEqualTo(T0);
     assertThat(user.getUpdatedAt()).isEqualTo(T1);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("mutatorsGivenNullNow")
+  @DisplayName("修改方法传空的当前时间被拦下：抛异常，修改时间还是原来的值")
+  void mutatorsRejectNullNow(String description, Consumer<User> mutator) {
+    // 修改方法和工厂一样要求当前时间非空：不拦的话 updatedAt 被静默写成 null，拖到 flush 才被非空约束拦下
+    User user = newRegisteredUser();
+
+    assertThatThrownBy(() -> mutator.accept(user))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("当前时间不能为空");
+
+    assertThat(user.getUpdatedAt()).isEqualTo(T0);
+  }
+
+  static Stream<Arguments> mutatorsGivenNullNow() {
+    return Stream.of(
+        arguments("记一次登录失败", (Consumer<User>) user -> user.recordLoginFailure(null)),
+        arguments("登录成功", (Consumer<User>) user -> user.recordLoginSuccess(null)),
+        arguments("改密码", (Consumer<User>) user -> user.changePassword("新的散列值", null)),
+        arguments("运维命令重置密码", (Consumer<User>) user -> user.resetPasswordByOperator("临时散列", null)));
   }
 
   /** 计数的替身：散列值加上前缀，matches 时按前缀判断，并记下被调用的次数。 */

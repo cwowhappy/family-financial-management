@@ -104,6 +104,7 @@ public class User {
    * 5”判断的话，熬过第一个锁定期之后锁定就再也不生效了（整条分支评审的问题 1）。
    */
   public void recordLoginFailure(Instant now) {
+    Objects.requireNonNull(now, "当前时间不能为空");
     failedLoginCount++;
     if (failedLoginCount == MAX_FAILED_ATTEMPTS
         || (failedLoginCount > MAX_FAILED_ATTEMPTS && !isLockedAt(now))) {

@@ -44,13 +44,7 @@ public class LedgerAccessService {
    */
   @Transactional(readOnly = true)
   public boolean canAccess(UUID userId, UUID ledgerId, LedgerPermission permission) {
-    Ledger ledger = ledgers.findById(ledgerId).orElse(null);
-    if (ledger == null) {
-      return false;
-    }
-    // 角色直接用已经取到的账本判，不再回头按标识再查一次账本
-    return permissionMatrix.allows(
-        ledger.getType(), roleIn(ledger, userId).orElse(null), permission);
+    return allows(ledgers.findById(ledgerId).orElse(null), userId, permission);
   }
 
   /**
@@ -68,9 +62,7 @@ public class LedgerAccessService {
   @Transactional(readOnly = true)
   public Ledger accessibleLedger(UUID userId, UUID ledgerId, LedgerPermission permission) {
     Ledger ledger = ledgers.findById(ledgerId).orElse(null);
-    if (ledger == null
-        || !permissionMatrix.allows(
-            ledger.getType(), roleIn(ledger, userId).orElse(null), permission)) {
+    if (!allows(ledger, userId, permission)) {
       throw new LedgerAccessDeniedException();
     }
     return ledger;
@@ -141,15 +133,14 @@ public class LedgerAccessService {
   }
 
   /**
-   * 这个用户在这个账本上的角色（GR-05）：个人账本和示例账本的所有者是 {@code OWNER}， 其余的（家庭账本、别人的账本、不存在的账本）这次都没有角色。家庭账本的成员角色等
-   * family 模块（F-004）提供。
-   *
-   * @param userId 当前的用户
-   * @param ledgerId 要访问的账本
+   * 判定这个用户对这个账本有没有给定的权限：账本不存在、没有角色或角色不够都是“没有”。 判定只在这一个私有方法里做，家庭的成员角色（F-004）进来时只改 {@link #roleIn}。
    */
-  @Transactional(readOnly = true)
-  public Optional<LedgerRole> roleOf(UUID userId, UUID ledgerId) {
-    return ledgers.findById(ledgerId).flatMap(ledger -> roleIn(ledger, userId));
+  private boolean allows(Ledger ledger, UUID userId, LedgerPermission permission) {
+    if (ledger == null) {
+      return false;
+    }
+    return permissionMatrix.allows(
+        ledger.getType(), roleIn(ledger, userId).orElse(null), permission);
   }
 
   /** 个人账本和示例账本：归属用户是本人的时候角色是 OWNER，其余没有角色。 */
