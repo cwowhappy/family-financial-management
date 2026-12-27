@@ -66,7 +66,8 @@ class TransactionMaintenanceJobsTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("删除满 30 天的交易被物理删除，边界（正好 30 天）和 29 天的还在；超过 24 小时的幂等键删了，23 小时的还在（TXN-D09）")
+  @DisplayName(
+      "删除满 30 天的交易被物理删除，边界（正好 30 天）和 29 天的还在；超过 24 小时的幂等键删了，边界（正好 24 小时）和 23 小时的还在（TXN-D09）")
   void purgeDeletesOnlyRowsOlderThanRetention() {
     TestClock.set(NOW);
     TestAccounts.TestAccount account = testAccounts.create("mnj" + TestNames.randomSuffix());
@@ -77,10 +78,13 @@ class TransactionMaintenanceJobsTest extends AbstractIntegrationTest {
     Transaction at31Days = recordDeletedExpense(account, accountId, categoryId, deleter, 31);
     Transaction at30Days = recordDeletedExpense(account, accountId, categoryId, deleter, 30);
     Transaction at29Days = recordDeletedExpense(account, accountId, categoryId, deleter, 29);
-    // 幂等键：创建时间落在 24 小时两侧（过期 25 小时、新鲜 23 小时），直接插行
+    // 幂等键：创建时间落在 24 小时两侧（过期 25 小时、新鲜 23 小时），再加正好 24 小时的边界行；直接插行。
+    // 键走的是 JdbcTemplate 的路径（和交易的 Hibernate 原生查询不是一条路），边界的严格性要单独钉住
     String expiredKey = "k-expired-" + TestNames.randomSuffix();
+    String boundaryKey = "k-boundary-" + TestNames.randomSuffix();
     String freshKey = "k-fresh-" + TestNames.randomSuffix();
     insertKey(account.userId(), expiredKey, NOW.minus(Duration.ofHours(25)));
+    insertKey(account.userId(), boundaryKey, NOW.minus(Duration.ofHours(24)));
     insertKey(account.userId(), freshKey, NOW.minus(Duration.ofHours(23)));
 
     maintenanceJobs.purgeDeleted();
@@ -89,8 +93,11 @@ class TransactionMaintenanceJobsTest extends AbstractIntegrationTest {
     assertThat(transactionExists(at31Days.getId())).as("删除 31 天的交易应被清除").isFalse();
     assertThat(transactionExists(at30Days.getId())).as("删除时间正好是 now − 30 天的交易应保留（严格小于才删）").isTrue();
     assertThat(transactionExists(at29Days.getId())).as("删除 29 天的交易应保留").isTrue();
-    // 25 小时前的键删了，23 小时前的还在
+    // 25 小时前的键删了；正好 24 小时（边界，严格小于才删）和 23 小时前的还在
     assertThat(keyExists(account.userId(), expiredKey)).as("25 小时前的键应被清除").isFalse();
+    assertThat(keyExists(account.userId(), boundaryKey))
+        .as("创建时间正好是 now − 24 小时的键应保留（严格小于才删）")
+        .isTrue();
     assertThat(keyExists(account.userId(), freshKey)).as("23 小时前的键应保留").isTrue();
   }
 

@@ -31,8 +31,8 @@ public interface IdempotencyGateway {
 
   /**
    * 删除创建时间早于 {@code threshold} 的键（清除任务用；键保存 24 小时，接口设计第 6 章第 3 条）： 边界是严格小于，创建时间正好等于 {@code
-   * threshold} 的行留下；不带用户的条件，删的是所有用户的过期键。 按批删：这一批最多 {@code limit} 行，行按标识排序取，每一批删哪些是确定的；实现里按批开事务
-   * （一批删了 0 行就是删完了），返回这一批删掉的行数。
+   * threshold} 的行留下；不带用户的条件，删的是所有用户的过期键。 按批删：这一批最多 {@code limit} 行，行按标识排序取，每一批删哪些是确定的；实现里一批一个事务，
+   * 返回这一批删掉的行数（返回 0 就是删完了，循环由调用方做）。
    */
   int deleteOlderThan(Instant threshold, int limit);
 }
