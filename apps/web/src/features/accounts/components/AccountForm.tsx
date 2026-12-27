@@ -244,7 +244,7 @@ export function AccountForm({
           showIcon
           title={openingTransactions.title}
           description={
-            <ul style={{ margin: 0, paddingLeft: "1.25em" }}>
+            <ul className={styles.detailList}>
               {openingTransactions.items.map((item, index) => (
                 <li key={index}>{item}</li>
               ))}
@@ -321,7 +321,9 @@ export function AccountForm({
             },
             {
               pattern: SIGNED_AMOUNT_PATTERN,
-              message: `${openingLabel}要是数字，整数最多 15 位、小数最多两位，期初余额可以为负`,
+              message: `${openingLabel}要是数字，整数最多 15 位、小数最多两位${
+                isCredit ? "" : "，可以为负"
+              }`,
             },
           ]}
         >

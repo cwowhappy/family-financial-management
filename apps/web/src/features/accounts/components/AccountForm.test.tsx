@@ -146,6 +146,8 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16）", () => {
     expect(screen.getByRole("combobox", { name: "类型" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "币种" })).toBeDisabled();
     expect(screen.getByText("已有交易，不能修改")).toBeInTheDocument();
+    // 用例里“可以改”的清单：名称、图标、排序、期初余额、期初日期
+    expect(screen.getByRole("combobox", { name: "图标" })).toBeEnabled();
     expect(screen.getByLabelText("名称")).toBeEnabled();
     expect(screen.getByLabelText("期初余额")).toBeEnabled();
     expect(screen.getByLabelText("期初日期")).toBeEnabled();

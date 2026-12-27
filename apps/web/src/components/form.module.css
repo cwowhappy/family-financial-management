@@ -5,3 +5,12 @@
 .hint {
   margin-bottom: 1rem;
 }
+
+/*
+ * 表单上方的提示（Alert）里列明细的列表：去掉列表自带的上下外边距，
+ * 缩进照旧（比如期初日期晚于交易时列出的那几笔）。
+ */
+.detailList {
+  margin: 0;
+  padding-left: 1.25em;
+}

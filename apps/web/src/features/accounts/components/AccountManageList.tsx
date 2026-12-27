@@ -69,7 +69,12 @@ export function AccountManageList({
     >
       <Flex vertical gap={16}>
         {active.length === 0 ? (
-          <Empty description="还没有资金账户" />
+          // 账户都归档了和从来没有过账户不是一回事，文案分开（已归档的在下面一栏）
+          <Empty
+            description={
+              archived.length > 0 ? "没有状态正常的资金账户" : "还没有资金账户"
+            }
+          />
         ) : (
           <Listy
             items={active}
