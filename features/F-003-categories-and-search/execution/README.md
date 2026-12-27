@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 4 个，共 17 个 |
+| 整体进度 | 已完成 5 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起；2026-12-27 把 `main` 的 `74543b0`（F-001、F-002 文档更正的 PR #25）并了进来（`4160826`） |
 | PR | 开发中，合并后填 |
 
@@ -138,4 +138,22 @@
   3. 计划只写了“用 `InOrder` 断言这次序”；领域服务是真实例，`InOrder` 排不了，要用 `spy` 包住——后面的任务再要求对真实例断言调用次序时照这个写法。
   4. CAT-D07 的测试补了“名下没有交易的分类是假”的另一半（用例表只写了“真”的一半），用例表没有加行。
 - **遗留的问题**：无。
+
+### Task 5：标签的表、聚合和仓储
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-28。
+- **提交**：`6346651` `feat(api): 新增标签的表、聚合和仓储`（没有修复轮）；控制者补两处：`909eb2c` `test(api): 让标签改名失败的断言能区分次序`、`7881e26` `docs(api): 写清标签按名称查询要先去空白`。
+- **产出的接口**（Task 7 照这个用）：
+  - 迁移 `V0012__create_tags.sql`：`tags` 表六列（`id`、`ledger_id`、`name varchar(20)`、`created_by` 可空、`created_at`、`updated_at`），唯一约束 `ux_tags_ledger_id_name (ledger_id, name)`、索引 `ix_tags_created_by`，外键到 `ledgers`、`users`；没有状态、没有逻辑删除（决策 10，删除是物理删除）。业务表十三张，表结构测试的清单和两个 CSV 已同步。
+  - `Tag.create(id, ledgerId, name, createdBy, now)`（名称去掉首尾空白后 1 到 20 个字，按码点数；`createdBy` 判空）、`rename(name, now)`（先校验再赋值）、`getCreatedBy()` 返回 `Optional<UUID>`。
+  - `TagRepository` 六个方法：`save`（persist 或 merge 之后 `flush`）、`findByLedgerId`（按名称排，Java 字符串的自然序，名称相同按标识兜底）、`findByLedgerIdAndId`、`findByLedgerIdAndName`（**不替调用方去首尾空白**，应用服务查重名前自己先去）、`countByLedgerId`、`delete`（物理删除）。
+  - `TagErrorCode`：`TAG_NAME_DUPLICATE`、`TAG_LIMIT_EXCEEDED`（枚举的构造参数是错误码本身，给人看的说明只在注释里）；`TagException(TagErrorCode, message)`。
+- **测试的命令和结果**：实现者：`./gradlew test --tests '*bookkeeping*'` BUILD SUCCESSFUL（439 条），`./gradlew spotlessApply check` 通过（87 个测试类 894 条，`Tag` 的分支覆盖率 100%）。控制者在 `6346651` 上独立重跑 `./gradlew cleanTest spotlessCheck check`，87 个测试类 894 条 0 失败，输出里没有告警。之后的两个打磨提交只跑了 `TagTest`（5 条）、编译和 `spotlessCheck`，没有再跑全量。
+- **评审结果**：通过，五条轻微：① TAG-U03 里失败的那次改名和上一次成功改名用同一个时刻，“修改时间不变”的断言测不出次序（已改，`909eb2c`）；② 实现者报告里“给 Task 7 用的接口”把 `TagErrorCode` 的构造参数写成了给人看的说明（报告已更正）；③ `TagException` 注释里的节号写错（已改）；④ `findByLedgerIdAndName` 要不要先去空白没写在任何地方——仓储不替调用方去，带空白的名称会查不到、放过重名（接口注释和 Task 7 的任务说明都写明了，`7881e26`）；⑤ 排序的口径见“遗留的问题”。
+- **和计划不一致的地方及原因**：
+  1. `TagsMigrationTest` 比计划多一个没有编号的用例（仓储的六个方法在真实表上走一遍）：TAG-D01、D02 是纯 JDBC 插行，不依赖仓储，实现仓储之前就能通过，“先写失败的测试”落不了红；照 `CategoriesMigrationTest` 的先例加的。
+  2. `Tag.create` 对 `createdBy` 判空（列本身可空）：和 `Category.create` 一致，自定义标签一定有创建人。
+  3. `getCreatedBy` 返回 `Optional<UUID>`（计划的接口块没定类型，照 `Category`）。
+- **遗留的问题**：① 标签列表“按名称排”现在是 Unicode 码点序（中文不是拼音序），设计没有定排序规则，等产品负责人定要不要改成拼音序（放进下一次的确认清单）；② `TagRepositoryImpl.delete` 里“传进来的已是受管实例”的分支这个任务没有走到，Task 7 的应用服务在同一事务里删受管实例时覆盖。
 
