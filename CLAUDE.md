@@ -112,7 +112,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 外部服务走防腐层：`domain` 里定义 `XxxGateway` 接口，`infrastructure` 里是 `XxxAdapter`。
 
-**写业务模块时照着 `sample`。** `src/test/…/sample` 是一个完整的样例模块，只在测试里用，演示了聚合根、仓储的接口、仓储的实现和迁移这条链路。里面两个容易漏的细节：主键是 UUIDv7——样例由 Hibernate 在保存时生成，业务聚合改成在构造时用 `shared/domain` 的 `UuidV7Generator` 生成、应用赋值，不靠 Hibernate；聚合里取当前时间用的 `Clock` 不保存到数据库，从数据库读出之后在 `@PostLoad` 里补回来，并且截断到微秒。数据库的 `timestamptz` 只存到微秒，不截断的话，测试会在本机的 Mac 上通过、在持续集成上失败。
+**写业务模块时照着 `sample`。** `src/test/…/sample` 是一个完整的样例模块，只在测试里用，演示了聚合根、仓储的接口、仓储的实现和迁移这条链路。里面两个容易漏的细节：主键是 UUIDv7——样例由 Hibernate 在保存时生成，业务聚合改成在构造时用 `shared/domain` 的 `UuidV7Generator` 生成、应用赋值，不靠 Hibernate；聚合里不存时钟：创建时间和修改时间由调用方传入（工厂和修改方法都带 `now`），`@PrePersist`、`@PostLoad` 只补“已保存”的标记，不取时间；应用里的 `Clock` 在 `config/DomainConfig` 里截断到微秒再注入（F-002 起的写法）。数据库的 `timestamptz` 只存到微秒，不截断的话，测试会在本机的 Mac 上通过、在持续集成上失败。
 
 ### 已经就位的横切部分
 
