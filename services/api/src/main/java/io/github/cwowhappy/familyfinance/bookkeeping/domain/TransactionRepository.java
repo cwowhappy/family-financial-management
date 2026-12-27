@@ -1,6 +1,8 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,4 +27,25 @@ public interface TransactionRepository {
 
   /** 这个账户上最早的一笔交易的日期：转出或转入都算，不含已删除的；没有交易时为空（FS-ACT-02：期初日期不能晚于它）。 */
   Optional<LocalDate> findEarliestTransactionDate(UUID ledgerId, UUID accountId);
+
+  /**
+   * 按账户汇总四类交易的合计（设计 1.3 节末尾；决策 02）：不含已删除的；每个账户的收入（{@code account_id}
+   * 是它的收入合计）、支出、转出（转账的转出侧）、转入（转账的转入侧）四项，合计的是原币金额（BR-06“按币种各自计算”）。
+   *
+   * <p>结果里恰好是 {@code accountIds} 里问到的账户（一笔转账即使只有一个账户在里面，它在那个账户上的那一项也计入； 没有交易的账户四项全 0）——余额由
+   * AccountBalanceDomainService 照 BR-06、BR-07 拼。空集合直接返回空映射，不发查询。
+   */
+  Map<UUID, TransactionSums> summarizeByAccount(UUID ledgerId, Collection<UUID> accountIds);
+
+  /**
+   * 这个用户在这个账本里最近记的一笔某类型的交易（决策 07，给记账表单的默认值）： 不含已删除的，按记账时间倒序、标识倒序取第一笔。 返回它引用的账户（转账是转出账户）和分类（转账没有分类）。
+   */
+  Optional<RecordedRefs> findLastRecorded(UUID ledgerId, UUID userId, TransactionType type);
+
+  /**
+   * 流水列表的一页（FS-TXN-05 处理逻辑第 3 步；接口设计 3.6）：不含已删除的；{@code accountId} 不为空时转出和转入都算（按账户看流水，进和出都是它上面的交易）；
+   * 排序固定是交易日期倒序、记账时间倒序、标识倒序（TXN-D06：日期和记账时间都相同时按标识兜底）， 翻页由 {@code page}（从 0 起）和 {@code pageSize}
+   * 控制；总数按同样的条件算。
+   */
+  TransactionPage findAllByLedgerId(UUID ledgerId, UUID accountId, int page, int pageSize);
 }

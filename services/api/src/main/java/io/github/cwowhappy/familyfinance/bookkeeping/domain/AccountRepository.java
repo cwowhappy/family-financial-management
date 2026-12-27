@@ -1,5 +1,6 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,4 +20,14 @@ public interface AccountRepository {
 
   /** 一个账本的账户，按 sort_order、created_at 排；includeArchived 为假时只取正常的。 */
   List<Account> findAllByLedgerId(UUID ledgerId, boolean includeArchived);
+
+  /**
+   * 锁住并取回账本里指定的这些账户（设计 1.5 节；决策 04）：悲观写锁（这个版本发到 PostgreSQL 的是 “for no key
+   * update”），按标识从小到大排——两个事务各锁多个账户时按同一个顺序拿锁，才不会互相等着。 锁在事务结束才放开，所以只在应用服务的事务里调用；返回受管实例，接着在它上面调修改方法。
+   * 空集合直接返回空列表，不发查询。
+   */
+  List<Account> findAllForUpdate(UUID ledgerId, Collection<UUID> accountIds);
+
+  /** 锁住并取回一个账户（改期初、改类型和币种、归档之前先锁，设计 1.5 节）：其余同 {@link #findAllForUpdate}。 不在这一账本里时为空。 */
+  Optional<Account> findByIdForUpdate(UUID ledgerId, UUID accountId);
 }

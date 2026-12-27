@@ -4,6 +4,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountStatus;
 import jakarta.persistence.EntityManager;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +51,22 @@ class AccountRepositoryImpl implements AccountRepository {
     }
     return jpa.findByLedgerIdAndStatusOrderBySortOrderAscCreatedAtAsc(
         ledgerId, AccountStatus.ACTIVE);
+  }
+
+  @Override
+  public List<Account> findAllForUpdate(UUID ledgerId, Collection<UUID> accountIds) {
+    if (accountIds.isEmpty()) {
+      // in :ids 遇到空集合生成不出合法的 SQL：直接返回空，不发查询
+      return List.of();
+    }
+    // 不在这里包事务：@Lock 要在事务里才生效，锁在事务结束才放开，自己开一个短事务查完锁就没了。
+    // 事务的边界在应用服务的公开方法上（决策 04），有外层事务时这里照调即得
+    return jpa.findAllForUpdate(ledgerId, accountIds);
+  }
+
+  @Override
+  public Optional<Account> findByIdForUpdate(UUID ledgerId, UUID accountId) {
+    return jpa.findByIdForUpdate(ledgerId, accountId);
   }
 
   /** 插入并返回受管实例。 */

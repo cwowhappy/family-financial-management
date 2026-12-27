@@ -1,9 +1,14 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -30,4 +35,83 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
           + " and t.deletedAt is null")
   Optional<LocalDate> findEarliestTransactionDate(
       @Param("ledgerId") UUID ledgerId, @Param("accountId") UUID accountId);
+
+  /**
+   * 转出侧的三项合计（设计 1.3 节末尾）：收入、支出、转出按 account_id 分组，一次查询算完（账户列表不逐个查）。 合计的是原币金额 amount（BR-06），没有相应交易的列是
+   * 0 （case 的 else 分支）。类型照参数传，免得在 JPQL 里写全限定的枚举字面量。
+   */
+  @Query(
+      "select t.accountId as accountId,"
+          + " sum(case when t.type = :income then t.amount else 0 end) as income,"
+          + " sum(case when t.type = :expense then t.amount else 0 end) as expense,"
+          + " sum(case when t.type = :transfer then t.amount else 0 end) as transferOut"
+          + " from Transaction t"
+          + " where t.ledgerId = :ledgerId and t.deletedAt is null and t.accountId in :ids"
+          + " group by t.accountId")
+  List<AccountSideSums> sumByAccountSide(
+      @Param("ledgerId") UUID ledgerId,
+      @Param("income") TransactionType income,
+      @Param("expense") TransactionType expense,
+      @Param("transfer") TransactionType transfer,
+      @Param("ids") Collection<UUID> ids);
+
+  /** 转入侧的合计：按 to_account_id 分组。只有转账有转入账户（ck_transactions_by_type）， 所以不用再按类型过滤。 */
+  @Query(
+      "select t.toAccountId as accountId, sum(t.amount) as total"
+          + " from Transaction t"
+          + " where t.ledgerId = :ledgerId and t.deletedAt is null and t.toAccountId in :ids"
+          + " group by t.toAccountId")
+  List<ToAccountSums> sumByToAccount(
+      @Param("ledgerId") UUID ledgerId, @Param("ids") Collection<UUID> ids);
+
+  /** 最近一笔记账（决策 07）：不含已删除的，按记账时间倒序、标识倒序取一笔。同一个人同一毫秒记两笔时按标识兜底（标识是 UUIDv7，也按时间递增）。 */
+  @Query(
+      "select t from Transaction t"
+          + " where t.ledgerId = :ledgerId and t.createdBy = :userId and t.type = :type"
+          + " and t.deletedAt is null"
+          + " order by t.createdAt desc, t.id desc limit 1")
+  Optional<Transaction> findLastRecorded(
+      @Param("ledgerId") UUID ledgerId,
+      @Param("userId") UUID userId,
+      @Param("type") TransactionType type);
+
+  /**
+   * 流水列表的一页（FS-TXN-05 处理逻辑第 3 步；接口设计 3.6）：排序固定写在查询里，不听 {@code pageable} 里的排序（实现传进来的一律不带排序）； {@code
+   * :accountId is null or …} 是可空的账户筛选——同一个参数在等值比较里出现，PostgreSQL 能推断出它的类型。 翻页（offset 和 limit）由
+   * {@code pageable} 带。
+   */
+  @Query(
+      "select t from Transaction t"
+          + " where t.ledgerId = :ledgerId and t.deletedAt is null"
+          + " and (:accountId is null or t.accountId = :accountId or t.toAccountId = :accountId)"
+          + " order by t.transactionDate desc, t.createdAt desc, t.id desc")
+  List<Transaction> selectPage(
+      @Param("ledgerId") UUID ledgerId, @Param("accountId") UUID accountId, Pageable pageable);
+
+  /** 流水列表的总数：条件和 {@link #selectPage} 一致（不含已删除、带同样的账户筛选）。 */
+  @Query(
+      "select count(t) from Transaction t"
+          + " where t.ledgerId = :ledgerId and t.deletedAt is null"
+          + " and (:accountId is null or t.accountId = :accountId or t.toAccountId = :accountId)")
+  long countPage(@Param("ledgerId") UUID ledgerId, @Param("accountId") UUID accountId);
+
+  /** {@link #sumByAccountSide} 一行的投影：转出侧一个账户的三项合计。 */
+  interface AccountSideSums {
+
+    UUID getAccountId();
+
+    BigDecimal getIncome();
+
+    BigDecimal getExpense();
+
+    BigDecimal getTransferOut();
+  }
+
+  /** {@link #sumByToAccount} 一行的投影：转入侧一个账户的合计。 */
+  interface ToAccountSums {
+
+    UUID getAccountId();
+
+    BigDecimal getTotal();
+  }
 }

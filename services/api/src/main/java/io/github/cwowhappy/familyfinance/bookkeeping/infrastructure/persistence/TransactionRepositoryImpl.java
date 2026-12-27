@@ -1,11 +1,22 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence;
 
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.RecordedRefs;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionPage;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSums;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -50,6 +61,57 @@ class TransactionRepositoryImpl implements TransactionRepository {
   @Override
   public Optional<LocalDate> findEarliestTransactionDate(UUID ledgerId, UUID accountId) {
     return jpa.findEarliestTransactionDate(ledgerId, accountId);
+  }
+
+  @Override
+  public Map<UUID, TransactionSums> summarizeByAccount(UUID ledgerId, Collection<UUID> accountIds) {
+    if (accountIds.isEmpty()) {
+      // in :ids 遇到空集合生成不出合法的 SQL：直接返回空，不发查询
+      return Map.of();
+    }
+    // 转出侧（收入、支出、转出）按 account_id 分组一次算完，转入侧按 to_account_id 分组再算一次；
+    // 合计的是原币金额（BR-06）。问到的账户全部出现在结果里，没有交易的四项全 0
+    Map<UUID, JpaTransactions.AccountSideSums> bySide = new HashMap<>();
+    for (JpaTransactions.AccountSideSums row :
+        jpa.sumByAccountSide(
+            ledgerId,
+            TransactionType.INCOME,
+            TransactionType.EXPENSE,
+            TransactionType.TRANSFER,
+            accountIds)) {
+      bySide.put(row.getAccountId(), row);
+    }
+    Map<UUID, BigDecimal> transferIns = new HashMap<>();
+    for (JpaTransactions.ToAccountSums row : jpa.sumByToAccount(ledgerId, accountIds)) {
+      transferIns.put(row.getAccountId(), row.getTotal());
+    }
+    Map<UUID, TransactionSums> sums = new LinkedHashMap<>();
+    for (UUID accountId : accountIds) {
+      JpaTransactions.AccountSideSums row = bySide.get(accountId);
+      sums.put(
+          accountId,
+          new TransactionSums(
+              accountId,
+              row == null ? BigDecimal.ZERO : row.getIncome(),
+              row == null ? BigDecimal.ZERO : row.getExpense(),
+              row == null ? BigDecimal.ZERO : row.getTransferOut(),
+              transferIns.getOrDefault(accountId, BigDecimal.ZERO)));
+    }
+    return sums;
+  }
+
+  @Override
+  public Optional<RecordedRefs> findLastRecorded(UUID ledgerId, UUID userId, TransactionType type) {
+    return jpa.findLastRecorded(ledgerId, userId, type)
+        .map(transaction ->
+            new RecordedRefs(transaction.getAccountId(), transaction.getCategoryId().orElse(null)));
+  }
+
+  @Override
+  public TransactionPage findAllByLedgerId(UUID ledgerId, UUID accountId, int page, int pageSize) {
+    // 排序固定写在查询里（接口设计 3.6），传给 Spring Data 的 PageRequest 不带排序，免得再拼一个 order by
+    List<Transaction> items = jpa.selectPage(ledgerId, accountId, PageRequest.of(page, pageSize));
+    return new TransactionPage(items, jpa.countPage(ledgerId, accountId));
   }
 
   /** 插入并返回受管实例。 */
