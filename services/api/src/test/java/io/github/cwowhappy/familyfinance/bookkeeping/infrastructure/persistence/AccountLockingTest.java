@@ -111,10 +111,10 @@ class AccountLockingTest extends AbstractIntegrationTest {
   }
 
   /**
-   * 轮询等被挡住的会话出现：单次快照可能在事务二还没走到锁等待之前查到空（很慢的运行器上尤其如此）， 所以最多等 {@value
-   * BLOCKED_SESSION_TIMEOUT_SECONDS} 秒、每 {@value BLOCKED_SESSION_POLL_MILLIS} 毫秒查一次 pg_stat_activity，
-   * 等到 wait_event_type = 'Lock' 且语句含 {@code for no key update}（这个版本 Hibernate 7.4 的 PESSIMISTIC_WRITE 在
-   * PostgreSQL 上的实际语句）的行为止； 等不到才判失败，失败信息里把当时查到的会话打出来，方便排查。
+   * 轮询等被挡住的会话出现：单次快照可能在事务二还没走到锁等待之前查到空（很慢的运行器上尤其如此）， 所以最多等 {@value BLOCKED_SESSION_TIMEOUT_SECONDS}
+   * 秒、每 {@value BLOCKED_SESSION_POLL_MILLIS} 毫秒查一次 pg_stat_activity， 等到 wait_event_type = 'Lock'
+   * 且语句含 {@code for no key update}（这个版本 Hibernate 7.4 的 PESSIMISTIC_WRITE 在 PostgreSQL 上的实际语句）的行为止；
+   * 等不到才判失败，失败信息里把当时查到的会话打出来，方便排查。
    */
   private void awaitBlockedLockSession() throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(BLOCKED_SESSION_TIMEOUT_SECONDS);
