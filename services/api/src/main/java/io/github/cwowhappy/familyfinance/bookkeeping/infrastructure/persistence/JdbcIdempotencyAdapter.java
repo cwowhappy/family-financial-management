@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 幂等键网关的实现：具体的技术（{@code JdbcTemplate}，没有 JPA 的实体）只出现在这里。没有 JPA 的接口所以叫 Jdbc（计划 Task 4）。
@@ -30,10 +31,15 @@ class JdbcIdempotencyAdapter implements IdempotencyGateway {
 
   private final Clock clock;
 
-  JdbcIdempotencyAdapter(JdbcTemplate jdbc, UuidV7Generator ids, Clock clock) {
+  /** 和 HTTP 响应用的是同一个实例（{@code JsonConfig}）：小数输出成字符串的约定一致。 */
+  private final ObjectMapper objectMapper;
+
+  JdbcIdempotencyAdapter(
+      JdbcTemplate jdbc, UuidV7Generator ids, Clock clock, ObjectMapper objectMapper) {
     this.jdbc = jdbc;
     this.ids = ids;
     this.clock = clock;
+    this.objectMapper = objectMapper;
   }
 
   @Override
@@ -71,12 +77,13 @@ class JdbcIdempotencyAdapter implements IdempotencyGateway {
   }
 
   @Override
-  public void storeResponse(UUID userId, String key, int status, String body) {
+  public void storeResponse(UUID userId, String key, int status, Object body) {
+    // 序列化在这里做（调整二）：应用层不依赖 Jackson，传进来的是响应对象
     jdbc.update(
         "UPDATE idempotency_keys SET response_status = ?, response_body = ?::jsonb, updated_at = ?"
             + " WHERE user_id = ? AND idempotency_key = ?",
         status,
-        body,
+        objectMapper.writeValueAsString(body),
         toOffsetDateTime(Instant.now(clock)),
         userId,
         key);

@@ -22,8 +22,11 @@ public interface IdempotencyGateway {
   /** 读一个键的行（设计 1.4 节第 2 步）：指纹和第一次的结果——业务还在处理时结果还没有（{@code status}、{@code body} 为空）。键不在时为空。 */
   Optional<StoredResponse> findStored(UUID userId, String key);
 
-  /** 把第一次的结果写回键的行（设计 1.4 节第 4 步）：状态码和响应正文，和业务在同一个事务里提交。 */
-  void storeResponse(UUID userId, String key, int status, String body);
+  /**
+   * 把第一次的结果写回键的行（设计 1.4 节第 4 步）：状态码和响应对象，和业务在同一个事务里提交。 正文由实现序列化成 JSON——应用层不依赖
+   * Jackson（架构规则），序列化用的是和 HTTP 响应同一个 {@code ObjectMapper}， 小数输出成字符串的约定一致。
+   */
+  void storeResponse(UUID userId, String key, int status, Object body);
 
   /** 删除创建时间早于 {@code threshold} 的键（清除任务用；键保存 24 小时，接口设计第 6 章），返回删掉的行数。 */
   int deleteOlderThan(Instant threshold);

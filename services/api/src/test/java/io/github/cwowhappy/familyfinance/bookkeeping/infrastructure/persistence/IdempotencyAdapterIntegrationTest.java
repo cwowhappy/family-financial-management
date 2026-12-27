@@ -8,9 +8,12 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.IdempotencyGateway;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.StoredResponse;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -137,13 +140,17 @@ class IdempotencyAdapterIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("响应正文经 jsonb 存取：键按 jsonb 的规则重排、空白规范化，数值的写法原样保留（实际行为）")
+  @DisplayName("响应对象由适配器序列化后经 jsonb 存取：键按 jsonb 的规则重排、小数输出成字符串（实际行为）")
   void responseBodyRoundTripsThroughJsonb() {
-    // response_body 是仓库里第一个 jsonb 列（设计 3.2 节）：写 ?::jsonb，读 getString。
-    // jsonb 按自己的规则重排对象的键（先按长度、再按字节序）、补上分隔的空格；数值按原样保留（12.50 不变成 12.5）
+    // response_body 是仓库里第一个 jsonb 列（设计 3.2 节）：适配器用自动装配的 ObjectMapper 把对象序列化成 JSON 再写
+    // ?::jsonb（调整二：应用层不依赖 Jackson）。jsonb 按自己的规则重排对象的键（先按长度、再按字节序）、补上分隔的空格；
+    // BigDecimal 按应用的约定输出成字符串（接口设计 2.2 节第 6 条），jsonb 里原样保留
     UUID userId = newUser();
     String key = "k1-" + randomSuffix();
-    String body = "{\"amount\":12.50,\"note\":\"午饭\",\"id\":\"" + key + "\"}";
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("amount", new BigDecimal("12.50"));
+    body.put("note", "午饭");
+    body.put("id", key);
 
     transactions.execute(status -> {
       assertThat(gateway.tryReserve(userId, key, "指纹一")).isTrue();
@@ -154,7 +161,7 @@ class IdempotencyAdapterIntegrationTest extends AbstractIntegrationTest {
             assertThat(response.status()).isEqualTo(201);
             // 键的重排：id（2 个字节）在前、note（4 个字节）居中、amount（6 个字节）在后；分隔符带空格；中文原样
             assertThat(response.body())
-                .isEqualTo("{\"id\": \"" + key + "\", \"note\": \"午饭\", \"amount\": 12.50}");
+                .isEqualTo("{\"id\": \"" + key + "\", \"note\": \"午饭\", \"amount\": \"12.50\"}");
           });
       return null;
     });
