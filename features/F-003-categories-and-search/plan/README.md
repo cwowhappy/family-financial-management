@@ -243,7 +243,7 @@ public interface TransactionRepository {
   `record` 和 `update` 的签名不变；`TransactionServiceTest` 里 `categories.findByLedgerIdAndId(…)` 的替身换成 `findAllForUpdate(…)`（返回 `List<Category>`），并断言它在账户的锁之后、领域的检查之前被调。
 - **要写的测试**：
   - `TransactionsBulkUpdateTest`：CAT-D05、CAT-D06、CAT-D07。
-  - `TransactionServiceTest`：现有用例改用 `findAllForUpdate`；加两条：记账时锁分类的调用次序（账户的锁在前）；编辑时只锁改动过的分类。
+  - `TransactionServiceTest`：现有用例改用 `findAllForUpdate`；加两条：记账时锁分类的调用次序（账户的锁在前）；编辑时锁这一笔的分类，改没改都锁（执行 Task 4 时更正：原文写“只锁改动过的分类”，不锁的话编辑会和批量重算交错，把旧的本金往来标记写回去；理由见执行记录）。
   - 第 5 章第 3 条的第二项（批量更新置空的写法）在这里试出来：报告里贴 JPQL 和 PostgreSQL 实际收到的 SQL。
 - **怎么验证**：`./gradlew test --tests '*bookkeeping*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过。
 - **步骤**：

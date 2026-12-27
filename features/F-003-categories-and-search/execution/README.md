@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 3 个，共 17 个 |
+| 整体进度 | 已完成 4 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起；2026-12-27 把 `main` 的 `74543b0`（F-001、F-002 文档更正的 PR #25）并了进来（`4160826`） |
 | PR | 开发中，合并后填 |
 
@@ -121,4 +121,21 @@
   4. `CategorySetupServiceTest` 不在计划的文件清单里：它的替身实现了 `CategoryRepository`，接口加方法后必须补上三个方法的实现。
 - **过程中的发现**：修复轮先写测试时照出两件事——第一版的修复里挂成一级（`newParentId` 为空）会抛空指针（原来这里是对参数判空），所以 `checkParent` 改成“为空就是挂成一级”；环防御的测试没有单独的红阶段（没有保护时是死循环，拿不到干净的红证据），测试和保护同一步落地。
 - **遗留的问题**：`delete` 和它的游离分支没有单元或数据层的测试，Task 6 的删除流程会覆盖到，到时核对。
+
+### Task 4：交易的批量更新和记账时的分类锁
+
+- **执行人**：实现它的子代理；另一个子代理评审，另一个子代理复审。
+- **时间**：2026-12-27。
+- **提交**：`d20f5c0` `feat(api): 加上交易的批量更新并在记账时锁住分类的行`；修复轮 `49bbadf` `test(api): 断言领域的检查在两把锁之后`、`47f6ca4` `docs(api): 写明批量更新在写侧的约定`。
+- **产出的接口**（Task 6 照这个用）：`TransactionRepository` 加了四个方法——`recategorize(ledgerId, fromCategoryId, toCategoryId)`（含已删除未清除的，返回改了几笔）、`applyPrincipalAmount(ledgerId, categoryId)`、`clearPrincipalAmount(ledgerId, categoryId)`、`existsByCategory(ledgerId, categoryId)`。三条批量更新可以在外层事务里调用（加入），也可以单独调（自己一个事务）；它们绕过持久化上下文——所在的事务里既不要把 `Transaction` 的聚合当成最新的来读，也不要先改交易的聚合再调它们（接口的注释里写明了；按设计，合并和重算只经批量更新碰交易的行，所以没有加 `flushAutomatically`）。`TransactionService.record`、`update` 的签名不变，取分类一律走 `categories.findAllForUpdate`，在锁账户之后、改任何一行之前；转账不调。JPQL 的参数名是 `fromCategoryId`、`toCategoryId`（`from` 是 JPQL 的保留字，计划示例里的 `:from` 没有采用）。JPQL 里把一列置成 `null`（`set t.principalAmount = null`）翻译成 SQL 的 `set principal_amount=null`，没有绑定参数（样本在实现者的报告里）。
+- **测试的命令和结果**：实现者：`./gradlew test --tests '*bookkeeping*'` BUILD SUCCESSFUL（431 条），`./gradlew spotlessApply check` 通过（886 条）。控制者在 `d20f5c0` 上和修复轮之后的 `47f6ca4` 上各独立重跑一次 `./gradlew cleanTest spotlessCheck check`，都是 85 个测试类 886 条 0 失败，输出里没有告警。
+- **评审结果**：第一轮“需要修”，修复一轮后复审“全部发现已解决，没有新的严重或重要问题”。
+  - 重要的一条：两条次序用例的 `InOrder` 只排了替身（账户 → 分类 → 保存），“领域的检查在两把锁之后”靠推理而不是断言——把检查和保存两行对调，用例照样通过。修法是用 Mockito 的 `spy` 包住真实的 `TransactionPolicyDomainService`，`InOrder` 扩成四步（锁账户 → 锁分类 → 领域的检查 → 保存）；取证的证据是临时对调两行后两条用例都被拦下（`49bbadf`）。
+  - 轻微两条：仓储接口上“绕过持久化上下文”的约定只写了读侧，补上写侧（`47f6ca4`）；CAT-D06 没有断言 apply 之前本金金额是空，补上（`49bbadf`）。
+- **和计划不一致的地方及原因**：
+  1. 编辑流水时只要这一笔有分类就锁它，改没改都锁（计划写的是“编辑时只锁改动过的分类”）。原因：编辑时 `transaction.change(…)` 的本金往来标记取自读出来的分类快照，不锁的话，和“改分类的本金往来标记后批量重算”交错时，编辑会带着旧的标记保存，把批量更新刚算好的 `principal_amount` 又写回旧值。锁了不改变 F-002 的规则：能不能用的检查仍然只针对改动过的引用。
+  2. JPQL 的参数名没有用计划示例里的 `:from`、`:to`（理由见上）。
+  3. 计划只写了“用 `InOrder` 断言这次序”；领域服务是真实例，`InOrder` 排不了，要用 `spy` 包住——后面的任务再要求对真实例断言调用次序时照这个写法。
+  4. CAT-D07 的测试补了“名下没有交易的分类是假”的另一半（用例表只写了“真”的一半），用例表没有加行。
+- **遗留的问题**：无。
 
