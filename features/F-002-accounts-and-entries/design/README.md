@@ -31,7 +31,7 @@
 | `category()` | `CASH` 或 `CREDIT`，由类型决定 | 处理逻辑第 2 步 |
 | `isCash()`、`isActive()` | 查询 | — |
 | `rename` 等归成一个 `updateDetails(name, icon, sortOrder, terms)` | 改名称、图标、排序、信用卡的条款；已归档的账户也可以改 | 处理逻辑第 3 步 |
-| `changeTypeAndCurrency(type, currency, hasTransactions)` | 没有交易时可以改类型（含和信用卡之间）和币种；有交易时，改币种、改成信用卡或者从信用卡改成别的类型抛 `ACT_TYPE_OR_CURRENCY_LOCKED`，现金账户之间改类型（比如储蓄卡改成第三方支付）照常允许 | 处理逻辑第 4、5 步、ACT-R01、ACT-R02。有没有交易由应用服务查了告诉它 |
+| `changeTypeAndCurrency(type, currency, hasTransactions, terms)` | 没有交易时可以改类型（含和信用卡之间）和币种，改成信用卡时条款一起传入（缺了归 `VALIDATION_FAILED`），改出信用卡时条款清空；有交易时，改币种、改成信用卡或者从信用卡改成别的类型抛 `ACT_TYPE_OR_CURRENCY_LOCKED`，现金账户之间改类型（比如储蓄卡改成第三方支付）照常允许 | 处理逻辑第 4、5 步、ACT-R01、ACT-R02。有没有交易由应用服务查了告诉它 |
 | `changeOpening(openingBalance, openingDate, today, earliestTransactionDate)` | 改期初余额和期初日期；日期晚于今天抛 `ACT_OPENING_DATE_IN_FUTURE`，晚于最早的一笔交易抛 `ACT_OPENING_DATE_AFTER_TRANSACTIONS`；账户已归档时不能改（传来的值和原有的一样才放行，否则抛 `ACT_ARCHIVED`） | FS-ACT-02 的前置条件（账户状态为正常）、处理逻辑第 2 步、异常第 1 条 |
 | `archive()` | 状态改为已归档；信用卡的期初欠款不为 0 时抛 `ACT_CREDIT_OUTSTANDING` | FS-ACT-04。另外两个检查（周期账单或收益计划、贷款还款账户）到对应功能进来时再加参数 |
 | `unarchive()` | 状态改回正常 | FS-ACT-04 第 5 步 |
@@ -218,14 +218,14 @@ config/             DomainConfig 里多装配两个领域服务
 
 ### 3.2 各表
 
-**`accounts`**：`ledger_id`（外键到 `ledgers`，`ix_accounts_ledger_id`）；`name varchar(20)`；`type text` 加 `CHECK`（五个取值）；`currency_code varchar(3)`（外键到 `currencies.code`）；`icon varchar(64)` 非空（预置图标集里的键）；`opening_balance numeric(19,4)`；`opening_date date`；`credit_limit numeric(19,4)` 可空；`statement_day smallint` 可空；`due_day smallint` 可空；`min_payment_ratio numeric(9,6)` 可空；`status text` 加 `CHECK`（`ACTIVE`、`ARCHIVED`）；`sort_order integer`；`created_by uuid` 可空（外键到 `users`，`ix_accounts_created_by`；系统生成的示例账本为空）。约束：
+**`accounts`**：`ledger_id`（外键到 `ledgers`，`ix_accounts_ledger_id`）；`name varchar(20)`；`type text` 加 `CHECK`（五个取值）；`currency_code varchar(3)`（外键到 `currencies.code`，`ix_accounts_currency_code`）；`icon varchar(64)` 非空（预置图标集里的键）；`opening_balance numeric(19,4)`；`opening_date date`；`credit_limit numeric(19,4)` 可空；`statement_day smallint` 可空；`due_day smallint` 可空；`min_payment_ratio numeric(9,6)` 可空；`status text` 加 `CHECK`（`ACTIVE`、`ARCHIVED`）；`sort_order integer`；`created_by uuid` 可空（外键到 `users`，`ix_accounts_created_by`；系统生成的示例账本为空）。约束：
 
 - `UNIQUE (id, ledger_id)`，交易用复合外键 `(account_id, ledger_id)` 引用它（数据库规范 3.3）。
 - `ux_accounts_ledger_id_name (ledger_id, name)`：账本内不重名，含已归档的。
 - `ck_accounts_credit_terms`：类型是信用卡时四个条款都非空，其余类型都为空。
 - `ck_accounts_credit_limit`（大于 0）、`ck_accounts_statement_day`、`ck_accounts_due_day`（1 到 28）、`ck_accounts_min_payment_ratio`（大于 0 且不大于 1）。
 
-**`transactions`**：`ledger_id`（外键，`ix_transactions_ledger_id_transaction_date`：列表按账本和日期查）；`type text` 加 `CHECK`；`amount numeric(19,4)`；`currency_code varchar(3)`（外键）；`exchange_rate numeric(24,10)`；`base_amount numeric(19,2)`；`principal_amount numeric(19,4)` 可空（不是本金往来时为空）；`transaction_date date`；`category_id uuid` 可空（转账时为空）；`account_id uuid`（收入的收款账户、支出的付款账户、转账的转出账户）；`to_account_id uuid` 可空（只有转账有）；`note varchar(200)` 可空；`source text` 加 `CHECK`（规格里的九个取值）；`created_by uuid` 可空（记账人；系统生成的交易为空；外键到 `users`，`ix_transactions_created_by`）；`deleted_at timestamptz` 可空、`deleted_by uuid` 可空（逻辑删除时才有，外键到 `users`）。约束和索引：
+**`transactions`**：`ledger_id`（外键，`ix_transactions_ledger_id_transaction_date`：列表按账本和日期查）；`type text` 加 `CHECK`；`amount numeric(19,4)`；`currency_code varchar(3)`（外键，`ix_transactions_currency_code`）；`exchange_rate numeric(24,10)`；`base_amount numeric(19,2)`；`principal_amount numeric(19,4)` 可空（不是本金往来时为空）；`transaction_date date`；`category_id uuid` 可空（转账时为空）；`account_id uuid`（收入的收款账户、支出的付款账户、转账的转出账户）；`to_account_id uuid` 可空（只有转账有）；`note varchar(200)` 可空；`source text` 加 `CHECK`（规格里的九个取值）；`created_by uuid` 可空（记账人；系统生成的交易为空；外键到 `users`，`ix_transactions_created_by`）；`deleted_at timestamptz` 可空、`deleted_by uuid` 可空（逻辑删除时才有，外键到 `users`，`ix_transactions_deleted_by`）。约束和索引：
 
 - `fk_transactions_account_ledger FOREIGN KEY (account_id, ledger_id) REFERENCES accounts (id, ledger_id)`，靠 `ix_transactions_account_id`；转入账户同样：`fk_transactions_to_account_ledger FOREIGN KEY (to_account_id, ledger_id)`，靠 `ix_transactions_to_account_id`。
 - `fk_transactions_category_ledger FOREIGN KEY (category_id, ledger_id) REFERENCES categories (id, ledger_id)`，靠 `ix_transactions_category_id`。分类的复合外键到 F-003 做分类管理（隐藏、合并）之前不会被违反。
