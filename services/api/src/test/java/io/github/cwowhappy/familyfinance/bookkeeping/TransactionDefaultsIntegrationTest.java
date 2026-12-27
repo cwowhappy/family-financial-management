@@ -8,6 +8,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
@@ -18,6 +19,7 @@ import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
 import io.github.cwowhappy.familyfinance.support.TestNames;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -40,8 +42,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 记账默认值接口（GET /transaction-defaults）的行为，决策 07：从最近一笔推导； 上次使用的账户不能用或没有记录时退到排序最前的正常现金账户、分类是
- * null；没有可用的账户时账户也是 null。 用例是 TXN-I52、TXN-I53、TXN-I55 到 TXN-I58、TXN-I58a，见 test-cases/记账.md 第 2.5
- * 节。
+ * null；没有可用的账户时账户也是 null（退路的账户排除信用卡，TXN-I55a）。 用例是 TXN-I52、TXN-I53、TXN-I55 到
+ * TXN-I58、TXN-I55a、TXN-I58a， 见 test-cases/记账.md 第 2.5 节。
  *
  * <p>TXN-I51（两个接口的 401）和 TXN-I54（分类列表）在 {@code CategoryEndpointsIntegrationTest} 里。 造数用 {@link
  * TestAccounts} 的辅助方法（过一遍领域服务，不经记一笔的接口——走接口会在共享的测试库里留下幂等键的行）； 删一笔用 {@link Transaction#delete} 加仓储（同
@@ -123,6 +125,37 @@ class TransactionDefaultsIntegrationTest extends AbstractIntegrationTest {
     assertThat(body.income().accountId()).isEqualTo(a.getId());
     assertThat(body.income().categoryId()).isNull();
     assertThat(body.transfer().accountId()).isEqualTo(a.getId());
+  }
+
+  @Test
+  @DisplayName("退路的账户排除信用卡：排序最前的是信用卡时退到后面的现金账户，只有信用卡时三个类型都是 null（TXN-I55a）")
+  void fallbackExcludesCreditCards() throws Exception {
+    TestClock.set(DECEMBER_26_EVENING);
+    // 第一次：排序 1 的是信用卡 C（先建的排在前），排序 2 的是现金账户 A
+    TestAccounts.TestAccount account = testAccounts.create("txnd" + suffix());
+    createCreditCard(account, "招行C");
+    Account a = createAccount(account, "现金A", AccountType.CASH);
+
+    TransactionDefaultsResponse body = fetchDefaults(account);
+
+    // 信用卡不能作为默认的账户（FS-TXN-01 输入字段“账户”）：退到排序最前的现金账户
+    assertThat(body.expense().accountId()).isEqualTo(a.getId());
+    assertThat(body.expense().categoryId()).isNull();
+    assertThat(body.income().accountId()).isEqualTo(a.getId());
+    assertThat(body.income().categoryId()).isNull();
+    assertThat(body.transfer().accountId()).isEqualTo(a.getId());
+
+    // 第二次：账本里只有信用卡，没有可用的现金账户，账户也是 null
+    TestAccounts.TestAccount creditOnly = testAccounts.create("txnd" + suffix());
+    createCreditCard(creditOnly, "招行C");
+
+    TransactionDefaultsResponse creditOnlyBody = fetchDefaults(creditOnly);
+
+    assertThat(creditOnlyBody.expense().accountId()).isNull();
+    assertThat(creditOnlyBody.expense().categoryId()).isNull();
+    assertThat(creditOnlyBody.income().accountId()).isNull();
+    assertThat(creditOnlyBody.income().categoryId()).isNull();
+    assertThat(creditOnlyBody.transfer().accountId()).isNull();
   }
 
   @Test
@@ -240,6 +273,18 @@ class TransactionDefaultsIntegrationTest extends AbstractIntegrationTest {
   private Account createAccount(TestAccounts.TestAccount owner, String name, AccountType type) {
     return testAccounts.createAccount(
         owner.ledgerId(), owner.userId(), name, type, null, "100", OPENING_DEC_1);
+  }
+
+  /** 在自己的账本里造一张信用卡（条款齐全，期初欠款 0；排序接在现有账户最后，先建的在前）。 */
+  private Account createCreditCard(TestAccounts.TestAccount owner, String name) {
+    return testAccounts.createAccount(
+        owner.ledgerId(),
+        owner.userId(),
+        name,
+        AccountType.CREDIT_CARD,
+        CreditTerms.of(new BigDecimal("10000"), 5, 25, null),
+        "0",
+        OPENING_DEC_1);
   }
 
   /** 账本里第一个指定名称的预置分类（餐饮、交通、工资收入都在预置里）。 */

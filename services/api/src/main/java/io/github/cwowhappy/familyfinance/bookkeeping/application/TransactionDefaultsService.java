@@ -63,6 +63,9 @@ public class TransactionDefaultsService {
     return new TransactionDefaultsResponse(
         defaultsOf(userId, ledgerId, TransactionType.EXPENSE, activeCategories),
         defaultsOf(userId, ledgerId, TransactionType.INCOME, activeCategories),
+        // 转账和另外两个类型走同一个 defaultsOf 只是复用“最近一笔 + 退路”的编排：转账的分类本来就是 null
+        // （findLastRecorded 对转账给出的 RecordedRefs.categoryId 是 null，activeCategoryId 对 null 立即短路），
+        // 下面取 accountId、丢弃分类不会多查任何东西
         new TransferDefaults(
             defaultsOf(userId, ledgerId, TransactionType.TRANSFER, activeCategories).accountId()));
   }
