@@ -16,9 +16,11 @@ import java.util.UUID;
  * bean（全局约束的分层一节）。
  *
  * <p>账本的分类由调用方一次读出来整份传入（{@code List<Category>}），方法里面不查库——
- * 一本账本的分类最多几十个，内存里算足够快。检查“能不能用”里不区分状态的地方都写明： {@code checkName} 和 {@link #withDescendants}
- * 不分状态（已隐藏的也占用名称、也是下级）， 其余的检查只看状态正常的。 沿父链、子树走的几处遍历都带着“访问过的标识”集合：有 {@link #checkParent}
- * 把守的写路径造不出父链成环的数据， 环只是防御性的缺口（评审修复时补的），走到访问过的地方就停，不死循环。
+ * 一本账本的分类最多几十个，内存里算足够快。哪些检查看状态，各自的方法注释写明：看状态的只有 {@link #checkNoActiveChildren}（只数状态正常的下级）、 {@link
+ * #checkParentActive}（父分类要状态正常）和 {@link #checkMergeTarget}（目标要状态正常）；其余的不分状态——{@link #checkName}
+ * 里已隐藏的也占用名称，{@link #checkNoChildren} 和 {@link #withDescendants} 里已隐藏的也算下级。
+ * 沿父链、子树走的几处遍历都带着“访问过的标识”集合：有 {@link #checkParent} 把守的写路径造不出父链成环的数据，
+ * 环只是防御性的缺口（评审修复时补的），走到访问过的地方就停，不死循环。
  */
 public final class CategoryPolicyDomainService {
 
