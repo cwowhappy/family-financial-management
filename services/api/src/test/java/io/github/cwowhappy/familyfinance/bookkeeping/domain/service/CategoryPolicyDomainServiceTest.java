@@ -117,9 +117,9 @@ class CategoryPolicyDomainServiceTest {
   }
 
   @Test
-  @DisplayName("挂成一级：父分类为空时不做深度的判断，带着下级提升为一级也可以")
+  @DisplayName("挂成一级：父分类为空时不做深度的判断，带着下级提升为一级也可以（CAT-U05a）")
   void checkParentAllowsMovingToTopLevel() {
-    // 评审修复的口径（用例表没有单独的行）：newParentId 为空是挂成一级（CAT-I41 提升为一级的口径），
+    // CAT-U05a（FS-TXN-02 处理逻辑第 3 步；验收 8）：newParentId 为空是挂成一级（CAT-I41 提升为一级的口径），
     // 没有父分类可查，也不做深度的判断——挂在一级的位置上，下级跟着上移，不会超过三级
     Category dining = customExpense("餐饮", null);
     Category breakfast = customExpense("早餐", dining.getId());

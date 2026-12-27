@@ -54,7 +54,8 @@ public final class CategoryPolicyDomainService {
     }
     if (depthOf(newParentId, ledgerCategories) + heightOfSubtree(category.getId(), ledgerCategories)
         > MAX_DEPTH) {
-      throw new CategoryException(CategoryErrorCode.CAT_DEPTH_EXCEEDED, "分类最多三级，不能再挂在第三级分类下面");
+      throw new CategoryException(
+          CategoryErrorCode.CAT_DEPTH_EXCEEDED, "分类最多三级，挂上去之后本分类或它的下级会超过三级");
     }
   }
 
