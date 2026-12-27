@@ -448,12 +448,13 @@ public class TransactionMaintenanceJobs {
   - 修改五个实体：`ledger/domain/Ledger.java`、`EnabledCurrency.java`、`LedgerSelection.java`、`bookkeeping/domain/Category.java`、`account/domain/User.java`。它们都在 `@PostLoad` 里 `clock = new MicrosecondClock(Clock.systemUTC())`，绕过注入的时钟，测试里控制不了它们修改时的时间戳（F-001 遗留 5 点名了中间三个，前后两个是同一个缺陷，一起改，免得留下两套写法）。改法和新实体一样（全局约束的“时间”一条）：去掉 `clock` 字段，`@PrePersist`、`@PreUpdate` 不再取时间（照 `Session` 只留“已保存”的标记），工厂方法和每个修改方法带 `now`；调用它们的应用服务和测试跟着改。**不要照 `Ledger` 现在的写法改，它自己就是这个缺陷**
   - 修改 `ledger/application/LedgerAccessService.java`、`LedgerService.java`、`ledger/api/LedgerController.java`（权限判定和账本详情里多余的查询，见下面的步骤）
   - 测试相应加（五个实体的时间戳测试；查询次数的测试，见下面）
-- **要写的测试**：五个实体各自的时间戳用例（修改后 `updatedAt` 等于传入的 `now`）；一条集成用例：用 `TestClock` 把时间拨到某个时刻后改一个分类、一个账本，断言库里的 `updated_at` 是那个时刻。查询次数：`LedgerAccessServiceTest`（已存在）加“判一次权限只查一次账本”（Mockito 核对 `LedgerRepository.findById` 调用一次）；账本详情“一次请求只查一次”写在 `LedgerEndpointsIntegrationTest` 里，用 `@MockitoSpyBean` 包住 `LedgerRepository` 核对（这个注解在依赖的 spring-test 7.0.12 里有，2026-12-27 核实；要是和现有的测试基类合不来，就换办法并在报告里说明）。`LedgerServiceTest` 这个类现在不存在。
+- **要写的测试**：五个实体各自的时间戳用例（工厂写两个时间戳，修改后 `updatedAt` 等于传入的 `now`；修改方法传空的 `now` 被拦下）；一条集成用例：用 `TestClock` 把时间拨到 T1 后建账号，断言 `users`、`ledgers`、`ledger_currencies`、`categories` 四张表的 `created_at` 都是 T1（账本和分类在这个 feature 里没有修改方法，改不到 `updated_at`，创建时间等于拨到的时刻同样证明它们不绕过注入的时钟）；拨到 T2 改一次当前选择，断言 `ledger_selections` 的 `created_at`、`updated_at` 都是 T2。查询次数：`LedgerAccessServiceTest`（已存在）加“判一次权限只查一次账本”（它用的是手写的仓储替身，给替身加 `findById` 的计数，不用 Mockito）；账本详情“一次请求只查一次”写在 `LedgerEndpointsIntegrationTest` 里，用 `@MockitoSpyBean` 包住 `LedgerRepository` 核对（这个注解在依赖的 spring-test 7.0.12 里有，2026-12-27 核实；要是和现有的测试基类合不来，就换办法并在报告里说明）。`LedgerServiceTest` 这个类现在不存在，`getLedgerFor` 由集成测试的查询次数用例覆盖。
 - **怎么验证**：`./gradlew spotlessCheck check jacocoTestReport`：全部通过；`build/test-results/test/*.xml` 用 glob 统计（文件名可能带主机前缀），0 失败；JaCoCo 领域层每个类的分支覆盖率不低于 90%（`bookkeeping.domain` 新增的类也在内）。
 - **步骤**：
   - [ ] 核对 `OpenApiContractTest` 的清单：一共 23 个接口（F-001 的 10 个加这个 feature 的 13 个）；`./gradlew exportOpenApi` 后没有差异
   - [ ] 五个实体的时钟：先写失败的测试，再改实体和调用它们的应用服务，跑到通过
   - [ ] 多余的查询：先写失败的测试，再改。两处：`LedgerAccessService.canAccess` 取到账本之后又调 `roleOf(userId, ledgerId)`，后者再查一次账本——改成用已经取到的账本调私有的 `roleIn`，每次权限判定从两次查询变成一次（所有接口都受益）；账本详情 `LedgerController.detail` 里 `requireRead` 和 `getLedger` 各查一次——给 `LedgerAccessService` 加一个“判权限并返回账本”的方法（判定仍然只在这个类里做），`LedgerService` 加一个接收 `userId` 的方法（比如 `getLedgerFor(userId, ledgerId)`）用它一次取到账本，Controller 的 `detail` 改调这一个方法；原来的 `getLedger(ledgerId)` 不动，留给模块内的调用方（Task 5 的 `AccountService` 用它取启用的币种）。实现时如果有更顺手的写法，在报告里说明
+    （执行时的调整：两个公开方法里的权限判定收成一个私有的 `allows(ledger, userId, permission)`，评审时发现它逐字重复；`roleOf` 改完后主代码里没有调用方，评审后删掉，F-004 需要的角色查询到时按真实的形状重新加；`LedgerSelectionService` 原来没有注入时钟，给它加了 `Clock`）
   - [ ] 跑 `./gradlew spotlessCheck check jacocoTestReport`
   - [ ] 提交（两次，各自一件事）：`refactor(api): 统一五个实体取时间的写法`、`perf(api): 去掉账本权限判定和详情里多余的查询`
 
