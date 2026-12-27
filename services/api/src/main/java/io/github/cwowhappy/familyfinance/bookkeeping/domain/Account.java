@@ -386,16 +386,13 @@ public class Account {
     return name;
   }
 
-  /** 核对条款：信用卡必填（缺了每个字段一项 REQUIRED），其余类型不能带（设计 1.2 节、2.3 节）。 */
+  /**
+   * 核对条款：信用卡必填、其余类型不能带（设计 1.2 节、2.3 节）。“缺条款”的明细只有 {@link CreditTerms#of} 里那一份：
+   * 委托它抛，字段、码和文案都从那里出（延后清单 A1：两份同形的明细必有一处先漂移）。
+   */
   private static CreditTerms checkTerms(AccountType type, CreditTerms terms) {
     if (type == AccountType.CREDIT_CARD && terms == null) {
-      throw new DomainException(
-          GlobalErrorCode.VALIDATION_FAILED,
-          "信用卡必须提供条款（额度、账单日、还款日）",
-          List.of(
-              new ErrorDetail("creditLimit", "REQUIRED", "额度必须提供"),
-              new ErrorDetail("statementDay", "REQUIRED", "账单日必须提供"),
-              new ErrorDetail("dueDay", "REQUIRED", "还款日必须提供")));
+      CreditTerms.of(null, null, null, null);
     }
     if (type != AccountType.CREDIT_CARD && terms != null) {
       throw new DomainException(

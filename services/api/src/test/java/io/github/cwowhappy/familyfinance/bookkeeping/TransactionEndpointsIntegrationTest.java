@@ -35,7 +35,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -924,7 +923,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     String body =
         expenseBody(a.getId(), categoryId(account.ledgerId(), "餐饮"), "12.50", "2026-12-26");
     String key = idempotencyKey();
-    List<HttpResponse<String>> results = new CopyOnWriteArrayList<>();
+    // 结果只在主线程按 future.get 的顺序加入，没有并发写：普通 ArrayList 就够（并发写的另一处在 AccountEndpointsIntegrationTest）
+    List<HttpResponse<String>> results = new ArrayList<>();
     CountDownLatch start = new CountDownLatch(1);
     // 两个请求都交给线程池跑：任务真的在池里执行，“线程应收干净”的断言才有内容
     ExecutorService pool = Executors.newFixedThreadPool(2);

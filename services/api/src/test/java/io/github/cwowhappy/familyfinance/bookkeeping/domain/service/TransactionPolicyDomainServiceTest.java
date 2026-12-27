@@ -329,6 +329,9 @@ class TransactionPolicyDomainServiceTest {
                     SERVICE.checkForRecord(overScaled, accountA(), null, foodCategory(), 2, TODAY),
             TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()),
         arguments(
+            // 表外多出的这一行（TXN-U10 的期望序列里没有）：依据是设计 1.3 节的表——“交易的币种等于资金账户的币种，
+            // 小数位不超过币种的规定”两个错因同一个码 TXN_AMOUNT_SCALE_EXCEEDED（主代码
+            // TransactionPolicyDomainService.checkAmountScale 的注释写明了两处合并）
             "交易的币种和账户的币种不一样（CNY 的交易记在美元账户上）",
             (ThrowingCallable)
                 () ->
