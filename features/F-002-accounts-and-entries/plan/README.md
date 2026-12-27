@@ -541,7 +541,7 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 ### Task 15：端到端用例
 
 - **改哪些文件**：新建 `apps/web/e2e/accounts.spec.ts`；修改 `apps/web/e2e/support.ts`（加 `createAccountThroughApi(request, account)`、`idempotencyKey()`）。
-- **要写的测试**：E2E-11（标 `@smoke`，进冒烟）、E2E-12、E2E-13、E2E-14。每条自己注册账号（用 `uniqueUsername`），不共用。
+- **要写的测试**：E2E-11（标 `@smoke`，进冒烟）、E2E-12、E2E-13、E2E-14。每条自己注册账号（用 `uniqueUsername`），不共用。（执行时补充：用例表里 E2E-12 的“在流水列表里点删除”落在详情页；金额按页面的渲染带千分位；余额的断言绑到账户的那一行。antd 的控件在真浏览器里的操作方式写进了用例的注释：单选按钮点包着它的 `label`，一页有两个下拉时按字段限定选项的列表。`idempotencyKey()` 加了但没有用例用到。`support.ts` 文件头关于账号来源的注释跟着改了。）
 - **怎么验证**：本机起开发库和接口服务的 jar，`pnpm build && pnpm start` 由 Playwright 自己起；`pnpm exec playwright test e2e/accounts.spec.ts` 四条都通过；再跑整套 `pnpm test:e2e`（F-001 的 11 条不回归）。
 - **步骤**：
   - [ ] 写四条用例，跑，确认失败（页面的入口还没有数据时……实际 Task 11 到 14 做完后应当直接通过；先跑一遍看结果）
@@ -556,6 +556,7 @@ export function defaultIconFor(type: AccountTypeValue): AccountIconKey;
 - **前置条件**：技术设计第 6 章的清单已由产品负责人确认（2026-12-27）。
 - **改哪些文件**：`docs/technical/总体架构.md`（第 5 章的定时任务表加清除任务；3.7 节核对）、`数据模型.md`（3.4 节用户级的表加 `idempotency_keys`；3.7 节交易的逻辑删除带 `deleted_by`；第 4 章的说明、第 5 章的索引）、`接口契约.md`（第 3 章、第 5 章）、`安全设计.md`（第 11 章、第 5 章）、`技术选型记录.md`（T-22 补图标包）、`standards/代码规范.md`（4.5 节金额的输入和显示）、`docs/product/问题与澄清记录.md`（新增一条，写明这次清单里的取舍，编号用当时的下一个）、`services/api/README.md`、`apps/web/README.md`、`CLAUDE.md`、`features/README.md`。
 - **怎么验证**：`python3 scripts/check-docs.py > /tmp/check-docs.out 2>&1; rc=$?; tail -2 /tmp/check-docs.out`（退出码单独取）四项核对通过。
+- **执行时的补充**：`features/README.md` 核对后不用改；3.7 节记一笔的走法按实现把权限判定挪到应用服务的入口（Bean Validation 之后、预留幂等键之前）；九个来源的枚举名写进这个 feature 自己的技术设计（1.3 节）；清单之外发现的出入（《数据模型》3.7 节关于唯一约束的半句、`services/api/README.md` 里样例模块的旧时钟写法）记在执行记录里，等产品负责人确认。
 - **步骤**：
   - [ ] 按清单逐份改，每份改完核对引用
   - [ ] 跑 `check-docs.py`
