@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 7 个，共 17 个 |
+| 整体进度 | 已完成 8 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-003-categories-and-search`，从 `main` 的 `bf66c11` 之后起；2026-12-27 把 `main` 的 `74543b0`（F-001、F-002 文档更正的 PR #25）并了进来（`4160826`） |
 | PR | 开发中，合并后填 |
 
@@ -192,5 +192,35 @@
 - **和计划不一致的地方及原因**：
   1. OpenAPI 的导出和契约清单在这个任务收尾时做（同 Task 6 的调整）。
   2. CAT-I110、CAT-I111 里标签的三个写接口接在 Task 6 的跨站用例后面（`crossSiteWrites` 扩到九个写接口），没有另写。
-- **遗留的问题**：TAG-I11 里“合计不变”的那一半要等 Task 8 给流水列表加上合计字段之后补上（测试的注释里写明了）。
+- **遗留的问题**：TAG-I11 里“合计不变”的那一半要等 Task 8 给流水列表加上合计字段之后补上（测试的注释里写明了）。（已在 Task 8 的修复轮补上。）
+
+### Task 8：流水的查找
+
+- **执行人**：实现它的子代理（一轮修复）；两个子代理分范围评审（主代码和数据层；单元、切片和集成测试）；另一个子代理复审修复轮。
+- **时间**：2026-12-28。
+- **提交**：`096eb6e` `feat(api): 加上流水列表的筛选条件和收支合计`、`3847a3f` `test(api): 重新导出流水列表接口的文档`；修复轮 `acf9d1d` `test(api): 把接口层的领域依赖改成放行名单`、`8efab2b` `test(api): 补齐查找和标签用例的几处断言`；控制者补一处 `1154c14` `test(api): 写准展开分类用例里的两处计数`。
+- **产出的接口**（Task 10、11 照这个用）：
+  - `GET /api/v1/ledgers/{ledgerId}/transactions` 多了查询参数：`accountId`、`categoryId`、`type`（`INCOME`、`EXPENSE`、`TRANSFER`）都可以重复，`keyword`（最长 200 个字，只含空白等于没传，`%`、`_`、`\` 当普通字符，匹配备注、分类名称、转出和转入账户的名称，不分大小写），`dateFrom`、`dateTo`（`YYYY-MM-DD`），`amountMin`、`amountMax`（原币金额），`principal`；只传一个 `accountId` 的调用照旧可用（决策 08）。多个条件是“并且”。
+  - 响应在 `total` 之后多了 `incomeTotal`、`expenseTotal`：字符串，两位小数，按全部符合的结果算（不是当前页），转账不计，没有时是 `"0.00"`。
+  - 区间颠倒是 422 `VALIDATION_FAILED`，明细恰好一项，`code` 是 `RANGE`，`field` 是 `dateTo` 或 `amountMax`；参数的值不合法（枚举、标识、日期、金额）是 422 `VALIDATION_FAILED`、`INVALID_FORMAT`，`field` 是参数名；关键词超过 200 个字是 `SIZE`。
+  - 领域和仓储：`TransactionFilter`（`of(...)` 做规范化：空集合和空值都当成不筛，关键词去首尾空白、转小写、转义后包上 `%`，只含空白是 `null`）、`TransactionSearchPage(items, total, incomeTotal, expenseTotal)`、`TransactionRepository.search(ledgerId, filter, page, pageSize)`（Criteria 拼条件，一页、总数和合计三条查询共用同一组条件，为空的项不进 SQL；页码从 0 起）。`TransactionService.list(userId, ledgerId, filter, page, pageSize)` 第一行 `requireRead`，校验两个区间，在账本的分类列表上调 `CategoryPolicyDomainService.withDescendants` 展开分类后再查。`findAllByLedgerId`、`JpaTransactions` 的 `LIST_CONDITIONS`、`selectPage`、`countPage` 删掉。
+  - `services/api/openapi.json` 已重新导出（只有 `listTransactions` 的参数和响应的两个字段）；契约清单还是 33 个端点。
+- **测试的命令和结果**：实现者：`./gradlew spotlessApply check` 全绿（修复轮之后 1096 条）。控制者独立重跑 `./gradlew cleanTest spotlessCheck check`：`3847a3f` 上 96 个测试类 1094 条 0 失败；`8efab2b` 和 `1154c14` 上都是 96 个类 1096 条 0 失败，覆盖率门槛通过。
+- **评审结果**：
+  - 主代码和数据层：实现不用改。一条重要是报告里的证据：全部条件的 SQL 样本是探针拆开写的，把关键词的四个来源写成了四条“并且”，代码是拼成一个“或者”组，修复轮改成对真实的 `search` 方法取样。轻微两条：SRCH-D02 的样本（10.005 对 10.01）靠实现里“不舍入”的细节才分辨得出两个列，样本改成 10.20 对 10.01；架构规则的 javadoc 里有一句自拟的口径，随规则一起重写。
+  - 单元、切片和集成测试：通过。SRCH-I04 到 I28 逐行对上，断言精确到值、次序和合计的字符串。轻微两条（展开分类那条的捕获器没断 `accountIds`；没选分类时仓储收到空集没在单元层钉住）和到期的 TAG-I11 合计断言，修复轮都补了。
+  - 复审：五件事都解决了；报告里残留的三处旧说法由控制者改过，测试注释里两处计数由控制者改（`1154c14`）。
+- **和计划不一致的地方及原因**：
+  1. **架构规则的口径（暂定，等用户确认）**。计划让控制器调用 `TransactionFilter.of(...)`、查询参数 `type` 用领域的枚举，这和 ArchUnit 的规则“接口层不碰领域模型”（接口层不依赖任何领域类，只豁免 shared 的异常）冲突；计划评审和任务说明里都漏对了（说明里还写了“接口层可以依赖领域层”）。实现者先把规则放宽成“放行全部领域的 record 和枚举”，修复轮按控制者的意见改成放行范围最小的形态：领域的枚举放行，值对象只放行一张写死的名单 `API_VISIBLE_VALUE_OBJECTS`（现在只有 `TransactionFilter`），实体、仓储接口、领域服务、领域异常和名单之外的 record（包括包着实体的 `TransactionPage`、`TransactionSearchPage`）照旧拦；`ArchitectureRulesTest` 加了两条边界测试。已经问过用户（三个选项），还没有答复，先按这个形态继续。连带要定的一处：《代码规范》3.5 第 5 条写的是“用例的入参是 `XxxRequest`”，而 `list` 的入参是 `TransactionFilter`；3.6 第 2 条没有说值对象和枚举算不算。规范不动，放进文档同步任务的提案。
+  2. `TransactionEndpointsIntegrationTest` 没有改：只传一个 `accountId=` 的调用照旧可用，TXN-I05 到 I09 的断言不变。
+  3. `TransactionService` 多了一个依赖 `CategoryPolicyDomainService`（展开分类用）。
+  4. 用例表升到 v0.7（201 条）：补 SRCH-I29（关键词超过 200 个字的切片用例，设计 2.3 节写了上限、用例表里原来没有）；SRCH-D02 的样本改成 10.20 对 10.01。
+- **执行中核实的事实**（文档同步时用）：
+  - 合计的 `sum(case when … then base_amount else 0 end)` 里，`else` 是整数时 PostgreSQL 求出来的标度是 0（输出 `"0"`）；`else` 写成 0.00 才是 `"0.00"`。仓储里两种都做了（字面量 0.00，结果再归一成两位）。
+  - `List<UUID>`、`List<枚举>` 这类查询参数的值不合法时，走的也是 `MethodArgumentTypeMismatchException`，现有的处理器接得住。
+  - 查询参数绑 `LocalDate` 要显式写 `@DateTimeFormat(iso = DATE)`，仓库里原来没有先例。
+  - Criteria 里枚举的 `in` 绑的是字符串；跨表的名称匹配用相关子查询 `exists`（交易的实体和账户、分类之间没有关联映射）；`lower` 加 `like` 带转义字符生成的是 `like ? escape '\'`。
+- **遗留的问题**：
+  - 架构规则的口径等用户定（上面第 1 条）。
+  - 标签列表按名称的排序是 Unicode 码点序，不是拼音序（Task 5 起挂着），等用户定。
 
