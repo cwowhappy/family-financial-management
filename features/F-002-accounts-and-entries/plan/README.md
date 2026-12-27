@@ -221,7 +221,7 @@ public class CurrencyQueryService { public int decimalsOf(String code); }   // �
 ### Task 3：余额的计算、默认值和行锁
 
 - **改哪些文件**：
-  - 新建 `bookkeeping/domain/service/AccountBalanceDomainService.java`、`bookkeeping/domain/TransactionSums.java`、`bookkeeping/domain/RecordedRefs.java`
+  - 新建 `bookkeeping/domain/service/AccountBalanceDomainService.java`、`bookkeeping/domain/TransactionSums.java`、`bookkeeping/domain/RecordedRefs.java`、`TransactionPage.java`
   - 修改 `bookkeeping/domain/AccountRepository.java`、`TransactionRepository.java` 及两个实现、`JpaAccounts`、`JpaTransactions`
   - 修改 `config/DomainConfig.java`
   - 测试 `bookkeeping/domain/service/AccountBalanceDomainServiceTest.java`、`infrastructure/persistence/TransactionQueriesTest.java`、`AccountLockingTest.java`
@@ -231,14 +231,15 @@ public class CurrencyQueryService { public int decimalsOf(String code); }   // �
 public record TransactionSums(UUID accountId, BigDecimal income, BigDecimal expense, BigDecimal transferOut,
     BigDecimal transferIn) {}
 public record RecordedRefs(UUID accountId, UUID categoryId) {}     // 转账时 categoryId 为 null
+public record TransactionPage(List<Transaction> items, long total) {}   // 领域自己的分页结果：领域层不依赖 Spring Data 的 Page、Pageable（架构规则）
 // AccountRepository 加：
   List<Account> findAllForUpdate(UUID ledgerId, Collection<UUID> accountIds);   // 声明方式见代码块下面
   Optional<Account> findByIdForUpdate(UUID ledgerId, UUID accountId);
 // TransactionRepository 加：
-  Map<UUID, TransactionSums> summarizeByAccount(UUID ledgerId, Collection<UUID> accountIds);   // 不含已删除的
+  Map<UUID, TransactionSums> summarizeByAccount(UUID ledgerId, Collection<UUID> accountIds);   // 不含已删除的；结果里恰好是问到的账户，没有交易的四项全 0
   Optional<RecordedRefs> findLastRecorded(UUID ledgerId, UUID userId, TransactionType type);   // 按 created_at 倒序、id 倒序取一笔
-  Page<Transaction> findAllByLedgerId(UUID ledgerId, UUID accountId /* 可空 */, Pageable pageable);
-  // 排序固定：transaction_date 倒序、created_at 倒序、id 倒序（接口设计 3.6）
+  TransactionPage findAllByLedgerId(UUID ledgerId, UUID accountId /* 可空 */, int page, int pageSize);
+  // 排序固定：transaction_date 倒序、created_at 倒序、id 倒序（接口设计 3.6）；页码从 0 起，每页条数的上限由应用服务管；带 accountId 时转出和转入都算
 public final class AccountBalanceDomainService {
   public BigDecimal cashBalance(Account account, TransactionSums sums);            // BR-06
   public BigDecimal outstanding(Account account, TransactionSums sums);            // BR-07：期初欠款（本 feature 没有别的项）
@@ -247,7 +248,7 @@ public final class AccountBalanceDomainService {
 }
 ```
 
-两个加锁的查询声明在 `JpaAccounts` 上，不用原生 SQL：`@Lock(LockModeType.PESSIMISTIC_WRITE)` 加 `@Query("select a from Account a where a.ledgerId = :ledgerId and a.id in :ids order by a.id")`（`findByIdForUpdate` 同理，条件是 `a.id = :accountId`），排序由查询保证（先例：`JpaLedgers` 上加在方法声明上的注解）。`@Lock` 要在事务里才生效，所以只在应用服务的事务里调用。
+两个加锁的查询声明在 `JpaAccounts` 上，不用原生 SQL：`@Lock(LockModeType.PESSIMISTIC_WRITE)` 加 `@Query("select a from Account a where a.ledgerId = :ledgerId and a.id in :ids order by a.id")`（`findByIdForUpdate` 同理，条件是 `a.id = :accountId`），排序由查询保证。这是仓库里第一次用悲观锁（注解加在方法声明上的写法同 `JpaLedgers` 的 `@EntityGraph`）；执行时查清了这个版本（Hibernate 7.4）的行为：发到 PostgreSQL 的是 `for no key update`，没有事务时调用抛 `InvalidDataAccessApiUsageException`。`@Lock` 要在事务里才生效，所以只在应用服务的事务里调用，仓储的实现里不包事务。
 
 - **要写的测试**：
   - `AccountBalanceDomainServiceTest`：ACT-U12、ACT-U13（表驱动）。

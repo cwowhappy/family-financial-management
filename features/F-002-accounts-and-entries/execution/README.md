@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 2 个，共 17 个 |
+| 整体进度 | 已完成 3 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-002-accounts-and-entries`，从 `main` 的 `0fe7fd7` 之后起 |
 | PR | 还没有，开发完成后开 |
 
@@ -89,3 +89,17 @@
   6. 计划只列了 `CategoryRepository` 和它的实现；测试 `CategorySetupServiceTest` 里实现这个接口的替身也要补新方法，一并改了
   7. 数据层用例 TXN-D03 里 `type` 是 `REFUND` 的一行必然同时违反两条检查约束（`ck_transactions_type` 和 `ck_transactions_by_type`），数据库先报哪条没有保证，测试断言的是这两条里的任意一条
 - **遗留的问题**：没有。账户、分类、交易三个迁移测试类里造数的辅助方法是各自类内私有的复写，Task 4、Task 8 还要连库造数，到时候再看要不要抽到测试的公共支撑里
+
+### Task 3
+
+- **执行人**：实现由一个子代理完成，评审由另一个子代理完成
+- **时间**：2026-12-27 12:21 到 12:45（实现到 12:33，评审到 12:38，打磨到 12:41）
+- **提交**：`7d67d89`（实现）；评审后的打磨 `97a5010`、`7bf87ba`，格式化 `477c2ae`
+- **测试的命令和结果**：`./gradlew test --tests '*bookkeeping*'` 通过（149 个，其中三个新测试类 18 个）；`./gradlew spotlessApply check` 通过。评审前后控制者各用 `./gradlew cleanTest check` 重跑了一遍：实现之后和打磨之后都是 588 个，0 失败、0 跳过，覆盖率的底线检查通过
+- **评审结果**：通过，一轮。评审者对照任务说明核对了文件清单、签名、每条用例的期望值（逐个重算），也实查了架构规则，确认下面第一处不一致属实。轻微 5 条，其中 3 条已在打磨里处理：`AccountBalanceDomainService` 少了 `final`；锁测试里查 `pg_stat_activity` 的断言是单次快照，很慢的运行器上可能误报，改成最多 3 秒的轮询，`finally` 里的断言也不再盖掉原始的异常；流水列表的两条查询条件重复，提成一个常量。另外 2 条记在“遗留的问题”里
+- **和计划不一致的地方及原因**：
+  1. 流水列表的返回类型从 `Page<Transaction>`、参数 `Pageable` 改成领域自己的 `TransactionPage(items, total)` 和 `int page, int pageSize`（页码从 0 起）。计划把 Spring Data 的类型放进了领域层的仓储接口，而架构规则禁止领域层依赖 `org.springframework..`，同时又要求仓储的接口留在领域层，照原签名写检查过不了。多出一个文件 `TransactionPage.java`。计划已更正。后面两个任务要注意：Task 5 取“受影响的交易最多 5 条”要自己加一个按日期正序的只读查询（这个查询的排序固定是倒序）；Task 6 把接口上从 1 起的页码换成从 0 起，并在应用服务里限制每页条数的上限
+  2. `summarizeByAccount` 的结果里恰好是问到的账户，没有交易的账户四项全是 0（不是只含有交易的）。ACT-D08 要求没问的账户不在结果里，全 0 让拼余额的调用方不用补缺。实际是两条分组查询（转出侧、转入侧各一条），JPQL 没有 union；账户再多也是固定两条，不逐个账户查。计划已补上这一句
+  3. 这是仓库里第一次用悲观锁。查清了这个版本（Hibernate 7.4）的实际行为：`@Lock(PESSIMISTIC_WRITE)` 发到 PostgreSQL 的是 `for no key update`，挡得住同一行上的并发修改和同一把锁；没有事务时调用抛 `InvalidDataAccessApiUsageException`。计划里说的“先例”只是注解加在方法声明上的写法（`JpaLedgers` 的 `@EntityGraph`），不是锁，计划已更正
+  4. `findLastRecorded` 用了 HQL 的 `limit 1`（Hibernate 6 起支持，换别的 JPA 实现才要改）；可空参数 `:accountId is null or …` 在这个版本上直接可用，没有拆成两个查询
+- **遗留的问题**：`page`、`pageSize` 在领域层没有约束（负数由 Spring Data 抛参数异常，没有上限），Task 6 在应用服务里限制。账户、分类、交易、查询、行锁几个测试类各自私有一份造数的辅助方法，到抽测试公共件的时候合并
