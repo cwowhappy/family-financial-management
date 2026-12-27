@@ -13,9 +13,9 @@ import os
 import re
 import sys
 
-# 不检查的目录：版本管理、依赖和构建产物
+# 不检查的目录：版本管理、依赖和构建产物，以及只在本机才有的草稿区（.superpowers）和 git worktree（.worktrees）
 SKIP_DIRS = {".git", ".gradle", ".next", ".pnpm-store", "build", "coverage", "node_modules",
-             "out", "playwright-report", "test-results", "__pycache__"}
+             "out", "playwright-report", "test-results", "__pycache__", ".superpowers", ".worktrees"}
 
 # 草稿残留只查这些地方。产品文档由产品负责人维护，状态的写法（例如“待复核”）是它的规范，不在这里查
 DRAFT_SCAN_DIRS = ("docs/technical", "standards", "features")
