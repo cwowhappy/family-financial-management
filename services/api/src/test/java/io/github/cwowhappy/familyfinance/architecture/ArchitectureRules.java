@@ -5,6 +5,7 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsid
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchRule;
@@ -129,15 +130,31 @@ final class ArchitectureRules {
         .allowEmptyShould(true);
   }
 
-  /** 代码规范 3.6 第 2 条：Controller 只接收和返回 DTO，不直接接收或返回领域对象。 */
+  /**
+   * 代码规范 3.6 第 2 条：Controller 只接收和返回 DTO，不直接接收或返回领域对象（实体）。 实体、仓储接口和领域服务不得出现在接口层；领域里的值对象
+   * （record）和枚举不是实体—— 流水查找的条件 {@code TransactionFilter} 在接口边缘组装好了交给应用服务， 类型枚举 {@code
+   * TransactionType} 出现在查询参数上（F-003 设计 1.4、2.3 节），这条口径允许它们。
+   */
   static ArchRule apiDoesNotTouchTheDomainModel() {
     return noClasses()
         .that()
         .resideInAPackage(API)
         .should()
         .dependOnClassesThat(
-            resideInAnyPackage(DOMAIN).and(resideOutsideOfPackage(SHARED_EXCEPTIONS)))
-        .because("Controller 只接收和返回 DTO，不接收也不返回领域对象（代码规范 3.6）");
+            resideInAnyPackage(DOMAIN)
+                .and(resideOutsideOfPackage(SHARED_EXCEPTIONS))
+                .and(domainEntities()))
+        .because("Controller 只接收和返回 DTO，不直接接收或返回领域对象（实体；代码规范 3.6 第 2 条）");
+  }
+
+  /** 领域里的实体：不是 record（值对象）也不是枚举的领域类和接口（仓储的接口也在内）。 */
+  private static DescribedPredicate<JavaClass> domainEntities() {
+    return new DescribedPredicate<>("是领域里的实体（不是 record、也不是枚举）") {
+      @Override
+      public boolean test(JavaClass javaClass) {
+        return !javaClass.isRecord() && !javaClass.isEnum();
+      }
+    };
   }
 
   /** 代码规范 3.3 第 1 条：接口层只和应用层打交道。 */

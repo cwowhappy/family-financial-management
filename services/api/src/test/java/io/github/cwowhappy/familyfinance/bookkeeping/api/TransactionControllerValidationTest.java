@@ -3,11 +3,13 @@ package io.github.cwowhappy.familyfinance.bookkeeping.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,6 +22,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.IdempotencyGateway;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RequestFingerprint;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
@@ -91,6 +94,7 @@ class TransactionControllerValidationTest {
             idempotency,
             fingerprint,
             new TransactionPolicyDomainService(),
+            new CategoryPolicyDomainService(),
             currencies,
             ledgerAccess,
             new io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator(
@@ -315,5 +319,20 @@ class TransactionControllerValidationTest {
         .verify(fingerprint)
         .of(eq("POST"), eq("/api/v1/ledgers/" + ledgerId + "/transactions"), eq(body));
     order.verify(idempotency).tryReserve(any(), any(), eq("fp"));
+  }
+
+  @Test
+  @DisplayName("设计 2.3 节：关键词超过 200 字是 422 VALIDATION_FAILED、明细码 SIZE（用例表里没有，执行时补的）")
+  void keywordOver200CharactersIsSizeViolation() throws Exception {
+    mockMvc
+        .perform(get(PATH, ledgerId).queryParam("keyword", "字".repeat(201)))
+        .andExpect(status().is(422))
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+        .andExpect(jsonPath("$.details.length()").value(1))
+        .andExpect(jsonPath("$.details[0].field").value("keyword"))
+        .andExpect(jsonPath("$.details[0].code").value("SIZE"));
+    // 校验失败在进应用服务之前：没有查过仓储
+    verify(transactions, never()).search(any(), any(), anyInt(), anyInt());
   }
 }

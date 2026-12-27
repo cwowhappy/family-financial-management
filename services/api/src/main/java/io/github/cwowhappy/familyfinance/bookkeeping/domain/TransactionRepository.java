@@ -44,11 +44,13 @@ public interface TransactionRepository {
   Optional<RecordedRefs> findLastRecorded(UUID ledgerId, UUID userId, TransactionType type);
 
   /**
-   * 流水列表的一页（FS-TXN-05 处理逻辑第 3 步；接口设计 3.6）：不含已删除的；{@code accountId} 不为空时转出和转入都算（按账户看流水，进和出都是它上面的交易）；
-   * 排序固定是交易日期倒序、记账时间倒序、标识倒序（TXN-D06：日期和记账时间都相同时按标识兜底）， 翻页由 {@code page}（从 0 起）和 {@code pageSize}
-   * 控制；总数按同样的条件算。
+   * 流水的查找（FS-TXN-05；F-003 设计 1.4 节）：按传入的条件（之间是“并且”、为空的项不筛）返回一页和合计。 不含已删除的；分类的条件是应用服务已经展开成含下级的集合（决策
+   * 03）；账户的条件转出和转入都算； 合计是全部符合条件的结果（不是当前页）的本位币金额（决策 02），转账不计、没有符合条件的行时两个合计是 0.00。
+   *
+   * <p>排序固定是交易日期倒序、记账时间倒序、标识倒序（TXN-D06：日期和记账时间都相同时按标识兜底）， 翻页由 {@code page}（从 0 起）和 {@code pageSize}
+   * 控制；总数和两个合计按同样的条件算（三条查询共用同一组条件，决策 01）。
    */
-  TransactionPage findAllByLedgerId(UUID ledgerId, UUID accountId, int page, int pageSize);
+  TransactionSearchPage search(UUID ledgerId, TransactionFilter filter, int page, int pageSize);
 
   /**
    * 期初日期要挪到 {@code openingDate} 时受影响的交易（FS-ACT-02 异常第 1 条，ACT-I33 的口径）：

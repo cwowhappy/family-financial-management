@@ -2,9 +2,11 @@ package io.github.cwowhappy.familyfinance.bookkeeping.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -29,11 +31,13 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.IdempotencyGateway;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RequestFingerprint;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.StoredResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
-import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionPage;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPage;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionException;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
@@ -49,6 +53,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,6 +104,12 @@ class TransactionServiceTest {
   /** 领域服务的 spy：包住真实的实例（规则照常生效，不换替身），只为了用 {@code InOrder} 断言 检查被调的次序——检查在两把锁之后、保存之前（F-003 决策 04）。 */
   private final TransactionPolicyDomainService policy = spy(new TransactionPolicyDomainService());
 
+  /**
+   * 分类策略的 spy：包住真实的实例（withDescendants 照常展开），只为了核对 流水的列表先展开分类、再查仓储的次序（F-003 决策 03），照 {@link #policy}
+   * 的写法。
+   */
+  private final CategoryPolicyDomainService categoryPolicy = spy(new CategoryPolicyDomainService());
+
   private TransactionService service;
 
   @BeforeEach
@@ -112,6 +123,7 @@ class TransactionServiceTest {
             idempotency,
             fingerprint,
             policy,
+            categoryPolicy,
             currencies,
             ledgerAccess,
             new UuidV7Generator(clock),
@@ -177,14 +189,14 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
-    when(transactions.findAllByLedgerId(eq(LEDGER), eq(a.getId()), eq(0), eq(20)))
-        .thenReturn(new TransactionPage(List.of(transaction), 1));
+    when(transactions.search(eq(LEDGER), any(TransactionFilter.class), eq(0), eq(20)))
+        .thenReturn(searchPage(List.of(transaction), 1));
 
     // get：READ
     service.get(USER, LEDGER, transaction.getId());
     verify(ledgerAccess, times(1)).requireRead(USER, LEDGER);
     // list：READ（第二档）
-    service.list(USER, LEDGER, a.getId(), 1, 20);
+    service.list(USER, LEDGER, filterByAccounts(a.getId()), 1, 20);
     verify(ledgerAccess, times(2)).requireRead(USER, LEDGER);
     // update：MODIFY_TRANSACTION
     service.update(
@@ -956,31 +968,147 @@ class TransactionServiceTest {
     Category dining = category("餐饮", CategoryType.EXPENSE, false);
     Transaction transaction =
         recordedExpense(LocalDate.of(2026, 12, 20), a.getId(), dining.getId());
-    when(transactions.findAllByLedgerId(LEDGER, a.getId(), 1, 20))
-        .thenReturn(new TransactionPage(List.of(transaction), 45));
+    when(transactions.search(eq(LEDGER), any(TransactionFilter.class), eq(1), eq(20)))
+        .thenReturn(
+            new TransactionSearchPage(
+                List.of(transaction), 45, new BigDecimal("512.50"), new BigDecimal("312.50")));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
 
-    TransactionListResponse response = service.list(USER, LEDGER, a.getId(), 2, 20);
+    TransactionListResponse response =
+        service.list(USER, LEDGER, filterByAccounts(a.getId()), 2, 20);
 
     assertThat(response.page()).isEqualTo(2);
     assertThat(response.pageSize()).isEqualTo(20);
     assertThat(response.total()).isEqualTo(45);
     assertThat(response.items()).hasSize(1);
     assertThat(response.items().getFirst().accountName()).isEqualTo("现金A");
+    assertThat(response.incomeTotal()).isEqualByComparingTo("512.50");
+    assertThat(response.expenseTotal()).isEqualByComparingTo("312.50");
   }
 
   @Test
   @DisplayName("list 不带账户时查全部流水，页码同样换算（TXN-I05 的编排）")
   void listWithoutAccountQueriesAll() {
-    when(transactions.findAllByLedgerId(eq(LEDGER), eq(null), eq(0), eq(20)))
-        .thenReturn(new TransactionPage(List.of(), 0));
+    when(transactions.search(eq(LEDGER), any(TransactionFilter.class), eq(0), eq(20)))
+        .thenReturn(searchPage(List.of(), 0));
 
-    TransactionListResponse response = service.list(USER, LEDGER, null, 1, 20);
+    TransactionListResponse response = service.list(USER, LEDGER, noFilter(), 1, 20);
 
     assertThat(response.items()).isEmpty();
     assertThat(response.total()).isZero();
     verify(ledgerAccess).requireRead(USER, LEDGER);
+  }
+
+  @Test
+  @DisplayName("list 先展开分类（含下级）再查仓储，展开后的集合替换进条件、其余七项照抄（F-003 决策 03 的编排）")
+  void listExpandsCategoriesBeforeSearching() {
+    // 餐饮 挂着下级 早餐：选中的 餐饮 展开成 餐饮 + 早餐（withDescendants 的规则本身由
+    // CategoryPolicyDomainServiceTest 覆盖，这里核对的是“被调了、展开后的集合传给了仓储”）
+    Category dining = category("餐饮", CategoryType.EXPENSE, false);
+    Category breakfast =
+        Category.create(
+            UUID.randomUUID(),
+            LEDGER,
+            CategoryType.EXPENSE,
+            "早餐",
+            Optional.of(dining.getId()),
+            Optional.empty(),
+            false,
+            false,
+            USER,
+            2,
+            T0);
+    when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining, breakfast));
+    when(transactions.search(eq(LEDGER), any(TransactionFilter.class), eq(0), eq(20)))
+        .thenReturn(searchPage(List.of(), 0));
+
+    service.list(
+        USER,
+        LEDGER,
+        new TransactionFilter(
+            Set.of(),
+            Set.of(dining.getId()),
+            Set.of(TransactionType.EXPENSE),
+            "%早饭%",
+            LocalDate.of(2026, 12, 1),
+            LocalDate.of(2026, 12, 27),
+            new BigDecimal("1"),
+            new BigDecimal("300"),
+            Boolean.TRUE),
+        1,
+        20);
+
+    // 先展开、后查仓储
+    InOrder order = inOrder(categoryPolicy, transactions);
+    order.verify(categoryPolicy).withDescendants(eq(Set.of(dining.getId())), anyList());
+    order.verify(transactions).search(eq(LEDGER), any(TransactionFilter.class), eq(0), eq(20));
+    // 传给仓储的条件：分类集合替换成展开后的（餐饮 + 早餐），其余七项照抄
+    ArgumentCaptor<TransactionFilter> passed = ArgumentCaptor.forClass(TransactionFilter.class);
+    verify(transactions).search(eq(LEDGER), passed.capture(), eq(0), eq(20));
+    assertThat(passed.getValue().categoryIds())
+        .containsExactlyInAnyOrder(dining.getId(), breakfast.getId());
+    assertThat(passed.getValue().types()).containsExactly(TransactionType.EXPENSE);
+    assertThat(passed.getValue().keyword()).isEqualTo("%早饭%");
+    assertThat(passed.getValue().dateFrom()).isEqualTo(LocalDate.of(2026, 12, 1));
+    assertThat(passed.getValue().dateTo()).isEqualTo(LocalDate.of(2026, 12, 27));
+    assertThat(passed.getValue().amountMin()).isEqualByComparingTo("1");
+    assertThat(passed.getValue().amountMax()).isEqualByComparingTo("300");
+    assertThat(passed.getValue().principal()).isTrue();
+  }
+
+  @Test
+  @DisplayName("日期区间前后颠倒：VALIDATION_FAILED，明细恰好一项 dateTo/RANGE（SRCH-I18 的编排）")
+  void reversedDateRangeIsRejected() {
+    TransactionFilter filter =
+        TransactionFilter.of(
+            List.of(),
+            List.of(),
+            List.of(),
+            null,
+            LocalDate.of(2026, 12, 27),
+            LocalDate.of(2026, 12, 26),
+            null,
+            null,
+            null);
+
+    assertThatThrownBy(() -> service.list(USER, LEDGER, filter, 1, 20))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            ex -> {
+              assertThat(ex.getErrorCode()).isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+              assertThat(ex.getDetails())
+                  .extracting(ErrorDetail::field, ErrorDetail::code)
+                  .containsExactly(tuple("dateTo", "RANGE"));
+            });
+    verify(transactions, never()).search(any(), any(), anyInt(), anyInt());
+  }
+
+  @Test
+  @DisplayName("金额区间前后颠倒：VALIDATION_FAILED，明细恰好一项 amountMax/RANGE（SRCH-I20 的编排）")
+  void reversedAmountRangeIsRejected() {
+    TransactionFilter filter =
+        TransactionFilter.of(
+            List.of(),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            null,
+            new BigDecimal("300"),
+            new BigDecimal("60"),
+            null);
+
+    assertThatThrownBy(() -> service.list(USER, LEDGER, filter, 1, 20))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            ex -> {
+              assertThat(ex.getErrorCode()).isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+              assertThat(ex.getDetails())
+                  .extracting(ErrorDetail::field, ErrorDetail::code)
+                  .containsExactly(tuple("amountMax", "RANGE"));
+            });
+    verify(transactions, never()).search(any(), any(), anyInt(), anyInt());
   }
 
   @Test
@@ -1012,6 +1140,22 @@ class TransactionServiceTest {
   }
 
   // ---------------------------------------------------------------- 造数和替身的辅助
+
+  /** 不筛任何条件的查找条件（全部为空）。 */
+  private static TransactionFilter noFilter() {
+    return TransactionFilter.of(null, null, null, null, null, null, null, null, null);
+  }
+
+  /** 只按账户筛选的查找条件（其余为空）。 */
+  private static TransactionFilter filterByAccounts(UUID... accountIds) {
+    return TransactionFilter.of(
+        List.of(accountIds), List.of(), List.of(), null, null, null, null, null, null);
+  }
+
+  /** 仓储替身的一页：替身没有算合计，给两个 0.00 占住响应的字段。 */
+  private static TransactionSearchPage searchPage(List<Transaction> items, long total) {
+    return new TransactionSearchPage(items, total, new BigDecimal("0.00"), new BigDecimal("0.00"));
+  }
 
   /** 替身：锁回账户和分类（快照都从锁到的实例里取），名称的映射也照它们准备（响应的组装）。 */
   private void stubReferences(Account account, Category category) {

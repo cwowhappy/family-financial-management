@@ -14,6 +14,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
@@ -1642,7 +1643,14 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 把账户上记的支出都逻辑删除（ACT-I31 用：删除但没清除的交易仍算“有交易”）。 */
   private void deleteOnlyExpense(TestAccounts.TestAccount owner, UUID accountId) {
     for (Transaction transaction :
-        transactionRepository.findAllByLedgerId(owner.ledgerId(), accountId, 0, 50).items()) {
+        transactionRepository
+            .search(
+                owner.ledgerId(),
+                TransactionFilter.of(
+                    List.of(accountId), List.of(), List.of(), null, null, null, null, null, null),
+                0,
+                50)
+            .items()) {
       if (transaction.getType() == TransactionType.EXPENSE && !transaction.isDeleted()) {
         transaction.delete(Instant.now(clock), owner.userId());
         transactionRepository.save(transaction);

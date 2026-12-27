@@ -15,11 +15,13 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.LedgerDates;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RequestFingerprint;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.StoredResponse;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
-import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionPage;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPage;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionException;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
@@ -81,6 +83,8 @@ public class TransactionService {
 
   private final TransactionPolicyDomainService policy;
 
+  private final CategoryPolicyDomainService categoryPolicy;
+
   private final CurrencyQueryService currencies;
 
   private final LedgerAccessService ledgerAccess;
@@ -97,6 +101,7 @@ public class TransactionService {
       IdempotencyGateway idempotency,
       RequestFingerprint fingerprints,
       TransactionPolicyDomainService policy,
+      CategoryPolicyDomainService categoryPolicy,
       CurrencyQueryService currencies,
       LedgerAccessService ledgerAccess,
       UuidV7Generator idGenerator,
@@ -107,6 +112,7 @@ public class TransactionService {
     this.idempotency = idempotency;
     this.fingerprints = fingerprints;
     this.policy = policy;
+    this.categoryPolicy = categoryPolicy;
     this.currencies = currencies;
     this.ledgerAccess = ledgerAccess;
     this.idGenerator = idGenerator;
@@ -310,29 +316,49 @@ public class TransactionService {
   }
 
   /**
-   * 流水的列表（FS-TXN-05 处理逻辑第 3 步，TXN-I05 到 I09）：排序在仓储里定死，接口的页码从 1 起、仓储从 0 起； {@code accountId}
-   * 可空，带了它转出和转入都算；已删除的不在内。
+   * 流水的列表（FS-TXN-05，TXN-I05 到 I09、SRCH-I04 到 I28）：排序在仓储里定死，接口的页码从 1 起、仓储从 0 起； 已删除的不在内；两个合计是全部符合
+   * 条件的结果（不是当前页）的本位币金额（决策 02），转账不计。
+   *
+   * <p>分类含下级的展开在这里做（决策 03）：账本的分类本来就要一次读出来给响应填名称， {@code withDescendants} 就在这份列表上展开，展开后的集合替换进
+   * 条件再查仓储—— 选了别的账本的分类标识时展开后只有它自己，查不出东西，不报错。日期和金额的区间前后颠倒也是在这里拦（设计 2.3 节）。
    *
    * @param userId 当前的用户
    * @param ledgerId 归属的账本，从路径里取
-   * @param accountId 只看一个账户的流水时传，可空
+   * @param filter 查找的条件（Controller 已按 {@code TransactionFilter.of} 规范化）
    * @param page 第几页，从 1 起（约束在 Controller 上）
    * @param pageSize 每页几条（约束在 Controller 上）
-   * @return 一页交易和总数
+   * @return 一页交易、总数和两个合计
    */
   @Transactional(readOnly = true)
   public TransactionListResponse list(
-      UUID userId, UUID ledgerId, UUID accountId, int page, int pageSize) {
+      UUID userId, UUID ledgerId, TransactionFilter filter, int page, int pageSize) {
     ledgerAccess.requireRead(userId, ledgerId);
-    TransactionPage transactionPage =
-        transactions.findAllByLedgerId(ledgerId, accountId, page - 1, pageSize);
+    checkRange(filter);
+    List<Category> ledgerCategories = categories.findAllByLedgerId(ledgerId);
+    TransactionFilter expanded =
+        new TransactionFilter(
+            filter.accountIds(),
+            categoryPolicy.withDescendants(filter.categoryIds(), ledgerCategories),
+            filter.types(),
+            filter.keyword(),
+            filter.dateFrom(),
+            filter.dateTo(),
+            filter.amountMin(),
+            filter.amountMax(),
+            filter.principal());
+    TransactionSearchPage result = transactions.search(ledgerId, expanded, page - 1, pageSize);
     Map<UUID, Account> accountsById = accountsByName(ledgerId);
-    Map<UUID, Category> categoriesById = categoriesByName(ledgerId);
+    Map<UUID, Category> categoriesById =
+        ledgerCategories.stream()
+            .collect(
+                Collectors.toMap(
+                    Category::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
     List<TransactionResponse> items =
-        transactionPage.items().stream()
+        result.items().stream()
             .map(transaction -> TransactionResponse.of(transaction, accountsById, categoriesById))
             .toList();
-    return new TransactionListResponse(items, page, pageSize, transactionPage.total());
+    return new TransactionListResponse(
+        items, page, pageSize, result.total(), result.incomeTotal(), result.expenseTotal());
   }
 
   /**
@@ -406,6 +432,31 @@ public class TransactionService {
           GlobalErrorCode.VALIDATION_FAILED,
           message,
           List.of(new ErrorDetail(field, "REQUIRED", message)));
+    }
+  }
+
+  /**
+   * 日期和金额的区间前后颠倒（SRCH-I18、I20；设计 2.3 节）归 {@code VALIDATION_FAILED} 的 {@code RANGE}： 前后颠倒时后半头的参数是错的
+   * （{@code dateTo}、{@code amountMax}）；金额的比较用 {@code compareTo}（代码规范 2.2）。 只传一头的区间没有前后可言，不校验。
+   */
+  private static void checkRange(TransactionFilter filter) {
+    if (filter.dateFrom() != null
+        && filter.dateTo() != null
+        && filter.dateFrom().isAfter(filter.dateTo())) {
+      String message = "dateFrom 不能晚于 dateTo";
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          message,
+          List.of(new ErrorDetail("dateTo", "RANGE", message)));
+    }
+    if (filter.amountMin() != null
+        && filter.amountMax() != null
+        && filter.amountMin().compareTo(filter.amountMax()) > 0) {
+      String message = "amountMin 不能大于 amountMax";
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          message,
+          List.of(new ErrorDetail("amountMax", "RANGE", message)));
     }
   }
 
