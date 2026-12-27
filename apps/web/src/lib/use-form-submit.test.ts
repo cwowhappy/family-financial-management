@@ -116,4 +116,37 @@ describe("useFormSubmit（WEB-U17、WEB-U18）", () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(result.current.pending).toBe(false);
   });
+
+  it("onError 自己同步抛错：那个错照旧从 submit 抛出，pending 也复位，之后还能再提交一次（WEB-U18）", async () => {
+    const submitFailure = new Error("同步抛出");
+    const onErrorFailure = new Error("落位也抛出");
+    const onSubmit = vi.fn((values: Values): Promise<void> => {
+      throw submitFailure;
+    });
+    // 落位函数自己的错是表单的程序错误，hook 不吞掉，但要复位一定执行
+    const onError = vi.fn((_error: unknown): void => {
+      throw onErrorFailure;
+    });
+    const { result } = renderHook(() =>
+      useFormSubmit<Values>({ onSubmit, onError }),
+    );
+
+    expect(() => {
+      act(() => {
+        result.current.submit({ name: "第一次" });
+      });
+    }).toThrow(onErrorFailure);
+    expect(onError).toHaveBeenCalledWith(submitFailure);
+
+    // 护栏没有卡死：换成不抛错的实现，还能再提交一次
+    onSubmit.mockImplementation(async () => {});
+    onError.mockImplementation(() => {});
+    act(() => {
+      result.current.submit({ name: "第二次" });
+    });
+    await act(async () => {});
+
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(result.current.pending).toBe(false);
+  });
 });
