@@ -8,6 +8,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Tag;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TagRepository;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -30,6 +31,12 @@ class TagsMigrationTest extends AbstractIntegrationTest {
   @Autowired private TagRepository tagRepository;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  /**
+   * 取当前时间用的时钟，照应用里的做法截断到微秒（{@code config/DomainConfig}）：时间由调用方传给聚合，直接用 {@code Instant.now()}
+   * 的话带着纳秒的时间（Linux 的系统时钟就是这样）写进数据库会被舍入，读出来就和保存时不一致。
+   */
+  @Autowired private Clock clock;
 
   @Test
   @DisplayName("同一账本内标签不重名：第二行被唯一约束拒绝，别的账本里同名可以（TAG-D01）")
@@ -68,7 +75,7 @@ class TagsMigrationTest extends AbstractIntegrationTest {
     UUID ledgerId = newLedger();
     UUID otherLedgerId = newLedger();
     UUID creatorId = newUser();
-    Instant now = Instant.now();
+    Instant now = Instant.now(clock);
 
     // 没保存过的插入：persist，返回的就是传入的实例；保存之后不再当成新的（主键由应用赋值，决策 13）
     Tag lunch = Tag.create(UUID.randomUUID(), ledgerId, " 午餐 ", creatorId, now);
