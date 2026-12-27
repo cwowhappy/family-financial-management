@@ -21,6 +21,9 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <p>数值的写法不做特别的规范化，这个版本（Jackson 3.1.9）的实际行为是：解析成树时小数变成双精度节点， {@code 12.50} 和 {@code 12.5} 序列化之后都是
  * {@code 12.5}，指纹相同；{@code 1e2} 序列化成 {@code 100.0}， 和整数写法 {@code 100} 的指纹不同。空白和对象键的顺序不影响指纹，数组顺序影响。
+ *
+ * <p>三项用换行分隔不会有歧义：方法和路径里不会有换行，序列化之后的 JSON 里控制字符都被转义；三项里只有“解析不了、按原文计算”的正文可能含换行，
+ * 而前两个换行的位置是确定的，剩下的全是正文。对象里重复的键按 Jackson 的规则后写的覆盖先写的，和接口解析正文时的结果一致。
  */
 @Component
 class JacksonRequestFingerprint implements RequestFingerprint {
