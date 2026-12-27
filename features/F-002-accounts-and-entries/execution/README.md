@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 0 个，共 17 个 |
+| 整体进度 | 已完成 1 个，共 17 个 |
 | 提交的范围 | 分支 `feature/f-002-accounts-and-entries`，从 `main` 的 `0fe7fd7` 之后起 |
 | PR | 还没有，开发完成后开 |
 
@@ -56,3 +56,19 @@
 ## 2. 每个任务的执行记录
 
 每个任务一个小节，标题的编号和计划里的一致。写明下面几项，边执行边记。记录多了，每个任务一个文档，在本节登记索引。
+
+### Task 1
+
+- **执行人**：实现由一个子代理完成，评审由另一个子代理完成
+- **时间**：2026-12-27 11:09 到 11:47（实现到 11:39，评审到 11:46，控制者核对到 11:47）
+- **提交**：`235d03a`、`2eea68b`（按裁定改签名的那一次）；计划和设计的同步在 `71062d6`
+- **测试的命令和结果**：`./gradlew test --tests '*AccountTest' --tests '*CreditTermsTest'` 先因为类不存在编译失败，实现后 49 个全过（35 个和 14 个）；`./gradlew test --tests '*AccountsMigrationTest'` 先因为装配不上 `AccountRepository` 失败，实现仓储后 11 个全过；`./gradlew spotlessApply check` 通过。评审之后控制者用 `./gradlew cleanTest check` 重跑了一遍（确认测试是重新执行的，不是取的上一次的结果）：全量 504 个测试，0 失败，0 跳过，结果记在 11:47；覆盖率的底线检查通过
+- **评审结果**：通过，一轮。评审者对照任务说明核对了文件清单、每个方法的签名、迁移和实体映射的每一列、测试和用例编号的对应，也核对了改动之外的两处先例（领域层引用 `org.hibernate.annotations` 在架构规则里是放行的；仓储实现包事务模板和 `CategoryRepositoryImpl` 的做法一致）。轻微 3 条，都搁置到整条分支评审：① `Account.checkTerms` 和 `CreditTerms.of` 各有一份“三项 `REQUIRED`”的明细，形状相同、文案略有差异，可以合成一处；② `changeOpening` 在“已归档、但传入的值和原来一样”时会更新修改时间，`archive`、`unarchive` 的空操作不更新，同一个聚合里有两种约定（ACT-U11a 断言的是前者，是有意的）；③ ACT-U01 的字句是“期初日期是今天”，测试传的是固定的期初日期（`create` 的签名里没有“今天”，断言的实质不变）
+- **和计划不一致的地方及原因**：
+  1. `Account.changeTypeAndCurrency` 多一个参数 `CreditTerms terms`。计划和设计原来的签名没有它，改成信用卡时条款无处传入，而 ACT-U06、ACT-I30 要求改完的账户带着传入的条款。实现者按原签名做了第一版（条款由调用方随后用 `updateDetails` 补），控制者裁定改成现在这样，计划和设计跟着改了
+  2. 设计 3.2 节补了 `ix_accounts_currency_code`。数据库规范 6.1 要求外键列都有索引，`SchemaMatchesDesignMigrationTest` 会检查，设计原来漏了这一个
+  3. `SchemaMatchesDesignMigrationTest` 多改了两处（计划只列了表和外键的清单）：类型名转换补上 `smallint` 和带精度的 `numeric(p,s)`，读 CSV 时识别双引号里的逗号。`accounts` 是第一张有这两种类型的表，不改核对不过；旧行为不变
+  4. `AccountsMigrationTest` 多一个仓储读写链路的用例（保存的新增和更新两个分支、账本隔离、排序、不含已归档的）。计划要求仓储“跑到通过”，没有对应的用例编号，照 `CategoriesMigrationTest` 的先例补的
+  5. 计划写的是 `AccountTest` 覆盖 ACT-U01 到 ACT-U13，其中 U12、U13 测的是 `AccountBalanceDomainService`，计划 Task 3 里另有它的测试类。实际覆盖 U01 到 U11a，计划已更正
+  6. 条款缺项的明细（每项 `REQUIRED`）由 `CreditTerms.of` 抛出，`Account.create`、`updateDetails` 在条款整个没传时抛同样的三项；计划写的是由 `Account.create` 判。另外“不是信用卡却带了条款”的明细码 `UNEXPECTED` 是实现者定的（用例只要求带对应的字段），评审认为可以接受
+- **遗留的问题**：评审搁置的 3 条轻微的。`UNEXPECTED` 这个明细码在接口契约的明细码里还没有登记，Task 5 做账户接口时一并处理

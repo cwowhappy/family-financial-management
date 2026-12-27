@@ -132,7 +132,7 @@ public interface AccountRepository {
 `icon` 为空时由 `Account.create` 按类型填默认的键（类型名转小写、下划线变连字符），放在领域层，单元测试才好断言（ACT-U01、ACT-I11）。
 
 - **要写的测试**：
-  - `AccountTest`（纯单元）：ACT-U01 到 ACT-U13（含 U11a），每个编号一个方法，ACT-U03、ACT-U04、ACT-U06、ACT-U07 表驱动；每个修改方法都断言 `updatedAt` 变成传入的 `now`。
+  - `AccountTest`（纯单元）：ACT-U01 到 ACT-U11a，每个编号一个方法，ACT-U03、ACT-U04、ACT-U06、ACT-U07 表驱动；每个修改方法都断言 `updatedAt` 变成传入的 `now`。
   - `CreditTermsTest`：范围和默认比例（ACT-U02、ACT-U03 的一部分）。
   - `AccountsMigrationTest`（Testcontainers，直接用 JDBC 插行）：ACT-D02、ACT-D03、ACT-D04、ACT-D06、ACT-D07；ACT-D01 里 `accounts` 的部分（对照两个 CSV）。
 - **怎么验证**：`./gradlew test --tests '*bookkeeping*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过（`SchemaMatchesDesignMigrationTest` 认新表）。
@@ -170,8 +170,9 @@ public class Transaction {                               // 聚合根
       boolean categoryIsPrincipalFlow, String note, UUID createdBy, Instant now);      // INCOME、EXPENSE
   public static Transaction transfer(UUID id, UUID ledgerId, Money amount, BigDecimal exchangeRate,
       LocalDate transactionDate, UUID fromAccountId, UUID toAccountId, String note, UUID createdBy, Instant now);
-  public void change(Money amount, BigDecimal exchangeRate, LocalDate transactionDate, UUID accountId,
-      UUID toAccountId, UUID categoryId, boolean categoryIsPrincipalFlow, String note, Instant now);
+  public void change(TransactionType type, Money amount, BigDecimal exchangeRate, LocalDate transactionDate,
+      UUID accountId, UUID toAccountId, UUID categoryId, boolean categoryIsPrincipalFlow, String note, Instant now);
+      // type 必须和原来的一样，不一样抛 TXN_TYPE_IMMUTABLE
   public void delete(Instant now, UUID userId);
   public boolean isDeleted();
 }
@@ -185,7 +186,9 @@ public final class TransactionPolicyDomainService {      // 纯函数，不依�
   public void checkForChange(Transaction transaction, Transaction before, AccountSnapshot account,
       AccountSnapshot toAccount, CategorySnapshot category, int currencyDecimals, LocalDate today);
   // 新建：所有引用都要能用。编辑：只有和 before 比改动了的账户或分类才查“能不能用”，没变的不查（设计 1.3 节）。
-  // 转账时 category 为 null、toAccount 非空；收入支出时相反。不满足时抛 TransactionException（TXN-U10 的七个错误码）
+  // 转账时 category 为 null、toAccount 非空；收入支出时相反。不满足时抛 TransactionException（TXN_ACCOUNT_NOT_USABLE、
+  // TXN_CATEGORY_NOT_USABLE、TXN_AMOUNT_SCALE_EXCEEDED、TXN_DATE_AFTER_TODAY、TXN_DATE_BEFORE_OPENING、TXN_CURRENCY_MISMATCH；
+  // 用例 TXN-U10 到 TXN-U13）
 }
 public interface TransactionRepository {
   Transaction save(Transaction transaction);
