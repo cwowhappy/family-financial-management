@@ -245,8 +245,8 @@ public class Transaction {
    *
    * <p>编辑时接口的请求体带 {@code type}（设计 2.2 节：同新建，类型必须和原来一样）。缺必填项的明细和新建一致（设计 2.3 节的末段）；
    * 支出收入带了转入账户、转账带了分类，同样是 {@code VALIDATION_FAILED}（明细码 {@code UNEXPECTED}）。 引用改动之后能不能用由
-   * TransactionPolicyDomainService.checkForChange 核对（设计 1.3 节），这里不查。 已删除的交易不能再修改（聚合不变量的兜底；接口上对已删除的交易 {@code
-   * PUT} 是 404，由应用服务负责）。
+   * TransactionPolicyDomainService.checkForChange 核对（设计 1.3 节），这里不查。
+   * 已删除的交易不能再修改（聚合不变量的兜底；接口上对已删除的交易 {@code PUT} 是 404，由应用服务负责）。
    */
   public void change(
       TransactionType type,

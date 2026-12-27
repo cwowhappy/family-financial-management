@@ -637,8 +637,7 @@ class TransactionPolicyDomainServiceTest {
   @DisplayName("收支带着分类而快照是 null：抛 NullPointerException，不静默放行")
   void expenseWithoutCategorySnapshotIsRejected() {
     // 调用方的程序错误（评审指出）：缺了的快照不能让这个引用的全部检查被跳过
-    assertThatThrownBy(
-            () -> SERVICE.checkForRecord(expense(), accountA(), null, null, 2, TODAY))
+    assertThatThrownBy(() -> SERVICE.checkForRecord(expense(), accountA(), null, null, 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("分类的快照不能为空");
   }
@@ -647,8 +646,9 @@ class TransactionPolicyDomainServiceTest {
   @DisplayName("交易没有转入账户而快照不是 null：抛 NullPointerException（快照和引用对不上）")
   void toAccountSnapshotWithoutToAccountIsRejected() {
     // 调用方的程序错误（评审指出）：快照传多了同样是快照和交易的引用对不上
-    assertThatThrownBy(
-            () -> SERVICE.checkForRecord(expense(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, TODAY))
+    assertThatThrownBy(() ->
+            SERVICE.checkForRecord(
+                expense(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("交易没有转入账户，转入账户的快照必须是空");
   }
@@ -657,8 +657,9 @@ class TransactionPolicyDomainServiceTest {
   @DisplayName("交易没有分类而快照不是 null：抛 NullPointerException（快照和引用对不上）")
   void categorySnapshotWithoutCategoryIsRejected() {
     // 调用方的程序错误（评审指出）：快照传多了同样是快照和交易的引用对不上
-    assertThatThrownBy(
-            () -> SERVICE.checkForRecord(transfer(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, TODAY))
+    assertThatThrownBy(() ->
+            SERVICE.checkForRecord(
+                transfer(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("交易没有分类，分类的快照必须是空");
   }

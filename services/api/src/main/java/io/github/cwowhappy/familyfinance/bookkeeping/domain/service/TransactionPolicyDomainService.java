@@ -116,7 +116,8 @@ public class TransactionPolicyDomainService {
 
   /**
    * 快照和交易的引用要对得上（评审后的修复）：交易带着转入账户而快照是 null、带着分类而快照是 null， 这个引用的检查会被静默跳过；反过来快照传多了，检查对象也不是交易所引用的。
-   * 两种都是调用方的程序错误（应用服务按交易的类型取快照），抛 {@code NullPointerException}， 不静默放行——checkForRecord 和 checkForChange 都经过这里。
+   * 两种都是调用方的程序错误（应用服务按交易的类型取快照），抛 {@code NullPointerException}， 不静默放行——checkForRecord 和
+   * checkForChange 都经过这里。
    */
   private static void checkSnapshotsMatchReferences(
       Transaction transaction, AccountSnapshot toAccount, CategorySnapshot category) {
