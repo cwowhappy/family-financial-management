@@ -23,8 +23,8 @@ public interface IdempotencyGateway {
   Optional<StoredResponse> findStored(UUID userId, String key);
 
   /**
-   * 把第一次的结果写回键的行（设计 1.4 节第 4 步）：状态码和响应对象，和业务在同一个事务里提交。 正文由实现序列化成 JSON——应用层不依赖
-   * Jackson（架构规则），序列化用的是和 HTTP 响应同一个 {@code ObjectMapper}， 小数输出成字符串的约定一致。
+   * 把第一次的结果写回键的行（设计 1.4 节第 4 步）：状态码和响应对象，和业务在同一个事务里提交。 正文由实现序列化成 JSON——应用层不依赖 Jackson（架构规则），序列化用的是和
+   * HTTP 响应同一个 {@code ObjectMapper}， 小数输出成字符串的约定一致。
    */
   void storeResponse(UUID userId, String key, int status, Object body);
 

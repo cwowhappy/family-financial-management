@@ -95,6 +95,28 @@ public class LedgerAccessService {
   }
 
   /**
+   * 要求对账本有记账的权限（RECORD_TRANSACTION）：照 {@link #requireManageAccount} 的写法在应用层固定一档（权限的取值在领域层，别的模块不引用）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireRecordTransaction(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.RECORD_TRANSACTION);
+  }
+
+  /**
+   * 要求对账本有修改和删除流水的权限（MODIFY_TRANSACTION）：同上，在应用层固定一档。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireModifyTransaction(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.MODIFY_TRANSACTION);
+  }
+
+  /**
    * 这个用户在这个账本上的角色（GR-05）：个人账本和示例账本的所有者是 {@code OWNER}， 其余的（家庭账本、别人的账本、不存在的账本）这次都没有角色。家庭账本的成员角色等
    * family 模块（F-004）提供。
    *
