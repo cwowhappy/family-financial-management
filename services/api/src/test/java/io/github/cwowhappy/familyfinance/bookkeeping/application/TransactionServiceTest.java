@@ -49,9 +49,12 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
@@ -442,6 +445,179 @@ class TransactionServiceTest {
         .isEqualTo(List.of(new ErrorDetail("categoryId", "REQUIRED", "分类必须提供")));
   }
 
+  /** TXN-I61 的编排行：新建时带了类型用不到的引用字段（设计 2.2 节的字段集），期望的明细是 field/UNEXPECTED。 */
+  static Stream<org.junit.jupiter.params.provider.Arguments> createRequestsUnexpectedField() {
+    UUID account = UUID.randomUUID();
+    UUID from = UUID.randomUUID();
+    UUID to = UUID.randomUUID();
+    UUID category = UUID.randomUUID();
+    return Stream.of(
+        org.junit.jupiter.params.provider.Arguments.of(
+            "转账带了 accountId",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("60"),
+                account,
+                from,
+                to,
+                null,
+                LocalDate.of(2026, 12, 20),
+                "搬家"),
+            "accountId",
+            "转账不带 accountId，转出账户写 fromAccountId"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "转账带了 categoryId",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("60"),
+                null,
+                from,
+                to,
+                category,
+                LocalDate.of(2026, 12, 20),
+                "搬家"),
+            "categoryId",
+            "转账没有分类"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "支出带了 fromAccountId",
+            new RecordTransactionRequest(
+                TransactionType.EXPENSE,
+                new BigDecimal("12.50"),
+                account,
+                from,
+                null,
+                category,
+                LocalDate.of(2026, 12, 20),
+                null),
+            "fromAccountId",
+            "只有转账有转出账户"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "支出带了 toAccountId",
+            new RecordTransactionRequest(
+                TransactionType.EXPENSE,
+                new BigDecimal("12.50"),
+                account,
+                null,
+                to,
+                category,
+                LocalDate.of(2026, 12, 20),
+                null),
+            "toAccountId",
+            "只有转账有转入账户"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("createRequestsUnexpectedField")
+  @DisplayName("新建拒绝类型用不到的引用字段：VALIDATION_FAILED、明细 UNEXPECTED，在锁账户之前（TXN-I61 的编排）")
+  void recordRejectsUnexpectedReferenceField(
+      String description, RecordTransactionRequest request, String field, String message) {
+    String key = aKey();
+    stubIdempotencyNewKey(key, "fp1");
+
+    assertThatThrownBy(() -> service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY))
+        .isInstanceOf(DomainException.class)
+        .extracting(
+            e -> ((DomainException) e).getErrorCode(), e -> ((DomainException) e).getDetails())
+        .containsExactly(
+            GlobalErrorCode.VALIDATION_FAILED,
+            List.of(new ErrorDetail(field, "UNEXPECTED", message)));
+    // 多余的标识不锁账户：检查在 findAllForUpdate 之前
+    verify(accounts, never()).findAllForUpdate(any(), anyCollection());
+    verify(transactions, never()).save(any());
+  }
+
+  /** TXN-I62 的编排行：编辑时带了类型用不到的引用字段；被编辑的交易类型要和请求一致（TXN-R03）。 */
+  static Stream<org.junit.jupiter.params.provider.Arguments> updateRequestsUnexpectedField() {
+    UUID account = UUID.randomUUID();
+    UUID from = UUID.randomUUID();
+    UUID to = UUID.randomUUID();
+    UUID category = UUID.randomUUID();
+    return Stream.of(
+        org.junit.jupiter.params.provider.Arguments.of(
+            "编辑转账带了 accountId",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("60"),
+                account,
+                from,
+                to,
+                null,
+                LocalDate.of(2026, 12, 20),
+                "搬家"),
+            TransactionType.TRANSFER,
+            "accountId",
+            "转账不带 accountId，转出账户写 fromAccountId"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "编辑转账带了 categoryId",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("60"),
+                null,
+                from,
+                to,
+                category,
+                LocalDate.of(2026, 12, 20),
+                "搬家"),
+            TransactionType.TRANSFER,
+            "categoryId",
+            "转账没有分类"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "编辑支出带了 fromAccountId",
+            new RecordTransactionRequest(
+                TransactionType.EXPENSE,
+                new BigDecimal("12.50"),
+                account,
+                from,
+                null,
+                category,
+                LocalDate.of(2026, 12, 20),
+                null),
+            TransactionType.EXPENSE,
+            "fromAccountId",
+            "只有转账有转出账户"),
+        org.junit.jupiter.params.provider.Arguments.of(
+            "编辑支出带了 toAccountId",
+            new RecordTransactionRequest(
+                TransactionType.EXPENSE,
+                new BigDecimal("12.50"),
+                account,
+                null,
+                to,
+                category,
+                LocalDate.of(2026, 12, 20),
+                null),
+            TransactionType.EXPENSE,
+            "toAccountId",
+            "只有转账有转入账户"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("updateRequestsUnexpectedField")
+  @DisplayName("编辑拒绝类型用不到的引用字段：VALIDATION_FAILED、明细 UNEXPECTED，在锁账户之前（TXN-I62 的编排）")
+  void updateRejectsUnexpectedReferenceField(
+      String description,
+      RecordTransactionRequest request,
+      TransactionType existingType,
+      String field,
+      String message) {
+    Transaction transaction =
+        existingType == TransactionType.TRANSFER
+            ? recordedTransfer(LocalDate.of(2026, 12, 20), UUID.randomUUID(), UUID.randomUUID())
+            : recordedExpense(LocalDate.of(2026, 12, 20), UUID.randomUUID(), UUID.randomUUID());
+    when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
+        .thenReturn(Optional.of(transaction));
+
+    assertThatThrownBy(() -> service.update(USER, LEDGER, transaction.getId(), request))
+        .isInstanceOf(DomainException.class)
+        .extracting(
+            e -> ((DomainException) e).getErrorCode(), e -> ((DomainException) e).getDetails())
+        .containsExactly(
+            GlobalErrorCode.VALIDATION_FAILED,
+            List.of(new ErrorDetail(field, "UNEXPECTED", message)));
+    verify(accounts, never()).findAllForUpdate(any(), anyCollection());
+    verify(transactions, never()).save(any());
+  }
+
   @Test
   @DisplayName("引用的账户在这个账本里找不到：TXN_ACCOUNT_NOT_USABLE、说明和领域服务的同一句（TXN-I18 的编排）")
   void recordWithUnknownAccountIsNotUsable() {
@@ -820,6 +996,21 @@ class TransactionServiceTest {
         categoryId,
         false,
         "午饭",
+        USER,
+        T0);
+  }
+
+  /** 造一笔转账（真的聚合，不落库）。 */
+  private Transaction recordedTransfer(LocalDate date, UUID fromAccountId, UUID toAccountId) {
+    return Transaction.transfer(
+        UUID.randomUUID(),
+        LEDGER,
+        Money.of("60", "CNY"),
+        BigDecimal.ONE,
+        date,
+        fromAccountId,
+        toAccountId,
+        "搬家",
         USER,
         T0);
   }

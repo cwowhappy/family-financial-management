@@ -48,7 +48,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>每个接口都先过 {@link LedgerAccessService} 的统一校验（GR-02、GR-03；设计 2.5 节）： 读的用 {@code READ}，记账用 {@code
  * RECORD_TRANSACTION}，改和删用 {@code MODIFY_TRANSACTION}。 事务的边界在公开方法上（代码规范 3.8）：记一笔、编辑、删除之前先 {@code
- * findAllForUpdate} 锁涉及的账户的行（设计 1.5 节，决策 04），锁和检查在同一个事务里。
+ * findAllForUpdate} 锁涉及的账户的行（设计 1.5 节，决策 04），锁和检查在同一个事务里。 请求体按类型有字段集（设计 2.2
+ * 节的接口表）：缺该有的引用字段和带类型用不到的引用字段 都归 {@code VALIDATION_FAILED}（明细码 {@code REQUIRED}、{@code
+ * UNEXPECTED}，见 {@code checkConditionalRequired}）。
  *
  * <p>记一笔要求幂等键（接口设计第 6 章）：键的行和业务在同一个事务里提交或回滚（设计 1.4 节）， 业务失败时键一起回滚，客户端可以重试；提交了的键带着第一次的结果，
  * 重复请求内容一样时原样返回。金额的币种取自资金账户，小数位从 currency 模块取了传给领域服务（决策 12）； “今天”按账本的时区算（GR-26，{@code
@@ -379,16 +381,24 @@ public class TransactionService {
   }
 
   /**
-   * 条件必填（设计 2.2 节；TXN-I19 的最后一行、TXN-I23）：转账要两个账户，收入支出要账户和分类， 缺了抛 {@code VALIDATION_FAILED}，{@code
-   * field} 写缺的那个、{@code code} 是 {@code REQUIRED}。
+   * 条件必填和“集外字段”（设计 2.2 节的接口表给每种类型定了字段集；TXN-I19 的最后一行、TXN-I23、TXN-I61、I62）：
+   * 先核缺字段（REQUIRED）：转账要两个账户，收入支出要账户和分类；再核多字段（UNEXPECTED）： 类型用不到的引用字段带了也是错，每条一个明细、先命中的先抛——转账不带
+   * {@code accountId} 和分类，收入支出不带转出、转入账户。
+   *
+   * <p>新建和编辑共用；在预留幂等键之后、锁账户之前判（缺、多的标识都没法锁，业务失败时键随事务回滚）。 聚合里 {@code Transaction.change} 自己的 {@code
+   * checkUnexpected} 是同一规则的兜底，从应用服务走不到了，规则仍留在那里。
    */
   private static void checkConditionalRequired(RecordTransactionRequest request) {
     if (request.type() == TransactionType.TRANSFER) {
       require(request.fromAccountId(), "fromAccountId", "转出账户必须提供");
       require(request.toAccountId(), "toAccountId", "转入账户必须提供");
+      rejectUnexpected(request.accountId(), "accountId", "转账不带 accountId，转出账户写 fromAccountId");
+      rejectUnexpected(request.categoryId(), "categoryId", "转账没有分类");
     } else {
       require(request.accountId(), "accountId", "资金账户必须提供");
       require(request.categoryId(), "categoryId", "分类必须提供");
+      rejectUnexpected(request.fromAccountId(), "fromAccountId", "只有转账有转出账户");
+      rejectUnexpected(request.toAccountId(), "toAccountId", "只有转账有转入账户");
     }
   }
 
@@ -398,6 +408,16 @@ public class TransactionService {
           GlobalErrorCode.VALIDATION_FAILED,
           message,
           List.of(new ErrorDetail(field, "REQUIRED", message)));
+    }
+  }
+
+  /** 不该传的字段传了也按 VALIDATION_FAILED 拦下（UNEXPECTED，照 Transaction.change 的写法）。 */
+  private static void rejectUnexpected(UUID value, String field, String message) {
+    if (value != null) {
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          message,
+          List.of(new ErrorDetail(field, "UNEXPECTED", message)));
     }
   }
 

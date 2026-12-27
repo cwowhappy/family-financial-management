@@ -53,8 +53,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 交易的五个接口在整条主过滤链上的行为。用例是 TXN-I01 到 TXN-I50（没有 I10；含 I09a、I14a、I46a）、TXN-I59、I60， 另补 ACT-I42 里
- * {@code GET /transactions?accountId=} 的断言，见 test-cases/记账.md 第 2 节。
+ * 交易的五个接口在整条主过滤链上的行为。用例是 TXN-I01 到 TXN-I50（没有 I10；含 I09a、I14a、I46a）、TXN-I59、I60、I61、I62， 另补 ACT-I42
+ * 里 {@code GET /transactions?accountId=} 的断言，见 test-cases/记账.md 第 2 节。
  *
  * <p>TXN-I14、I14a、I17、I23 里和参数有关的行在 {@code TransactionControllerValidationTest}（独立环境的
  * MockMvc），这里不重复。 账户用 {@link TestAccounts#createAccount} 造，预置数据里的交易用 {@link
@@ -1734,6 +1734,158 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     assertError(response, 403, "FORBIDDEN");
     assertThat(listTransactions(account, null).total()).isZero();
+  }
+
+  // ---------------------------------------------------------------- 2.7 类型用不到的引用字段
+
+  @Test
+  @DisplayName("新建带了类型用不到的引用字段：422 VALIDATION_FAILED、明细 UNEXPECTED，四种都没有记下交易（TXN-I61）")
+  void createWithTypeUnexpectedReferenceFieldsIsRejected() throws Exception {
+    TestClock.set(DECEMBER_26_EVENING);
+    TestAccounts.TestAccount account = testAccounts.create("txna" + suffix());
+    Account a = createCash(account, "现金A", "100");
+    Account b = createCash(account, "储蓄卡B", "200");
+    UUID dining = categoryId(account.ledgerId(), "餐饮");
+    // 集外字段的值参与不了：拒绝发生在锁账户之前，用一个不在账本里的标识也能过这一路
+    UUID outsider = UUID.randomUUID();
+    List<LinkedHashMap<String, Object>> bodies = new ArrayList<>();
+    List<String> fields = new ArrayList<>();
+
+    // 转账带了 accountId（转出账户写 fromAccountId，不带 accountId）
+    LinkedHashMap<String, Object> transferWithAccountId = new LinkedHashMap<>();
+    transferWithAccountId.put("type", "TRANSFER");
+    transferWithAccountId.put("amount", "60");
+    transferWithAccountId.put("accountId", outsider.toString());
+    transferWithAccountId.put("fromAccountId", a.getId().toString());
+    transferWithAccountId.put("toAccountId", b.getId().toString());
+    transferWithAccountId.put("transactionDate", "2026-12-26");
+    bodies.add(transferWithAccountId);
+    fields.add("accountId");
+    // 转账带了 categoryId
+    LinkedHashMap<String, Object> transferWithCategory = new LinkedHashMap<>(transferWithAccountId);
+    transferWithCategory.remove("accountId");
+    transferWithCategory.put("categoryId", dining.toString());
+    bodies.add(transferWithCategory);
+    fields.add("categoryId");
+    // 支出带了 fromAccountId
+    LinkedHashMap<String, Object> expenseWithFromAccount = new LinkedHashMap<>();
+    expenseWithFromAccount.put("type", "EXPENSE");
+    expenseWithFromAccount.put("amount", "12.50");
+    expenseWithFromAccount.put("accountId", a.getId().toString());
+    expenseWithFromAccount.put("fromAccountId", b.getId().toString());
+    expenseWithFromAccount.put("categoryId", dining.toString());
+    expenseWithFromAccount.put("transactionDate", "2026-12-26");
+    bodies.add(expenseWithFromAccount);
+    fields.add("fromAccountId");
+    // 支出带了 toAccountId
+    LinkedHashMap<String, Object> expenseWithToAccount =
+        new LinkedHashMap<>(expenseWithFromAccount);
+    expenseWithToAccount.remove("fromAccountId");
+    expenseWithToAccount.put("toAccountId", b.getId().toString());
+    bodies.add(expenseWithToAccount);
+    fields.add("toAccountId");
+
+    for (int i = 0; i < bodies.size(); i++) {
+      ErrorResponse body =
+          assertError(
+              postTransaction(account, json(bodies.get(i)), idempotencyKey()),
+              422,
+              "VALIDATION_FAILED");
+      assertThat(body.details())
+          .as("第 %d 行", i + 1)
+          .extracting(ErrorDetail::field, ErrorDetail::code)
+          .containsExactly(tuple(fields.get(i), "UNEXPECTED"));
+    }
+    // 被拒的四次都没有记下交易：笔数不变，两个账户的余额不变
+    assertThat(totalTransactions(account)).isZero();
+    assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("100");
+    assertThat(balanceOf(account, b.getId())).isEqualByComparingTo("200");
+  }
+
+  @Test
+  @DisplayName("编辑带了类型用不到的引用字段：422 VALIDATION_FAILED、明细 UNEXPECTED，四种都没有改到交易（TXN-I62）")
+  void updateWithTypeUnexpectedReferenceFieldsIsRejected() throws Exception {
+    TestClock.set(DECEMBER_26_EVENING);
+    TestAccounts.TestAccount account = testAccounts.create("txnb" + suffix());
+    Account a = createCash(account, "现金A", "100");
+    Account b = createCash(account, "储蓄卡B", "200");
+    UUID dining = categoryId(account.ledgerId(), "餐饮");
+    TransactionResponse expense =
+        read(
+            postTransaction(
+                account, expenseBody(a.getId(), dining, "12.50", "2026-12-26"), idempotencyKey()),
+            TransactionResponse.class);
+    TransactionResponse transfer =
+        read(
+            postTransaction(
+                account,
+                transferBody(a.getId(), b.getId(), "60", "2026-12-26", null),
+                idempotencyKey()),
+            TransactionResponse.class);
+    UUID outsider = UUID.randomUUID();
+    // 支出、转账各两行：集外字段带在编辑的正文里，类型保持和原来一样（TXN-R03）
+    List<UUID> transactionIds = List.of(transfer.id(), transfer.id(), expense.id(), expense.id());
+    List<LinkedHashMap<String, Object>> bodies = new ArrayList<>();
+    List<String> fields = new ArrayList<>();
+
+    LinkedHashMap<String, Object> transferWithAccountId = new LinkedHashMap<>();
+    transferWithAccountId.put("type", "TRANSFER");
+    transferWithAccountId.put("amount", "60");
+    transferWithAccountId.put("accountId", outsider.toString());
+    transferWithAccountId.put("fromAccountId", a.getId().toString());
+    transferWithAccountId.put("toAccountId", b.getId().toString());
+    transferWithAccountId.put("transactionDate", "2026-12-26");
+    bodies.add(transferWithAccountId);
+    fields.add("accountId");
+    LinkedHashMap<String, Object> transferWithCategory = new LinkedHashMap<>(transferWithAccountId);
+    transferWithCategory.remove("accountId");
+    transferWithCategory.put("categoryId", dining.toString());
+    bodies.add(transferWithCategory);
+    fields.add("categoryId");
+    LinkedHashMap<String, Object> expenseWithFromAccount = new LinkedHashMap<>();
+    expenseWithFromAccount.put("type", "EXPENSE");
+    expenseWithFromAccount.put("amount", "12.50");
+    expenseWithFromAccount.put("accountId", a.getId().toString());
+    expenseWithFromAccount.put("fromAccountId", b.getId().toString());
+    expenseWithFromAccount.put("categoryId", dining.toString());
+    expenseWithFromAccount.put("transactionDate", "2026-12-26");
+    bodies.add(expenseWithFromAccount);
+    fields.add("fromAccountId");
+    LinkedHashMap<String, Object> expenseWithToAccount =
+        new LinkedHashMap<>(expenseWithFromAccount);
+    expenseWithToAccount.remove("fromAccountId");
+    expenseWithToAccount.put("toAccountId", b.getId().toString());
+    bodies.add(expenseWithToAccount);
+    fields.add("toAccountId");
+
+    for (int i = 0; i < bodies.size(); i++) {
+      HttpResponse<String> response =
+          put(
+              txPath(account.ledgerId(), transactionIds.get(i)),
+              account.token(),
+              json(bodies.get(i)),
+              Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+      ErrorResponse body = assertError(response, 422, "VALIDATION_FAILED");
+      assertThat(body.details())
+          .as("第 %d 行", i + 1)
+          .extracting(ErrorDetail::field, ErrorDetail::code)
+          .containsExactly(tuple(fields.get(i), "UNEXPECTED"));
+    }
+    // 被拒的四次都没有改到交易：两笔原样，余额不变
+    assertThat(
+            read(
+                    get(txPath(account.ledgerId(), expense.id()), account.token()),
+                    TransactionResponse.class)
+                .amount())
+        .isEqualByComparingTo("12.50");
+    assertThat(
+            read(
+                    get(txPath(account.ledgerId(), transfer.id()), account.token()),
+                    TransactionResponse.class)
+                .amount())
+        .isEqualByComparingTo("60");
+    assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("27.50");
+    assertThat(balanceOf(account, b.getId())).isEqualByComparingTo("260");
   }
 
   // ---------------------------------------------------------------- 造数和请求的辅助
