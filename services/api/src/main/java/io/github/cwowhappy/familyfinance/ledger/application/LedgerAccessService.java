@@ -122,6 +122,20 @@ public class LedgerAccessService {
   }
 
   /**
+   * 要求对账本有管理分类和标签的权限（MANAGE_CATEGORY）：照 {@link #requireManageAccount}
+   * 的写法在应用层固定一档（权限的取值在领域层，别的模块不引用）。
+   *
+   * <p>判定和 {@link #requireAccess} 完全一样，账本不存在、不是自己的或角色不够都是同一个异常（GR-05）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireManageCategory(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.MANAGE_CATEGORY);
+  }
+
+  /**
    * 要求对账本有修改和删除流水的权限（MODIFY_TRANSACTION）：同上，在应用层固定一档。
    *
    * @param userId 当前的用户
