@@ -7,6 +7,8 @@ import type {
   TransactionResponse,
 } from "@/lib/api/types.gen";
 import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type-names";
+import { type TransactionSearch } from "../search-params";
+import { transferSign } from "../transfer-direction";
 import { TransactionAmount } from "./TransactionAmount";
 import { TransactionPagination } from "./TransactionPagination";
 
@@ -15,24 +17,33 @@ import { TransactionPagination } from "./TransactionPagination";
  * 前端不再排；每行是一个链接到 `/transactions/{id}` 的整行。转账在列表里是
  * 一行（TXN-I06）：分类的位置显示“转出账户 → 转入账户”。
  *
+ * 每行的金额符号由 `transferSign` 按所选账户（`accountIds`）定（决策 09）。
+ * 空态有两种（WEB-U27）：没有条件时是“本月还没有流水”（默认日期不算条件，
+ * `hasUserFilter` 为假），有条件时是“没有找到符合条件的结果”。页码越界在
+ * 服务端页面里重定向，“这一页没有流水”不会再出现。
+ *
  * 这个文件必须是客户端组件：它渲染 antd 的 `Listy`，而 `itemRender` 是函数
  * 属性，函数不能从服务端组件跨过 `"use client"` 的边界交给客户端组件
  * （不然页面渲染时抛错；照 `AccountList.tsx` 等三处的先例）。页面传进来的
- * `list`、`accountId` 是纯 JSON，可以序列化。vitest 里没有这条边界、
- * `next build` 也不预渲染动态路由，都照不到它，不要把 `"use client"` 去掉。
+ * `list`、`accountIds`、`search` 是纯 JSON，可以序列化。vitest 里没有这条
+ * 边界、`next build` 也不预渲染动态路由，都照不到它，不要把 `"use client"`
+ * 去掉。
  */
 
-/** 空列表“记一笔”的入口：`next` 指回本列表，带账户筛选时把这个账户也带上（记一笔页会预选它）。 */
-function recordEntryHref(accountId?: string): string {
+/** 空列表“记一笔”的入口：`next` 指回本列表。 */
+function recordEntryHref(): string {
   const query = new URLSearchParams({ next: "/transactions" });
-  if (accountId) {
-    query.set("accountId", accountId);
-  }
   return `/transactions/new?${query.toString()}`;
 }
 
 /** 列表的一行：日期、类型、分类（转账是两个账户）、账户、备注在左，金额和本金标记在右。 */
-function TransactionRow({ transaction }: { transaction: TransactionResponse }) {
+function TransactionRow({
+  transaction,
+  accountIds,
+}: {
+  transaction: TransactionResponse;
+  accountIds: readonly string[];
+}) {
   return (
     <Flex align="center" justify="space-between" gap={16}>
       <Flex align="center" gap={16} wrap="wrap">
@@ -59,32 +70,63 @@ function TransactionRow({ transaction }: { transaction: TransactionResponse }) {
         )}
       </Flex>
       <Flex align="center" gap={8}>
-        <TransactionAmount transaction={transaction} />
+        <TransactionAmount
+          transaction={transaction}
+          sign={transferSign(transaction, accountIds)}
+        />
         {transaction.isPrincipalFlow && <Tag>本金</Tag>}
       </Flex>
     </Flex>
   );
 }
 
-/** 流水列表：响应、账户筛选（给空列表的入口用）都由服务端页面传进来。 */
+/** `total` 是 0、也没有默认日期之外的条件时的空态（WEB-U27）。 */
+function NoTransactionsThisMonth() {
+  return (
+    <Empty description="本月还没有流水">
+      <Flex gap={8} justify="center">
+        <Link href={recordEntryHref()}>
+          <Button type="primary">记一笔</Button>
+        </Link>
+        <Link href="/transactions?range=all">
+          <Button>查看全部</Button>
+        </Link>
+      </Flex>
+    </Empty>
+  );
+}
+
+/** `total` 是 0、带了条件时的空态（WEB-U27）。 */
+function NoMatchingTransactions() {
+  return (
+    <Empty description="没有找到符合条件的结果">
+      <Link href="/transactions">
+        <Button>清除筛选</Button>
+      </Link>
+    </Empty>
+  );
+}
+
+/** 流水列表：响应、所选账户、有没有条件和翻页用的条件都由服务端页面传进来。 */
 export function TransactionList({
   list,
-  accountId,
+  accountIds,
+  hasUserFilter,
+  search,
 }: {
   list: TransactionListResponse;
-  accountId?: string;
+  accountIds: readonly string[];
+  hasUserFilter: boolean;
+  search: TransactionSearch;
 }) {
-  // “还没有流水”只属于账本里一笔都没有（total 是 0）：越界的页码（比如
-  // ?page=999）返回的 items 也是空的，但那是“这一页没有”，提示要分开，
-  // 并且照常显示分页，让人能点回有数据的页
   if (list.total === 0) {
     return (
       <Card title="流水">
-        <Empty description="还没有流水">
-          <Link href={recordEntryHref(accountId)}>
-            <Button type="primary">记一笔</Button>
-          </Link>
-        </Empty>
+        {hasUserFilter ? (
+          <NoMatchingTransactions />
+        ) : (
+          <NoTransactionsThisMonth />
+        )}
       </Card>
     );
   }
@@ -92,25 +134,24 @@ export function TransactionList({
     <Card title="流水">
       <Flex vertical gap={16}>
         <Typography.Text type="secondary">共 {list.total} 笔</Typography.Text>
-        {list.items.length === 0 ? (
-          <Empty description="这一页没有流水" />
-        ) : (
-          <Listy
-            items={list.items}
-            rowKey="id"
-            virtual={false}
-            itemRender={(transaction) => (
-              <Link href={`/transactions/${transaction.id}`}>
-                <TransactionRow transaction={transaction} />
-              </Link>
-            )}
-          />
-        )}
+        <Listy
+          items={list.items}
+          rowKey="id"
+          virtual={false}
+          itemRender={(transaction) => (
+            <Link href={`/transactions/${transaction.id}`}>
+              <TransactionRow
+                transaction={transaction}
+                accountIds={accountIds}
+              />
+            </Link>
+          )}
+        />
         <TransactionPagination
           page={list.page}
           pageSize={list.pageSize}
           total={list.total}
-          accountId={accountId}
+          search={search}
         />
       </Flex>
     </Card>
