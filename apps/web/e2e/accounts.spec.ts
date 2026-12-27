@@ -145,6 +145,9 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await expect(page.getByText("共 1 笔")).toBeVisible();
     const entryRow = page.getByRole("link").filter({ hasText: "工资收入" });
     await entryRow.click();
+    // 等详情页出来再操作：流水页的筛选栏（F-003）里也有带“金额”的输入框，
+    // 导航完成前就按文字定位会落在旧页面上
+    await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
     await page.getByLabel("备注").fill("改过备注");
     await page.getByRole("button", { name: "保存" }).click();
 
@@ -156,6 +159,7 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
 
     // 再进详情，把金额改成 800
     await savedRow.click();
+    await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
     await page.getByLabel("金额").fill("800");
     await page.getByRole("button", { name: "保存" }).click();
 
@@ -170,10 +174,12 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     // 再进详情点“删除”，确认后列表里没有这一笔，余额回到 1000.00
     await page.getByRole("link", { name: "流水", exact: true }).click();
     await page.getByRole("link").filter({ hasText: "工资收入" }).click();
+    await expect(page).toHaveURL(/\/transactions\/[^/?]+(\?.*)?$/);
     await page.getByRole("button", { name: "删除" }).click();
     await page.getByRole("button", { name: "确认删除" }).click();
     await expect(page).toHaveURL(/\/transactions$/);
-    await expect(page.getByText("还没有流水")).toBeVisible();
+    // 流水页默认只显示本月（F-003），这个月没有流水时的空态
+    await expect(page.getByText("本月还没有流水")).toBeVisible();
     await expect(
       page.getByRole("link").filter({ hasText: "工资收入" }),
     ).toHaveCount(0);
