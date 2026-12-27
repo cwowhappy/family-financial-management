@@ -1,0 +1,30 @@
+package io.github.cwowhappy.familyfinance.bookkeeping.domain;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * 幂等键的存取（决策 05、06，设计 1.4 节）：记一笔和转账的接口要求带 {@code Idempotency-Key}，键的行和业务写入在
+ * 同一个事务里提交或回滚——业务失败时键一起回滚，客户端可以重试；提交了的键一定带着第一次的结果（24 小时后由清除任务删掉）。
+ *
+ * <p>定义在领域层，表示应用的持久化契约（代码规范 3.9）；实现在基础设施层（{@code JdbcTemplate}， {@code INSERT … ON CONFLICT DO
+ * NOTHING}），不感知具体的技术。所有方法都在调用方的事务里执行，自己不开事务。
+ */
+public interface IdempotencyGateway {
+
+  /**
+   * 占住一个键（设计 1.4 节第 1 步）：一条 {@code INSERT … ON CONFLICT (user_id, idempotency_key) DO NOTHING}，
+   * 插进去（键是新的）返回真；键已经存在时等待占用它的那个事务结束——提交了返回假，回滚了返回真。不“先查再插”： 唯一约束的异常会让 PostgreSQL 里的事务作废，后面什么都做不了。
+   */
+  boolean tryReserve(UUID userId, String key, String fingerprint);
+
+  /** 读一个键的行（设计 1.4 节第 2 步）：指纹和第一次的结果——业务还在处理时结果还没有（{@code status}、{@code body} 为空）。键不在时为空。 */
+  Optional<StoredResponse> findStored(UUID userId, String key);
+
+  /** 把第一次的结果写回键的行（设计 1.4 节第 4 步）：状态码和响应正文，和业务在同一个事务里提交。 */
+  void storeResponse(UUID userId, String key, int status, String body);
+
+  /** 删除创建时间早于 {@code threshold} 的键（清除任务用；键保存 24 小时，接口设计第 6 章），返回删掉的行数。 */
+  int deleteOlderThan(Instant threshold);
+}
