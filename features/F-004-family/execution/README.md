@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 2 个，共 19 个 |
+| 整体进度 | 已完成 3 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -48,6 +48,7 @@
 
 1. 计划第 1 节“不动的东西”里写着决策 17“等设计评审确认”，已经过时：决策 17 在设计评审里确认了（2026-12-28），计划文字更正。
 2. 迁移的编号和任务的次序不一致：Task 1 建 `V0015`，早于 Task 2 的 `V0013` 和 Task 4 的 `V0014`。测试用 Testcontainers，每次从空库按次序跑全部迁移，不受影响。5433 的开发库是持久的，Task 1 之后如果用它起过服务，后来补上的低版本迁移会被 Flyway 的校验拒绝。所以 Task 4 完成之前不在开发库上起接口服务；前端任务（Task 12 起）要起真实的应用时，迁移已经齐了。
+
 ### 整体评审
 
 全部任务完成后，对整条分支做一次评审，结论记在这里。结论填通过、修复后通过或不通过。延后处理的问题同时登记到[测试与验收](../testing/README.md)的遗留问题，并写进 PR 的描述。
@@ -93,4 +94,19 @@
   6. 聚合里加了包内可见的测试辅助：`attachInvitationForTesting`（满员的家庭还挂着一条有效邀请，这个前置状态用公开方法造不出来）、`memberships()`、`invitations()`（断言历史记录用）。
   7. `requireAdmin` 对“不是成员的操作人”抛 `ACC_NOT_A_MEMBER`、对“是成员不是管理员”抛 `ACC_ADMIN_REQUIRED`，和设计 2.5 节两个码的说明一致。
   8. `deleteByFamilyId` 是批量删除（`@Modifying` 的 JPQL），绕过持久化上下文；调用方在同一个事务里不要再把这个家庭的档案当成最新的来读。
+- **遗留的问题**：无。
+
+### Task 3：`ledger`：家庭账本的角色、创建、列表和回退
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-28。
+- **提交**：`1ec800a` `feat(api): 让账本的权限认家庭成员的角色并加上家庭账本的创建和列表`；评审后补两条轻微 `be33cb9` `test(api): 加一条用例守住两个角色枚举同名，更正两处过时的注释`（控制者）。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew test --tests '*ledger*'` 142 条通过、`./gradlew spotlessApply check` 通过（实现者）。控制者在最终的提交上独立跑 `./gradlew spotlessApply cleanTest spotlessCheck check` 通过：106 个测试类、1192 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`LedgerTest` 加 2 条（FAM-U24、FAM-U25）、`LedgerAccessServiceTest` 加 5 条（PER-U01 到 PER-U04、PER-U07）和 1 条守住两个角色枚举同名的、`LedgerSelectionServiceTest` 加 1 条（PER-U05）、`LedgerServiceTest` 3 条（PER-U06）、`LedgerEndpointsIntegrationTest` 加 4 条（PER-I05 到 PER-I08）；先拿到编译红（96 处“找不到符号”，都是本任务要产出的方法）。
+- **评审结果**：通过，没有修复轮。符合要求，严重 0、重要 0、轻微 4：`list` 对选中账本的表查两次（`remembered` 和 `current` 各查一次；补充说明规定的写法，不动）；`FamilyRoleView` 和 `LedgerRole` 靠取值的名字对应，新增角色时两边要同步，否则 `roleIn` 抛异常（`roleIn` 的注释写明，加一条用例守着，`be33cb9`）；PER-U02 只覆盖已删除的家庭账本，个人账本被删除后所有者也没有权限的分支没有用例（留给整条分支的评审）；`Ledger.familyId` 的列注释还写着“families 表到 F-004 才建”，V0013 已经建了表和外键（控制者更正，`be33cb9`）。
+- **和计划不一致的地方及原因**：
+  1. 任务原文“改哪些文件”列了 `OpenApiContractTest`，补充说明写明端点数不变、不用改：按补充说明执行。它现有的断言（33 个端点、每个 Response 的属性都在 required 里）对两个新字段本来就成立。
+  2. `AccountServiceTest` 跟着改了一行（计划没列）：它的替身里手工 `new LedgerResponse(…)`，加了第 9 个参数 `null`（个人账本的 `familyId` 为空）。
+  3. `LedgerRole` 的类注释多改一句（任务原文只点了 `OWNER` 的注释）：原句“家庭账本按成员关系有四种角色”和决策 02 矛盾，改成“解析出管理员、成员、只读三种”。
+  4. 夹具 `TestFamilies` 的“加成员”原计划在 Task 5 补，本任务就写了（PER-I05 到 PER-I08 的前置要成员）。三个方法：`UUID createFamily(UUID creatorUserId, String name)`、`UUID addMember(UUID familyId, UUID newMemberUserId)`、`UUID createFamilyLedger(UUID familyId, String name, UUID createdBy)`，都返回标识；造数包在事务里，时间从 `Clock` 取。
+  5. PER-U06 的用例表写的是替身 `findFamilyLedger(F1)` 返回 `P`；它是单元测试，替身打在仓储的 `findByFamilyId` 上（`findFamilyLedger` 查的就是它），行为等价。
 - **遗留的问题**：无。
