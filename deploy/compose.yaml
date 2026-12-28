@@ -70,6 +70,8 @@ services:
       APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE: ${APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE:-5}
       # 查看和接受邀请的限流（次/分钟）：默认 10 和接口服务自己的默认一致，生产不受影响
       APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE: ${APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE:-10}
+      # 登录的限流（次/分钟）：默认 20 和接口服务自己的默认一致，生产不受影响；整套环境跑端到端测试时调大
+      APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE: ${APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE:-20}
       # 账号和密码跟 PostgreSQL 的一致，所以不单独配置
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?请在 .env 里设置 POSTGRES_DB}
       DB_USERNAME: ${POSTGRES_USER:?请在 .env 里设置 POSTGRES_USER}
