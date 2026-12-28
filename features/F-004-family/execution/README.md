@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 6 个，共 19 个 |
+| 整体进度 | 已完成 7 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -156,4 +156,22 @@
   3. 用例放进新文件 `FamilyTransferAndDissolveEndpointsIntegrationTest`（计划写的是往 `FamilyEndpointsIntegrationTest` 里补）：Task 5 的评审指出那个文件已有 1200 行，续行时按主题拆。原文件只往 FAM-I03、FAM-I14 两张可扩展的清单各加两行。
   4. 多了 `DissolveFamilyResponse`（没有字段的记录，承载 `{}` 的响应）：`ResponseEntity<Void>` 的正文是空的，不是 `{}`。
   5. 留给 Task 8 的三段：FAM-I33 末尾（转让之后生成邀请的 403 和 201）、PER-I11 里涉及生成邀请的两行、FAM-I43 里“接受别的家庭的邀请”的接口那一段（这里用夹具走聚合验）。FAM-I01、I02 的汇总表（PER-I01、I02）在 Task 11。
+- **遗留的问题**：无。
+
+### Task 7：成员档案的应用服务和接口
+
+- **执行人**：实现它的子代理；另两个子代理评审（一路看主代码、仓储和契约，一路把用例逐格对着测试核）。
+- **时间**：2026-12-29。
+- **提交**：`3453d8d` `feat(api): 加上成员档案的管理接口`；评审后控制者补一行断言 `d077a52` `test(api): 对正常的档案再取消归档时也断言修改时间不变`。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew test --tests '…family.*' --tests '…ledger.*' --tests '…shared.api.*'` 368 条通过、`./gradlew exportOpenApi`、`./gradlew spotlessApply check` 通过（实现者）。先拿到红：用例写完、实现还没写时 21 条失败（端点不存在是 404；仓储的档案列表还是按姓名排的旧次序）。控制者在最终的提交上独立跑 `./gradlew spotlessApply cleanTest spotlessCheck check` 通过：115 个测试类、1313 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`MemberProfileEndpointsIntegrationTest`（PROF-I01 到 I21、I23、PER-I15 和 PER-I16 的第二段、六个端点的 FAM-I01、I02 各一条、一条只读成员的）、`MemberProfileControllerValidationTest`（边缘的参数校验）、`FamilyRepositoryTest` 加档案列表次序的用例；`FamilyEndpointsIntegrationTest` 的两张清单各加成员档案的行。
+- **评审结果**：通过，没有修复轮。主代码那一路符合要求，严重 0、重要 0、轻微 2：`create` 里传给装响应的成员映射永远用不上、三个写方法各把同一个映射建了两次（整洁问题，留给整条分支的评审）。测试那一路通过，严重 0、重要 0、轻微 1：PROF-I15“对正常的再取消归档”那一格没有像对称的那格一样断言修改时间不变（控制者补上，`d077a52`）。
+- **和计划不一致的地方及原因**：
+  1. 档案列表的次序：设计 2.3 节要求状态正常的在前、已归档的在后，各自按创建时间、标识；Task 2 的仓储三个查询共用的排序是按姓名、标识（设计 1.3 节没有规定仓储的次序）。`findByFamilyId` 改成设计的次序，`findByIds`、`findByMembershipIds` 不变。
+  2. 只读的成员：设计 1.3 节写“管理员和成员都能做”，权限矩阵 GR-05 的只读一列里管成员档案是假。五个写接口对只读的成员是 403，列表照常；这个 feature 不给任何人赋只读的角色，用例表里没有对应的行，写了一条不带编号的用例（用 `JdbcTemplate` 改角色造前置）。
+  3. 控制者的任务说明里 `list` 的编排写错了一步（“一次 `findByMembershipIds`”返回的是档案，拿不出成员的用户）；按设计 1.3 节做：取家庭、从成员关系取用户标识、一次 `listByIds`。
+  4. 多了两个响应对象 `MemberProfileListResponse`、`MemberProfileMemberResponse`（`member` 的 `{ userId, nickname, username }`）；`NewMemberProfileRequest` 计划里列了，Task 8 用。
+  5. 用例 PROF-I15 的步骤次序和 FAM-I39 同类：按能覆盖全部预期格的次序写（取消归档、归档回去、对已归档的再归档、取消归档、对正常的再取消归档）；用例的步骤列在文档同步时更正。
+  6. `FamilyRepositoryTest` 加了 `@Import(TestClockConfig.class)`：次序用例要拨时钟，那个类里现有的用例时间都取自注入的时钟。
+  7. 写方法的响应里绑定的档案也带 `member`（设计 2.3 节“没有绑定时为空”），用例没有钉这一格。
+- **留给后面的任务**：PROF-I13 里响应的 `memberProfileName`（Task 9）；PROF-I22（Task 8）。
 - **遗留的问题**：无。
