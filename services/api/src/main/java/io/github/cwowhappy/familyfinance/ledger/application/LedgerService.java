@@ -7,14 +7,16 @@ import io.github.cwowhappy.familyfinance.ledger.domain.LedgerPermission;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 账本的应用服务：创建个人账本、按标识读、判过权限取账本、列出某人的账本。
+ * 账本的应用服务：创建个人账本和家庭账本、按标识读、判过权限取账本、列出一个人能访问的账本、把账本置为已删除。
  *
  * <p>事务的边界在公开方法上（代码规范 3.8）。读取的方法里只有 {@link #getLedgerFor} 判权限—— 权限的判定在 {@link
  * LedgerAccessService}（GR-02、GR-03）， 它把判过的账本带回来，同一个请求里不再查第二次； 其余读的方法不判权限，由调用方负责先校验再读。
@@ -30,15 +32,19 @@ public class LedgerService {
 
   private final LedgerAccessService access;
 
+  private final FamilyMembershipQuery familyMemberships;
+
   public LedgerService(
       LedgerRepository ledgers,
       CategorySetupService categorySetup,
       UuidV7Generator idGenerator,
-      LedgerAccessService access) {
+      LedgerAccessService access,
+      FamilyMembershipQuery familyMemberships) {
     this.ledgers = ledgers;
     this.categorySetup = categorySetup;
     this.idGenerator = idGenerator;
     this.access = access;
+    this.familyMemberships = familyMemberships;
   }
 
   /**
@@ -54,6 +60,26 @@ public class LedgerService {
     Ledger ledger =
         Ledger.createPersonal(
             idGenerator.next(), idGenerator.next(), ownerUserId, ownerUserId, now);
+    Ledger saved = ledgers.save(ledger);
+    categorySetup.copyPresetCategories(saved.getId(), now);
+    return LedgerResponse.of(saved);
+  }
+
+  /**
+   * 建家庭账本（设计 1.4 节）：名称取家庭的名称，图标、币种这些默认值由聚合负责； 预置分类的复制在同一个事务里（BR-09，和创建个人账本同一个做法）， 要么都成功要么都不发生。
+   * 有没有资格建由调用方核对——家庭的应用服务在创建家庭的编排里调它。
+   *
+   * @param familyId 归属的家庭
+   * @param name 名称，取家庭的名称
+   * @param createdBy 创建人，建家庭的人
+   * @param now 创建的时刻
+   * @return 建好的账本
+   */
+  @Transactional
+  public LedgerResponse createFamilyLedger(
+      UUID familyId, String name, UUID createdBy, Instant now) {
+    Ledger ledger =
+        Ledger.createFamily(idGenerator.next(), idGenerator.next(), familyId, name, createdBy, now);
     Ledger saved = ledgers.save(ledger);
     categorySetup.copyPresetCategories(saved.getId(), now);
     return LedgerResponse.of(saved);
@@ -89,16 +115,53 @@ public class LedgerService {
   }
 
   /**
-   * 这个人的账本（设计 2.2 节的账本列表）：只取状态正常的（BR-02 的删除不改名单额的语义）。 顺序稳定（接口设计 3.6 第 6 条）：创建时间早的在前，同时创建的按标识。
+   * 这个家庭状态正常的家庭账本（设计 1.4 节）：创建之后回给前端、解散时找出来用。 一个家庭最多一本正常的家庭账本（BR-02）。
    *
-   * @param ownerUserId 归属的用户
+   * @param familyId 家庭的标识
+   * @return 家庭账本，没有时为空（家庭已解散或者还没建过）
+   */
+  @Transactional(readOnly = true)
+  public Optional<LedgerResponse> findFamilyLedger(UUID familyId) {
+    return ledgers.findByFamilyId(familyId).stream().findFirst().map(LedgerResponse::of);
+  }
+
+  /**
+   * 这个人能访问的账本（设计 1.4 节、2.4 节的账本列表）：自己的账本， 加上他有状态正常的成员关系的那个家庭的家庭账本（成员关系经端口问家庭模块）。 顺序稳定（接口设计 3.6 第 6
+   * 条）：创建时间早的在前，同时创建的按标识。
+   *
+   * @param userId 当前的用户
    * @return 账本的列表
    */
   @Transactional(readOnly = true)
-  public List<LedgerResponse> listOwnedLedgers(UUID ownerUserId) {
-    return ledgers.findByOwnerUserId(ownerUserId).stream()
-        .map(LedgerResponse::of)
+  public List<LedgerResponse> listAccessibleLedgers(UUID userId) {
+    List<LedgerResponse> accessible =
+        new ArrayList<>(
+            ledgers.findByOwnerUserId(userId).stream().map(LedgerResponse::of).toList());
+    // 自己调 findFamilyLedger 不经过代理，它的事务注解在这条路径上不生效；
+    // 外层事务本来就是只读的，语义不受影响（照 LedgerAccessService.requireRead 的说明）
+    familyMemberships
+        .activeMembershipOf(userId)
+        .flatMap(membership -> findFamilyLedger(membership.familyId()))
+        .ifPresent(accessible::add);
+    return accessible.stream()
         .sorted(Comparator.comparing(LedgerResponse::createdAt).thenComparing(LedgerResponse::id))
         .toList();
+  }
+
+  /**
+   * 账本变为已删除（设计 1.4 节）：解散家庭时由家庭的应用服务调。 取不到账本按预料之外的错误处理（和 {@link #getLedger} 的口径一致）—— 调用方刚从 {@link
+   * #findFamilyLedger} 里拿到标识，取不到说明数据出了问题。
+   *
+   * @param ledgerId 账本的标识
+   * @param now 删除的时刻
+   */
+  @Transactional
+  public void markDeleted(UUID ledgerId, Instant now) {
+    Ledger ledger =
+        ledgers
+            .findById(ledgerId)
+            .orElseThrow(() -> new IllegalStateException("账本不存在：" + ledgerId));
+    ledger.delete(now);
+    ledgers.save(ledger);
   }
 }

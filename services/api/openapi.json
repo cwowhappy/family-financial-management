@@ -314,6 +314,9 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "fellBackToPersonal" : {
+            "type" : "boolean"
+          },
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/LedgerResponse"
@@ -321,7 +324,7 @@
             "type" : "array"
           }
         },
-        "required" : [ "currentLedgerId", "items" ],
+        "required" : [ "currentLedgerId", "fellBackToPersonal", "items" ],
         "type" : "object"
       },
       "LedgerResponse" : {
@@ -338,6 +341,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "familyId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
           },
           "icon" : {
             "type" : "string"
@@ -358,7 +365,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "baseCurrency", "createdAt", "enabledCurrencies", "icon", "id", "name", "status", "type" ],
+        "required" : [ "baseCurrency", "createdAt", "enabledCurrencies", "familyId", "icon", "id", "name", "status", "type" ],
         "type" : "object"
       },
       "LoginRequest" : {

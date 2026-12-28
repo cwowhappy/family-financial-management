@@ -89,6 +89,18 @@ public class LedgerSelectionService {
     return personalLedgerId(userId);
   }
 
+  /**
+   * 记下的账本（决策 09）：只读出来，不做回退、不判访问——回退发生在 {@link #current}。 账本列表的 {@code fellBackToPersonal}
+   * 靠“记下的”和“当前的” 是不是同一本算出来（PER-U05）： 记下的账本访问不了、这次返回的是个人账本时为真。
+   *
+   * @param userId 当前的用户
+   * @return 记下的账本的标识，没记下时为空
+   */
+  @Transactional(readOnly = true)
+  public Optional<UUID> remembered(UUID userId) {
+    return selections.findByUserId(userId).map(LedgerSelection::getLedgerId);
+  }
+
   /** 这个人的个人账本（BR-02 保证最多一本状态正常的）。 */
   private UUID personalLedgerId(UUID userId) {
     return ledgers.findByOwnerUserId(userId).stream()

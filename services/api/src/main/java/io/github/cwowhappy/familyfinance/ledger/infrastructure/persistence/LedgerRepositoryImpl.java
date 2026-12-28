@@ -60,4 +60,10 @@ class LedgerRepositoryImpl implements LedgerRepository {
     log.debug("查询用户 {} 的账本", ownerUserId);
     return jpa.findByOwnerUserIdAndStatus(ownerUserId, LedgerStatus.ACTIVE);
   }
+
+  @Override
+  public Optional<Ledger> findByFamilyId(UUID familyId) {
+    log.debug("查询家庭 {} 的账本", familyId);
+    return jpa.findByFamilyIdAndStatus(familyId, LedgerStatus.ACTIVE).stream().findFirst();
+  }
 }

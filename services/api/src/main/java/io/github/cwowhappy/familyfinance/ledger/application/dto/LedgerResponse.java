@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 账本（设计 2.2 节的账本项）：账本列表和账本详情接口的响应。 接口层不碰领域对象（代码规范 3.6），字段从聚合抄出来交给 Controller。
+ * 账本（设计 2.4 节的账本项）：账本列表和账本详情接口的响应。 接口层不碰领域对象（代码规范 3.6），字段从聚合抄出来交给 Controller。
  *
  * <p>每个字段都标了必填：它们实际一定出现（列都是 NOT NULL，启用的币种经 copyOf 转成列表）， 契约里不标的话前端生成的类型全是可选的。
  *
@@ -21,6 +21,7 @@ import java.util.UUID;
  * @param enabledCurrencies 启用的币种的代码
  * @param status 状态（正常、已删除）
  * @param createdAt 创建的时刻
+ * @param familyId 归属的家庭，个人账本为空（设计 2.4 节）
  */
 public record LedgerResponse(
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID id,
@@ -30,7 +31,8 @@ public record LedgerResponse(
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String baseCurrency,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<String> enabledCurrencies,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) LedgerStatus status,
-    @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant createdAt) {
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant createdAt,
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) UUID familyId) {
 
   /** 从聚合抄出字段。启用的币种是聚合给的只读副本，这里转成列表。 */
   public static LedgerResponse of(Ledger ledger) {
@@ -42,6 +44,7 @@ public record LedgerResponse(
         ledger.getBaseCurrency(),
         List.copyOf(ledger.getEnabledCurrencies()),
         ledger.getStatus(),
-        ledger.getCreatedAt());
+        ledger.getCreatedAt(),
+        ledger.getFamilyId().orElse(null));
   }
 }

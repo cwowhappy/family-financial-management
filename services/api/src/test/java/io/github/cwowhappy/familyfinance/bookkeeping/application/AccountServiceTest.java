@@ -118,7 +118,8 @@ class AccountServiceTest {
                 "CNY",
                 List.of("CNY"),
                 LedgerStatus.ACTIVE,
-                T0));
+                T0,
+                null));
     when(accounts.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
   }
 

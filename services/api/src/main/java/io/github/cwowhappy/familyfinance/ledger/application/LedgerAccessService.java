@@ -4,6 +4,7 @@ import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerPermission;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRole;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerStatus;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerType;
 import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerAccessDeniedException;
 import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
@@ -17,6 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>账本不存在、这个用户没有角色、角色不够，三种情况抛同一个 {@link LedgerAccessDeniedException}（接口设计 4.3 节）——
  * 不区分原因，也不泄露账本是否存在。
+ *
+ * <p>角色的来源分两种（设计 1.4 节）：个人账本和示例账本看归属用户；家庭账本经端口 {@link FamilyMembershipQuery} 问家庭模块 （F-001 的决策 12
+ * 留的口子，由 {@code family.application.FamilyMembershipQueryImpl} 实现， {@code ledger} 不依赖 {@code
+ * family}）。
  */
 @Service
 public class LedgerAccessService {
@@ -25,10 +30,15 @@ public class LedgerAccessService {
 
   private final PermissionMatrixDomainService permissionMatrix;
 
+  private final FamilyMembershipQuery familyMemberships;
+
   public LedgerAccessService(
-      LedgerRepository ledgers, PermissionMatrixDomainService permissionMatrix) {
+      LedgerRepository ledgers,
+      PermissionMatrixDomainService permissionMatrix,
+      FamilyMembershipQuery familyMemberships) {
     this.ledgers = ledgers;
     this.permissionMatrix = permissionMatrix;
+    this.familyMemberships = familyMemberships;
   }
 
   /**
@@ -146,21 +156,33 @@ public class LedgerAccessService {
     requireAccess(userId, ledgerId, LedgerPermission.MODIFY_TRANSACTION);
   }
 
-  /**
-   * 判定这个用户对这个账本有没有给定的权限：账本不存在、没有角色或角色不够都是“没有”。 判定只在这一个私有方法里做，家庭的成员角色（F-004）进来时只改 {@link #roleIn}。
-   */
+  /** 判定这个用户对这个账本有没有给定的权限：账本不存在、状态不是正常、没有角色或角色不够都是“没有”。 判定只在这一个私有方法里做；角色从哪来由 {@link #roleIn} 决定。 */
   private boolean allows(Ledger ledger, UUID userId, LedgerPermission permission) {
     if (ledger == null) {
+      return false;
+    }
+    // 状态不是正常的一律没有权限（设计 1.4 节）：解散家庭之后账本是已删除的，
+    // 这时成员关系也已经结束，这一条是第二道保险
+    if (ledger.getStatus() != LedgerStatus.ACTIVE) {
       return false;
     }
     return permissionMatrix.allows(
         ledger.getType(), roleIn(ledger, userId).orElse(null), permission);
   }
 
-  /** 个人账本和示例账本：归属用户是本人的时候角色是 OWNER，其余没有角色。 */
-  private static Optional<LedgerRole> roleIn(Ledger ledger, UUID userId) {
+  /**
+   * 这个用户在这个账本里的角色（GR-05）。个人账本和示例账本照旧：归属用户是本人的时候角色是 OWNER， 其余没有角色。家庭账本经端口问家庭模块（F-001 的决策 12 留的口子）：
+   * 状态正常的成员关系在这个家庭里时， {@code ADMIN}、{@code MEMBER}、{@code READ_ONLY} 对应到 {@link LedgerRole} 的同名取值
+   * （决策 02：OWNER 不用于家庭账本）；不在这个家庭、或者没有家庭，就没有角色。
+   *
+   * <p>包内可见：单元测试直接调它核对角色的解析（PER-U07）。
+   */
+  Optional<LedgerRole> roleIn(Ledger ledger, UUID userId) {
     if (ledger.getType() == LedgerType.FAMILY) {
-      return Optional.empty();
+      return familyMemberships
+          .activeMembershipOf(userId)
+          .filter(membership -> membership.familyId().equals(ledger.getFamilyId().orElse(null)))
+          .map(membership -> LedgerRole.valueOf(membership.role().name()));
     }
     return ledger.getOwnerUserId().filter(userId::equals).map(owner -> LedgerRole.OWNER);
   }

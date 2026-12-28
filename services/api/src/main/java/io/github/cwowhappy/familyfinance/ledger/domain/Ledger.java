@@ -115,7 +115,38 @@ public class Ledger {
   }
 
   /**
-   * 通用的构造：不变量在这里核对（LGR-U02）。家庭账本的创建随 F-004 使用，现在只在包内。
+   * 建家庭账本（FS-ACC-03 处理逻辑，设计 1.4 节）：名称取家庭的名称，图标 {@code default}， 本位币和启用的币种都是人民币，状态正常，归属用户为空。
+   *
+   * <p>创建人必填：建家庭的人（管理员）在创建家庭的编排里建的（FS-ACC-03）。 有没有资格建（当前用户的家庭、家庭是不是已在）由调用方核对。
+   *
+   * @param id 账本的标识，由应用生成（决策 13）
+   * @param enabledCurrencyId 人民币那一行的标识，由应用生成（决策 13，ledger_currencies 的主键）
+   * @param familyId 归属的家庭
+   * @param name 名称，取家庭的名称（不超过 20 个字）
+   * @param createdBy 创建人，建家庭的人，必填
+   * @param now 创建的时刻，创建时间和修改时间都取它
+   */
+  public static Ledger createFamily(
+      UUID id, UUID enabledCurrencyId, UUID familyId, String name, UUID createdBy, Instant now) {
+    Objects.requireNonNull(name, "名称不能为空");
+    Objects.requireNonNull(familyId, "归属的家庭不能为空");
+    Objects.requireNonNull(createdBy, "创建人不能为空");
+    EnabledCurrency cny = new EnabledCurrency(enabledCurrencyId, DEFAULT_BASE_CURRENCY);
+    return create(
+        id,
+        LedgerType.FAMILY,
+        name,
+        DEFAULT_ICON,
+        DEFAULT_BASE_CURRENCY,
+        Set.of(cny),
+        null,
+        familyId,
+        createdBy,
+        now);
+  }
+
+  /**
+   * 通用的构造：不变量在这里核对（LGR-U02）。两个公开的工厂（{@link #createPersonal}、{@link #createFamily}）都走它。
    *
    * <p>启用的币种必须包含本位币；传入的币种会接进这本账本。
    */
@@ -198,6 +229,19 @@ public class Ledger {
   /** 归属的家庭，个人账本为空。 */
   public Optional<UUID> getFamilyId() {
     return Optional.ofNullable(familyId);
+  }
+
+  /**
+   * 删除账本（逻辑删除，设计 1.4 节；解散家庭时由家庭的应用服务调）： 状态正常时变成已删除、修改时间取传入的时刻；已经是已删除时不做任何事（FAM-U25，重复的删除是幂等的）。
+   * 别的字段不改。
+   */
+  public void delete(Instant now) {
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (status == LedgerStatus.DELETED) {
+      return;
+    }
+    status = LedgerStatus.DELETED;
+    updatedAt = now;
   }
 
   /** 创建人，系统生成的示例账本为空。 */
