@@ -235,3 +235,15 @@
   3. PER-I01、PER-I02 和前面任务里各接口自己的 401、必须先改密码的用例（FAM-I01、FAM-I02、FAM-I13、PROF-I01 等）重复：这是用例入口第 5 节的设计（全部接口共用的汇总加各接口自己的单条），不是问题。
 - **留给后面的任务**：接口服务的 144 条接口用例（FAM-I 45、INV-I 36、PROF-I 23、TXM-I 21、PER-I 16、F3 的 3 条）在测试源码里都有落点；`git diff main` 列出的测试文件里没有直接取系统时间的写法。前端任务（Task 12 起）在本机的整套环境里核对：接口服务的 jar 起在 8080（`local` 配置，5433 的开发库，注册限流调到每分钟 30），Flyway V0001 到 V0015 已经应用。
 - **遗留的问题**：无。
+
+### Task 12 的前置修正（计划之外，控制者插入）：契约里可空的对象引用写成 anyOf
+
+- **为什么插入**：Task 12 的第一个实现者按任务说明核 `MembershipResponse.profile` 生成的类型时停下报告：`pnpm gen:api` 把契约里 `{"$ref": …, "type": "null"}` 的可空对象引用生成成不可空的类型（`MembershipProfileResponse`），`MemberProfileResponse.member` 同样。原因是 swagger-core 2.2.55 在 OpenAPI 3.1 下对标了 `nullable = true` 的对象引用生成 `$ref` 旁边挂一个 `type: null`（swagger-core 的已知问题 #5077、#5115、#5160，springdoc 的 #3138、#3275）；按 JSON Schema 2020-12 这是交集语义，什么都不满足，`@hey-api/openapi-ts` 0.99.0 又忽略 `$ref` 的兄弟键。计划的缺口：这是项目里第一次出现可空的对象引用，计划里没有一步核对生成的类型。
+- **决定**：契约里可空的对象引用统一写成 `anyOf` 两支（`$ref` 一支、`type: null` 一支），OAS 3.1 下生成器都认的形式；不改任何接口的响应 JSON、不改设计 2.1、2.3 节的字段表、不改 DTO 的类型，只在文档生成的最后一步改写。控制者先在仓库外用同一个生成器离线核过：这个形式生成的是 `MembershipProfileResponse | null`、`MemberProfileMemberResponse | null`。这是实现层面的修正，不是产品或设计的取舍，所以没有停下来问；《接口契约》要不要补一句，留给文档同步（Task 18）先列给产品负责人。
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-29。
+- **提交**：`71450b1` `fix(api): 契约里可空的对象引用写成 anyOf`；评审后控制者补四处轻微 `d19c70c` `test(api): 可空引用改写器的用例补响应头并把断言收紧`。
+- **做了什么**：新建 `shared/api/NullableRefSchemas`（遍历 components 的全部 schema 和路径里内联的参数、请求体、响应、响应头，把“`$ref` 且类型恰为 null”的节点换成 `anyOf` 两支，`description` 留在 `anyOf` 上）；`config/OpenApiConfig` 加一个 `OpenApiCustomizer` 的 bean 调它；两个 DTO 的 javadoc 补一句；`openapi.json` 重新导出，diff 只有两处。
+- **测试的命令和结果**：先红后绿。`NullableRefSchemasTest` 7 条（任务说明点名的情形，加一条“引用旁边还有别的类型的不动”）；`OpenApiContractTest` 加一条：线上文档里两处都是 `anyOf` 两支、两支各自只有一个键，并用一份独立的全树遍历断言整份文档里不再有 `$ref` 和 `type: null` 并存（改写器漏掉的位置这条断言能查到）。实现者的全量检查 `./gradlew cleanTest spotlessCheck check` 通过，122 个测试类、1408 条。控制者在 `71450b1` 上独立跑 `./gradlew cleanTest spotlessCheck check jacocoTestReport` 通过：122 个测试类、1408 条、0 失败；补轻微之后又跑一遍 `./gradlew spotlessApply cleanTest spotlessCheck check jacocoTestReport`：122 个测试类、1409 条、0 失败，结果文件的时间戳都是各自重跑时的；领域类最低仍是 92.9%，整体行 98.2%、分支 94.4%（改写器在 `shared.api`，不在设门槛的范围内）。控制者另在 `apps/web` 里跑了 `pnpm gen:api`：`types.gen.ts` 里是 `profile: MembershipProfileResponse | null`、`member: MemberProfileMemberResponse | null`（核完还原，留给 Task 12 生成提交）；按这个提交重启的接口服务，线上文档也是这个形式。
+- **评审结果**：通过，没有修复轮。严重 0、重要 0、轻微 4：① 响应头的分支没有测试执行过，补了一条；② `$ref` 旁 `types=[string, null]` 的理论边角会丢掉 string，改成只认类型恰为 null 的形态，别的不动、由契约用例报出来；③ 单测的嵌套和内联用例只断两支、不核 `$ref` 的目标，契约用例的 `containsEntry` 太宽，都收紧了；④ 兄弟键只保留 `description`，接受（现在两处没有别的兄弟键，任务说明也只要求 `description`）。评审者另用 python 读 `openapi.json` 交叉核对：违规 0 个，文档里 80 个 `$ref` 都在改写器走到的位置里；并用 `javap` 反汇编 swagger-core 2.2.55 证实了实现者探到的序列化行为（3.1 的序列化只认 `types` 集合）。
+- **留给后面的任务**：用例表加一条（契约里可空的对象引用写成 `anyOf`）、计划第 7 节的对照表和《接口契约》的句子，都在文档同步（Task 18）里做。
