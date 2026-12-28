@@ -57,6 +57,18 @@ describe("登录态（WEB-U14）", () => {
     expect(serverRequest).toHaveBeenCalledWith("/users/me");
   });
 
+  it("x-pathname 带查询串时，转登录的 next 是路径加查询串（F-004 WEB-U29：没登录打开 /join?code=… 登录后要把邀请码带回去）", async () => {
+    serverRequest.mockRejectedValue(new ApiError("UNAUTHORIZED", "请先登录"));
+    pathnameHeader("/join?code=ABCDEFGH");
+
+    await expect(requireUser()).rejects.toThrow(
+      "NEXT_REDIRECT:/login?next=%2Fjoin%3Fcode%3DABCDEFGH",
+    );
+    expect(redirect).toHaveBeenCalledWith(
+      "/login?next=%2Fjoin%3Fcode%3DABCDEFGH",
+    );
+  });
+
   it("401 时 getCurrentUser 返回 null，不重定向", async () => {
     serverRequest.mockRejectedValue(new ApiError("UNAUTHORIZED", "请先登录"));
 

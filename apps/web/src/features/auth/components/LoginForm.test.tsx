@@ -150,4 +150,22 @@ describe("登录表单（WEB-U01、WEB-U02、WEB-U03）", () => {
     const message = await screen.findByText("登录表单上没有这个输入框");
     expect(message.closest(".ant-alert")).toBeInTheDocument();
   });
+
+  it("“注册”的链接带着同一个 next（F-004 WEB-U29：没注册的被邀请人先去注册，再回到加入页）", () => {
+    renderForm(<LoginForm next="/join?code=ABCDEFGH" />);
+
+    expect(screen.getByRole("link", { name: "注册" })).toHaveAttribute(
+      "href",
+      "/register?next=%2Fjoin%3Fcode%3DABCDEFGH",
+    );
+  });
+
+  it("没带 next 时“注册”的链接就是普通的注册页（F-004 WEB-U29）", () => {
+    renderForm(<LoginForm next="" />);
+
+    expect(screen.getByRole("link", { name: "注册" })).toHaveAttribute(
+      "href",
+      "/register",
+    );
+  });
 });
