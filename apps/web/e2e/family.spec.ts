@@ -16,12 +16,14 @@ import {
 /**
  * 家庭与成员的端到端用例（E2E-18 到 E2E-20）。
  *
- * 注册有每分钟 20 次的限流（跑端到端的环境调到 30，失败的也计数）。这个
+ * 注册缺省每分钟 5 次的限流（跑端到端的环境调到 30，失败的也计数）。这个
  * 文件的三条用例共用两个人：甲创建家庭，乙三次受邀请加入。标成串行之后
  * 一个 worker 里按次序跑，beforeAll 只经接口注册 2 次；失败后整组一起重试，
- * beforeAll 在新的 worker 里再跑一遍，所以这一组最坏是加 2，不是每条加 2。
- * 注册次数的预算：本机这个文件 2 次、带重试最坏 4 次；整套环境的总账
- * （PR 冒烟 10 次、最坏 17；合并后的全量 13 次、最坏 27）见
+ * beforeAll 在新的 worker 里再跑一遍（Task 17 用一次故意失败的运行数过），
+ * 三条用例先后各失败一次时分组最多跑四遍，这一组最坏是 2 + 3 × 2 = 8 次
+ * （PR 里只跑 E2E-18 一条，重试加 2）。
+ * 注册次数的预算：本机这个文件 2 次、带重试最坏 8 次；整套环境的总账
+ * （PR 冒烟 10 次、最坏 17；合并后的全量 13 次、最坏 29）见
  * .github/workflows/ci.yml 的注释和 auth.spec.ts、accounts.spec.ts 的文件头。
  *
  * 三条用例前后相接（E2E-19 接着 E2E-18 里乙退出后的家庭，E2E-20 接着
@@ -378,6 +380,9 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     );
     await guestPage.goto("/");
     await expect(guestPage.getByText("个人账本")).toBeVisible();
+    await expect(guestPage.locator("header").getByRole("combobox")).toHaveCount(
+      0,
+    );
 
     // 乙再打开“家庭”：是“创建家庭”和“凭邀请码加入”
     await guestPage.goto("/family");

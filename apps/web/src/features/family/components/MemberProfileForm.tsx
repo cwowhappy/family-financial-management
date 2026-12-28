@@ -140,7 +140,16 @@ export function MemberProfileForm({
         <Form.Item
           name="name"
           label="姓名"
-          rules={[{ required: true, whitespace: true, message: "请输入姓名" }]}
+          rules={[
+            { required: true, whitespace: true, message: "请输入姓名" },
+            {
+              // 和家庭名称的表单同形：超长在客户端就拦下，不等接口的 SIZE 说明
+              validator: (_rule: unknown, value?: string) =>
+                (value ?? "").trim().length > 20
+                  ? Promise.reject(new Error("姓名最多 20 个字"))
+                  : Promise.resolve(),
+            },
+          ]}
         >
           <Input />
         </Form.Item>

@@ -79,6 +79,18 @@ describe("成员档案表单（新增和编辑共用）：WEB-U20、WEB-U23、WE
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it("姓名输 21 个字提交：提示“姓名最多 20 个字”，没有调接口（WEB-U20）", async () => {
+    const user = userEvent.setup();
+    renderForm(<MemberProfileForm onCancel={onCancel} onSaved={onSaved} />);
+
+    await user.type(screen.getByLabelText("姓名"), "张".repeat(21));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(await screen.findByText("姓名最多 20 个字")).toBeInTheDocument();
+    expect(createMemberProfile).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it("姓名输“小张”、出生日期选明天提交：提示出生日期不能晚于今天，没有调接口（WEB-U20）", async () => {
     const user = userEvent.setup();
     renderForm(<MemberProfileForm onCancel={onCancel} onSaved={onSaved} />);
