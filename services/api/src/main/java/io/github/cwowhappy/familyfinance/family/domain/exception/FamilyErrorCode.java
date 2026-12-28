@@ -8,14 +8,13 @@ import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorCode;
  *
  * <p>取值和给人看的说明见 F-004 技术设计 2.5 节，每条对应规格里的一处“异常与边界”。 同一个码下的几种情形靠消息区分（照 {@code TagErrorCode}
  * 的做法）。聚合里参数不合法的（名称的长度、出生日期晚于今天） 不用这里的码，由 {@code DomainException} 直接带 {@code VALIDATION_FAILED}
- * 和明细抛出。 {@code ACC_ALREADY_MEMBER} 不在 2.5 节的清单里，但它由设计 1.2 节的方法表和 2.2 节明确使用（同一个人在本家庭 再接受邀请），用例
- * FAM-U08 也按它断言，照方法表补在这里。
+ * 和明细抛出。
  */
 public enum FamilyErrorCode implements ErrorCode {
   /** 已属于家庭时创建家庭，或者接受别的家庭的邀请（BR-01，需求 4、17）。 */
   ACC_ALREADY_IN_FAMILY("ACC_ALREADY_IN_FAMILY"),
 
-  /** 已经是这个家庭里状态正常的成员，再接受这个家庭的邀请（设计 1.2 节的方法表、2.2 节；FAM-U08）。 */
+  /** 已经是这个家庭里状态正常的成员，再接受这个家庭的邀请（设计 2.5 节、1.2 节的方法表；FS-ACC-04 异常第 4 条；FAM-U08）。 */
   ACC_ALREADY_MEMBER("ACC_ALREADY_MEMBER"),
 
   /** 家庭已有 10 个成员时生成邀请、接受邀请（ACC-R01，需求 10、17）。 */
