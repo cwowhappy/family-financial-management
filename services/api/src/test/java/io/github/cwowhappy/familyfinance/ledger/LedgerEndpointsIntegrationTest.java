@@ -464,6 +464,65 @@ class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(zhaoList.currentLedgerId()).isEqualTo(zhao.ledgerId());
   }
 
+  @Test
+  @DisplayName("成员的账本列表：个人在前家庭在后，当前是家庭账本，回退标志是假（PER-I04）")
+  void memberLedgerListShowsFamilyLedgerAsCurrent() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("pe4z" + randomSuffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    TestAccounts.TestAccount li = testAccounts.create("pe4l" + randomSuffix());
+    testFamilies.addMember(familyId, li.userId());
+    UUID familyLedgerId = testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+    // 接受邀请的接口在 Task 8（它会顺带把当前账本切到家庭账本）；那之前造“刚加入”的前置用切换的接口选 P
+    assertThat(
+            putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(familyLedgerId))
+                .statusCode())
+        .isEqualTo(200);
+
+    LedgerListResponse body = listLedgers(li);
+
+    assertThat(body.items()).hasSize(2);
+    assertThat(body.items().get(0).id()).isEqualTo(li.ledgerId());
+    assertThat(body.items().get(0).type()).isEqualTo(LedgerType.PERSONAL);
+    assertThat(body.items().get(0).familyId()).isNull();
+    assertThat(body.items().get(1).id()).isEqualTo(familyLedgerId);
+    assertThat(body.items().get(1).type()).isEqualTo(LedgerType.FAMILY);
+    assertThat(body.items().get(1).familyId()).isEqualTo(familyId);
+    assertThat(body.currentLedgerId()).isEqualTo(familyLedgerId);
+    assertThat(body.fellBackToPersonal()).isFalse();
+  }
+
+  @Test
+  @DisplayName("被移除的成员：会话还在，账本列表只剩个人账本、回退标志是真的，选回个人账本后标志变假（PER-I09）")
+  void removedMemberFallsBackToPersonalLedger() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("pe9z" + randomSuffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    TestAccounts.TestAccount li = testAccounts.create("pe9l" + randomSuffix());
+    UUID liMembershipId = testFamilies.addMember(familyId, li.userId());
+    UUID familyLedgerId = testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+    assertThat(
+            putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(familyLedgerId))
+                .statusCode())
+        .as("前置：li 记住的账本是 P")
+        .isEqualTo(200);
+
+    HttpResponse<String> removed =
+        sendNoBody(
+            "DELETE", "/api/v1/families/current/memberships/" + liMembershipId, zhang.token());
+    assertThat(removed.statusCode()).as("前置：li 被移除").isEqualTo(204);
+
+    HttpResponse<String> me = get("/api/v1/users/me", li.token());
+    assertThat(me.statusCode()).as("被移除不断会话").isEqualTo(200);
+    LedgerListResponse afterRemoval = listLedgers(li);
+    assertThat(afterRemoval.items()).hasSize(1);
+    assertThat(afterRemoval.items().get(0).id()).isEqualTo(li.ledgerId());
+    assertThat(afterRemoval.currentLedgerId()).isEqualTo(li.ledgerId());
+    assertThat(afterRemoval.fellBackToPersonal()).isTrue();
+    HttpResponse<String> selectedBack =
+        putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(li.ledgerId()));
+    assertThat(selectedBack.statusCode()).isEqualTo(200);
+    assertThat(listLedgers(li).fellBackToPersonal()).isFalse();
+  }
+
   /** 列出自己的账本。 */
   private LedgerListResponse listLedgers(TestAccounts.TestAccount account) throws Exception {
     HttpResponse<String> response = get("/api/v1/ledgers", account.token());

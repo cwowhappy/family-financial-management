@@ -138,6 +138,41 @@ public class TestFamilies {
     });
   }
 
+  /**
+   * 生成一条邀请（FS-ACC-04 处理逻辑第 1、2 步，不经接口）：只生成、不接受，家庭里留下一条状态有效的邀请。 邀请的生成、查看接口在 F-004 的 Task 8
+   * 才有，那之前的前置状态靠这里造（FAM-I23、FAM-I29）。码 8 位、每次不同、全局没用过。
+   *
+   * @param familyId 归属的家庭
+   * @param actorUserId 生成邀请的管理员
+   * @return 邀请的标识
+   */
+  public UUID issueInvitation(UUID familyId, UUID actorUserId) {
+    return transactions.execute(status -> {
+      Instant now = Instant.now(clock);
+      Family family = families.findById(familyId).orElseThrow();
+      family.issueInvitation(actorUserId, nextInvitationCode(), now);
+      families.save(family);
+      return family.activeInvitation(now).orElseThrow().getId();
+    });
+  }
+
+  /**
+   * 转让管理员（FS-ACC-05 处理逻辑第 3 步，不经接口）：接任的人成为管理员、操作人成为成员。 转让的接口在 F-004 的 Task 6
+   * 才有，那之前的前置状态靠这里造（FAM-I21）。
+   *
+   * @param familyId 归属的家庭
+   * @param actorUserId 现在的管理员
+   * @param successorMembershipId 接任的成员关系的标识
+   */
+  public void transferAdmin(UUID familyId, UUID actorUserId, UUID successorMembershipId) {
+    transactions.execute(status -> {
+      Family family = families.findById(familyId).orElseThrow();
+      family.transferAdmin(actorUserId, successorMembershipId, Instant.now(clock));
+      families.save(family);
+      return null;
+    });
+  }
+
   /** 生成一个没用过的邀请码：8 位、每次不同（全局唯一，生成前的查重照决策 12）。 */
   private String nextInvitationCode() {
     StringBuilder code = new StringBuilder(8);
