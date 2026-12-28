@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.2 |
-| 日期 | 2026-12-28 |
+| 版本 | v0.3 |
+| 日期 | 2026-12-29 |
 | 状态 | 已通过（2026-12-28） |
 
 只写这个 feature 范围内的设计，全局的设计引用技术文档。做设计时比较过的做法和取舍记在[技术决策记录](../adr/README.md)里，这里不重复。
@@ -75,9 +75,9 @@
 | `issue(userId)` | 锁家庭的行；不是管理员 403；生成一个没被用过的邀请码（`InvitationCodeGenerator` 加 `invitationCodeExists`）；作废旧的邀请并立即刷出去，再加新的（见下）；保存 |
 | `active(userId)` | 不是管理员 403；有效且没过期的邀请，没有是 404 |
 | `check(userId, code)` | 规范化邀请码；按码找到家庭（不加锁）；依次判：邀请有效（`ACC_INVITATION_INVALID`）、这个人是不是已经有状态正常的成员关系（在本家庭是 `ACC_ALREADY_MEMBER`，在别的家庭是 `ACC_ALREADY_IN_FAMILY`）、家庭满不满（`ACC_MEMBER_LIMIT_EXCEEDED`）；通过后返回家庭名称、有效期至、还没有绑定的状态正常的档案 |
-| `accept(userId, request)` | 规范化；按码找到家庭、锁它的行；`check` 的三项再判一遍；档案二选一：带 `profileId` 时取档案、核对是本家庭的、没有绑定、状态正常（`ACC_PROFILE_NOT_BINDABLE`）再 `bind`；带 `newProfile` 时数上限（`ACC_PROFILE_LIMIT_EXCEEDED`）、`create` 再 `bind`；都没带或都带了是 `VALIDATION_FAILED`；`acceptInvitation`；保存；把当前账本切到家庭账本；审计“成员加入”；返回 `familyId`、`ledgerId`。撞了 BR-01 的唯一索引转成 `ACC_ALREADY_IN_FAMILY` |
+| `accept(userId, request)` | 规范化；按码找到家庭、锁它的行；`check` 的三项再判一遍；档案二选一：带 `profileId` 时取档案、核对是本家庭的、没有绑定、状态正常（`ACC_PROFILE_NOT_BINDABLE`）再 `bind`；带 `newProfile` 时数上限（`ACC_PROFILE_LIMIT_EXCEEDED`）、`create` 再 `bind`；都没带或都带了是 `VALIDATION_FAILED`；`acceptInvitation`；先保存家庭并刷出、再保存绑定（档案的插入不能先于成员关系的插入，否则撞外键 `fk_member_profiles_membership_id`）；把当前账本切到家庭账本；审计“成员加入”；返回 `familyId`、`ledgerId`。撞了 BR-01 的唯一索引转成 `ACC_ALREADY_IN_FAMILY` |
 
-生成邀请分两步保存的原因：Hibernate 刷出去的次序是先插入、后更新。作废旧邀请和加入新邀请放在同一步里，新邀请的插入会先于旧邀请的更新发出去，撞上 `ux_invitations_family_active`。所以先作废、`saveAndFlush`，再加新的。
+生成邀请分两步保存的原因：Hibernate 刷出去的次序是先插入、后更新。作废旧邀请和加入新邀请放在同一步里，新邀请的插入会先于旧邀请的更新发出去，撞上 `ux_invitations_family_active`。所以先作废、`saveAndFlush`，再加新的。聚合的方法因此拆成 `beginInvitationIssue`（操作人是管理员、人数没到上限、作废现有的有效邀请）和 `completeInvitationIssue`（加一条新的），原来的 `issueInvitation` 保留为依次调这两个——应用服务要在两步之间 `saveAndFlush`。
 
 `findActiveMembershipOf`、`existsActiveMembershipOf` 用 JPQL（Spring Data 的派生查询或 `@Query`），不用原生 SQL：创建家庭、接受邀请之后紧接着调 `LedgerSelectionService.select`，它的权限判定要看到刚插入的成员关系，JPQL 之前 Hibernate 会自动刷出待写入的插入。保险起见，这两处在调 `select` 之前先 `saveAndFlush`。
 
@@ -161,7 +161,7 @@ public interface FamilyMembershipQuery {
 - 家庭账本：请求里带了 `memberProfileId` 就用它；没带用本人绑定的档案（`MemberProfileAccess.boundProfileId`）；本人也没有绑定档案是 `VALIDATION_FAILED` 的 `REQUIRED`（明细 `memberProfileId`）——加入家庭时一定绑定了档案，没有只可能是数据出了问题，照“缺必填项”处理。
 - 个人账本：带了 `memberProfileId` 是 `VALIDATION_FAILED` 的 `UNEXPECTED`（照 F-002 对“类型用不到的引用字段”的做法）；不带就是空。
 - 引用能不能用（家庭账本）：`MemberProfileAccess.isUsable(ledgerId, profileId, allowArchived)`——档案是这个账本所属家庭的、状态正常的；编辑时带的还是这一笔原来的档案，已归档的也算能用（需求 36）。不能用是 `TXN_MEMBER_PROFILE_NOT_USABLE`。
-- 转账：家庭账本里固定是本人绑定的档案（本人没有绑定的档案时和记账一样按 `REQUIRED` 处理），个人账本里是空。请求里带了 `memberProfileId` 是 `VALIDATION_FAILED` 的 `UNEXPECTED`——转账和记账共用 `RecordTransactionRequest`，和“转账带了分类”是同一条规则（`checkConditionalRequired`）。
+- 转账：家庭账本里固定是操作人绑定的档案——记账时是记账的人，编辑一笔转账时是编辑的人（请求里带不了成员；Task 9 的裁决），操作人没有绑定的档案时和记账一样按 `REQUIRED` 处理；个人账本里是空。请求里带了 `memberProfileId` 是 `VALIDATION_FAILED` 的 `UNEXPECTED`——转账和记账共用 `RecordTransactionRequest`，和“转账带了分类”是同一条规则（`checkConditionalRequired`）。
 
 `MemberProfileAccess`（`family.application` 里给 `bookkeeping` 用的只读查询；按账本的标识找家庭用 `LedgerService.getLedger`，`LedgerResponse` 加一个可空的 `familyId`）：
 
@@ -293,6 +293,8 @@ boolean memberProfileInUse(UUID memberProfileId);
 | `DELETE` | `/api/v1/families/current/member-profiles/{profileId}` | 状态正常的成员 | — | 204 | `ACC_PROFILE_IN_USE`（绑定中，或名下有交易含已删除未清除的）；404 |
 
 `MemberProfileResponse`：`id`、`name`、`relationship`、`birthDate`、`status`（`ACTIVE`、`ARCHIVED`）、`member`（`{ userId, nickname, username }`，没有绑定时为空）、`createdAt`、`updatedAt`。`relationship` 缺省是 `OTHER`。
+
+`MembershipResponse.profile` 和 `MemberProfileResponse.member` 是项目里头两个可空的对象引用：契约里写成 `anyOf` 两支（`$ref` 一支、`type: null` 一支），不然前端生成的类型丢掉可空（Task 12a，决策 19）。
 
 路径里的 `membershipId`、`profileId` 不在当前用户的家庭里时返回 404，不区分“不存在”和“在别的家庭”。
 
@@ -517,7 +519,7 @@ ALTER TABLE audit_logs ADD CONSTRAINT ck_audit_logs_action CHECK (action IN
 | 路由 | 内容 | 登录 |
 |---|---|---|
 | `/family` | 家庭页 | 要登录。没有家庭的用户看到“创建家庭”和“凭邀请码加入”；有家庭的看到家庭信息、成员、邀请（只有管理员）、成员档案、退出或解散 |
-| `/join?code=…` | 加入页：查看邀请 → 选档案 → 加入 | 要登录。没登录的转去登录或注册，之后带着邀请码回到这一页：`proxy.ts` 写进 `x-pathname` 的改成路径加查询串（现在只有路径，回跳会丢掉 `code`），登录页已经支持的 `next` 参数就能带回 `/join?code=…`；注册页和注册表单的 `next` 随本 feature 补上（4.7 节） |
+| `/join?code=…` | 加入页：查看邀请 → 选档案 → 加入 | 要登录。没登录的转去登录或注册，之后带着邀请码回到这一页：`proxy.ts` 写进 `x-pathname` 的改成路径加查询串（现在只有路径，回跳会丢掉 `code`），登录页已经支持的 `next` 参数就能带回 `/join?code=…`（带查询串之后，`lib/auth.ts` 里改密码页的守卫只比较 `?` 之前的路径，不然会无限重定向——Task 12 评审的修正）；注册页和注册表单的 `next` 随本 feature 补上（4.7 节） |
 | 页头 | 账本的切换器（有家庭账本时出现） | — |
 
 导航加一项“家庭”（`AppShell` 的 `NAV_ITEMS`，排在“分类与标签”之后、“设置”之前）。
@@ -554,13 +556,13 @@ ALTER TABLE audit_logs ADD CONSTRAINT ck_audit_logs_action CHECK (action IN
 
 ### 4.5 账本的切换器
 
-- 页头现在只显示账本的名称（`AppShell.tsx`，只收到当前账本一个对象）。布局多交给外壳两样：账本的列表（只取 `id`、`name`、`type`，家庭账本带“家庭”的标记）和账本列表里的 `fellBackToPersonal`。列表有两项时页头换成切换器：antd 的 `Select`，选项是各账本的名称，选中项是当前账本。
+- 页头现在只显示账本的名称（`AppShell.tsx`，只收到当前账本一个对象）。布局多交给外壳两样：账本的列表（只取 `id`、`name`、`type`，家庭账本带“家庭”的标记）和账本列表里的 `fellBackToPersonal`。列表有两项时页头换成切换器：antd 的 `Select`，选项是各账本的名称，选中项是当前账本；切换器挂在 `key={ledger.id}` 上，账本在另一个标签页或设备上切换之后本页刷新时选中项跟着换（Task 12 评审的修正）。
 - 选中另一个：调 `PUT /users/me/current-ledger`，成功后 `router.refresh()`，页面上的数据整体换成新账本的；失败时提示，选中项退回原来的。
 - 只有一项时保持现在的样子。切换会刷新整页的数据，页面上没保存的表单内容会丢，M1 不做提醒。
 
 ### 4.6 回退到个人账本时的提示
 
-布局把账本列表里的 `fellBackToPersonal` 交给外壳（4.5 节）。外壳和布局是跨导航持久的，被移除的成员已经停在应用里时不会重新挂载，所以外壳里的那个客户端组件要盯着这个属性的变化：它从假变成真时弹一次提示“家庭账本已无法访问，已切换到个人账本”，并调 `PUT /users/me/current-ledger` 把记住的账本改成个人账本（这样下次加载它又是假；这一步失败不重试，下次加载属性还是真，会再提示一次）。用户直接刷新页面时属性本来就是真，同样提示一次。
+布局把账本列表里的 `fellBackToPersonal` 交给外壳（4.5 节）。外壳里的 `ShellLedgerSync` 在每次导航（跨路由的、只改查询串的）和整页加载之后，客户端取一次账本列表（`GET /api/v1/ledgers`），返回的 `currentLedgerId` 和上下文里的当前账本不一致时 `router.refresh()` 一次——布局重新取数，页头按新的账本渲染，`LedgerFallbackNotice` 照旧盯着布局交来的标志弹一次提示“家庭账本已无法访问，已切换到个人账本”，并调 `PUT /users/me/current-ledger` 把记住的账本改成个人账本（这一步失败不重试，下次加载属性还是真，会再提示一次）。要客户端取数比较的原因：站内导航只重新渲染页面段，布局段跨导航复用、不重新取数，被移除的成员已经停在应用里时布局交来的 `fellBackToPersonal` 不会变，光盯属性盯不到；用 `useRef` 记“这一轮已经刷过”，刷新之后上下文更新成一致时复位，刷新解决不了的不一致不再调第二次（防循环）；取数失败忽略，下一次导航再核。用户直接刷新页面时属性本来就是真，同样提示一次；另一个标签页里切换账本、页头不更新的情形也靠这次核对（Task 12b）。
 
 ### 4.7 交易页面跟着变
 
@@ -588,13 +590,13 @@ ALTER TABLE audit_logs ADD CONSTRAINT ck_audit_logs_action CHECK (action IN
 ## 5. 横切的技术事项
 
 - **接口文档和契约清单**：每加完一组接口就重新导出 `openapi.json`、更新 `OpenApiContractTest` 的端点清单（F-003 执行时的调整：不这样做，中间任务的全量检查一直是红的）。
-- **迁移**：`V0013` 到 `V0015`，各有 `FlywayMigrationTest` 风格的测试（照 `LedgersMigrationTest`、`TagsMigrationTest`：表、列、约束在迁移之后真的存在；`ledgers.family_id` 的外键；`audit_logs` 的新旧动作都写得进去、别的写不进去）。
+- **迁移**：`V0013` 到 `V0015`，各有 `FlywayMigrationTest` 风格的测试（照 `LedgersMigrationTest`、`TagsMigrationTest`：表、列、约束在迁移之后真的存在；`ledgers.family_id` 的外键；`audit_logs` 的新旧动作都写得进去、别的写不进去）。迁移的条数核对不写死条数：FAM-D01 收口成核对正式目录的版本从 `0001` 起连续、没有空洞，另加“版本清单不为空”的断言（Task 4）。
 - **写死清单的测试**：`SchemaMatchesDesignMigrationTest`（`BUSINESS_TABLES`、`TABLE_LIST`、`EXPECTED_FOREIGN_KEYS`、`expected-columns.csv`、`expected-indexes.csv`、注释里的“十三张”）要登记四张新表、交易的新列和新的索引、外键；`OpenApiContractTest` 的端点清单从 33 个加到 51 个（家庭 10、邀请 2、成员档案 6），`@DisplayName` 里的数量跟着改。
 - **覆盖率**：`family.domain` 下的类同样要过“每个有分支的领域类不低于 90%”的门槛。
 - **限流的环境变量**：`APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE`，部署文档的环境变量清单补一行（只有键名）。
 - **审计日志的 `target`**：`varchar(64)`，家庭的标识是 36 个字符，放得下。
 
-- **端到端的注册预算**（决策 16）：新的 `family.spec.ts` 是一个串行分组，`beforeAll` 里经接口注册两个人（管理员、成员），三条用例共用。PR 冒烟多一条（8 次变 10 次，带重试最坏 17 次）；合并后的全量从 11 次变 13 次。串行分组失败后整组重跑，`beforeAll` 每重跑一遍就多 2 次，三条用例先后各失败一次时最坏是 27 次（Playwright 重跑串行分组时 `beforeAll` 跑几遍，仓库里没有实证，写端到端用例的任务里先用一次故意失败的运行数一数），超过现在调到的 20。所以把持续集成里注册限流的阈值从 20 调到 30，同时把三处注释（`ci.yml`、`playwright.config.ts`、各 spec 的文件头）的预算改成一致的说法。查看和接受邀请的限流（每分钟 10 次）够用：一轮里最多七八次。
+- **端到端的注册预算**（决策 16）：新的 `family.spec.ts` 是一个串行分组，`beforeAll` 里经接口注册两个人（管理员、成员），三条用例共用。PR 冒烟多一条（8 次变 10 次，带重试最坏 17 次，不变）；合并后的全量从 11 次变 13 次。串行分组失败后整组重跑，`beforeAll` 每重跑一遍就再注册一遍（Task 17 用一次故意失败的运行实证过）。预算按两个串行分组（`categories-and-search.spec.ts`、`family.spec.ts`）统一算：三条用例先后各失败一次时分组最多各跑四遍，分别多 3 次和 6 次，合并后的全量带重试最坏 29 次，超过现在调到的 20。所以把持续集成里注册限流的阈值从 20 调到 30，同时把各处注释（`ci.yml`、`playwright.config.ts`、各 spec 和支撑文件的文件头）的预算改成一致的说法。查看和接受邀请的限流一轮里够用（最多七八次），但分组整组重跑时两遍的 12 次落进同一个 60 秒窗口、超过默认的 10；全量一轮 15 到 18 次登录带重试也没有余量——持续集成的环境把这两个限流分别调到 30 和 60（`ci.yml` 的 `.env.ci`，Task 17）。
 - **集成测试里的限流**：`accept` 的用例照 `LoginIntegrationTest` 的做法，用例之间把 `TestClock` 拨过一个窗口，不让同一个 Spring 上下文里的用例互相挤占额度。
 - **端到端的用例**：`E2E-18`（`@smoke`）创建家庭、登记档案、生成邀请，另一个账号在没登录的浏览器里打开邀请链接、登录之后回到加入页、绑定档案加入，页头出现切换器，成员退出后切换器消失；`E2E-19` 成员再次加入后在家庭账本里记一笔带成员的流水，管理员按成员筛选找到它，管理员移除成员，成员下一次操作时提示并切回个人账本；`E2E-20` 成员第三次加入，管理员转让、原管理员退出，新管理员输入名称解散，两个人的账本列表只剩个人账本。
 - **造数的夹具**：后端的 `newLedger()` 和前端的 `aLedger` 缺省都是个人账本，照旧不动；家庭账本的夹具另加（`aFamilyLedger`、`aFamily`、`aMemberProfile`）。`TransactionsMigrationTest` 里写死的“迁移 1 到 10”改成按目录里的迁移数核对（F-002 遗留的写法，这次迁移到 15 了）。
@@ -632,3 +634,10 @@ F-003 留给产品负责人定的几件事里，改规范和文档的这几件�
 | `services/api/README.md`、`docs/technical/README.md` | 功能范围表里模块 13 的服务端职责补上标签（F-003 遗留第 15 条）；文档一览里的版本号：F-003 遗留下来的落后（《总体架构》《数据模型》《接口契约》）和这次 F-004 自己升的（《接口契约》《数据模型》《总体架构》《安全设计》《部署架构》） |
 
 没有涉及接口的删除；账本列表和交易的几个接口只加字段和参数，不改已有的名字。迁移只追加三个文件。
+
+## 修订记录
+
+| 版本 | 日期 | 说明 |
+|---|---|---|
+| v0.2 | 2026-12-28 | 设计评审通过后按评审补：2.5 节的错误码表补 `ACC_ALREADY_MEMBER`（问题 34） |
+| v0.3 | 2026-12-29 | 执行中发现、属于设计细节的更正（见[执行记录](../execution/README.md)，一行一条）：FAM-D01 收口成核对“版本从 `0001` 起连续、没有空洞”，不写死迁移条数（Task 4）；`Family.issueInvitation` 拆成 `beginInvitationIssue`、`completeInvitationIssue`，应用服务在两步之间刷新（Task 8）；`accept` 的次序是先存家庭再绑档案（外键 `fk_member_profiles_membership_id`，Task 8）；编辑转账时成员取操作人（编辑的人）绑定的档案（Task 9）；契约里可空的对象引用写成 `anyOf` 两支（Task 12a，决策 19）；`x-pathname` 带查询串之后改密码页的守卫只比路径部分、切换器挂在 `key={ledger.id}` 上（Task 12）；4.6 节的机制改成外壳里的 `ShellLedgerSync` 每次导航之后客户端取账本列表比较、不一致 `router.refresh()` 一次——站内导航时布局不重新取数，原来说的“盯属性变化”不成立（Task 12b）；第 5 章的注册预算统一成两个串行分组、全量带重试最坏 29 次（Task 17），邀请和登录的限流在持续集成的环境分别调到 30 和 60 |
