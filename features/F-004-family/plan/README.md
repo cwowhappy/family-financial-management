@@ -428,7 +428,7 @@ memberProfileIds: string[]; // 地址栏的参数名是 member，可重复
 
 ### Task 18：文档同步
 
-- **改哪些文件**（照技术设计第 6 章的清单，产品负责人在设计评审里确认之后才动）：`docs/product/问题与澄清记录.md`（新增一条：6 个产品规则的决定、30 项默认处理和这份清单的确认；升到 v0.13）、`docs/product/specs/01-账号家庭与账本.md`（6 处更正；升到 v0.3）、`docs/product/specs/00-总览.md`（3.2 节的状态图加注；升到 v0.3）、`features/F-004-family/requirements/README.md`（验收 26 的措辞；版本和修订记录）、`docs/technical/接口契约.md`（2.2 节、2.3 节、第 3 章、第 5 章；升到 v0.8）、`docs/technical/数据模型.md`（3.9 节、第 5 章；升到 v0.7）、`docs/technical/总体架构.md`（3.3、3.7 节、横切组件；升到 v0.6）、`docs/technical/安全设计.md`（4.1 节、第 10 章、第 11 章；升到 v0.7）、`docs/technical/部署架构.md`（4.1 节的环境变量；升到 v0.6）、`docs/technical/README.md`（文档一览的版本号）、`standards/数据库规范.md`（2.1 节的示例表名）、`standards/代码规范.md`（3.5 第 5 条、3.6 第 2 条；4.3 节）、`standards/接口设计.md`（5.3 节的模块码清单补 `CAT`、`TAG`——决策 18；升到 v0.4）、`CLAUDE.md`、`services/api/README.md`、`apps/web/README.md`、F-003 的技术设计和测试文档、F-001、F-002 的文档（设计第 6 章第二张表列的那几处）。版本号在动笔之前对着每份文档的修订记录核一遍，这里写的都是估计。
+- **改哪些文件**（照技术设计第 6 章的清单，产品负责人在设计评审里确认之后才动）：`docs/product/问题与澄清记录.md`（新增一条：6 个产品规则的决定、29 项默认处理和这份清单的确认；升到 v0.13）、`docs/product/specs/01-账号家庭与账本.md`（6 处更正；升到 v0.3）、`docs/product/specs/00-总览.md`（3.2 节的状态图加注；升到 v0.3）、`features/F-004-family/requirements/README.md`（验收 26 的措辞；版本和修订记录）、`docs/technical/接口契约.md`（2.2 节、2.3 节、第 3 章、第 5 章；升到 v0.8）、`docs/technical/数据模型.md`（3.9 节、第 5 章；升到 v0.7）、`docs/technical/总体架构.md`（3.3、3.7 节、横切组件；升到 v0.6）、`docs/technical/安全设计.md`（4.1 节、第 10 章、第 11 章；升到 v0.7）、`docs/technical/部署架构.md`（4.1 节的环境变量；升到 v0.6）、`docs/technical/README.md`（文档一览的版本号）、`standards/数据库规范.md`（2.1 节的示例表名）、`standards/代码规范.md`（3.5 第 5 条、3.6 第 2 条；4.3 节）、`standards/接口设计.md`（5.3 节的模块码清单补 `CAT`、`TAG`——决策 18；升到 v0.4）、`CLAUDE.md`、`services/api/README.md`、`apps/web/README.md`、F-003 的技术设计和测试文档、F-001、F-002 的文档（设计第 6 章第二张表列的那几处）。版本号在动笔之前对着每份文档的修订记录核一遍，这里写的都是估计。
 - **做什么**：逐条照清单改，每处升一个小版本、在修订记录里记一行；清单之外发现的连带问题不改，报告里列出来。产品文档的改法照 Q-41 那次的写法。
 - **怎么验证**：`python3 scripts/check-docs.py` 四项核对通过（先导出 UTF-8 的 `LANG`）。
 - **步骤**：
@@ -479,4 +479,4 @@ memberProfileIds: string[]; // 地址栏的参数名是 member，可重复
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
-| v0.2 | 2026-12-29 | 执行中的调整见[执行记录](../execution/README.md)：插入 Task 12a（契约里可空的对象引用）和 Task 12b（站内导航时的回退提示，Task 17 的端到端用例找出来的）、Task 17 另加的限流配置（`ci.yml` 的 `.env.ci` 和 `deploy/compose.yaml` 的登录限流）、Task 4 的 `LedgerDataPurgeService` 由接口改成类（正文已改）、各任务里记录的小调整；第 7 节的对照表加 Task 12a、Task 12b 两行；第 1、2 节“带重试最坏 27”改成 29（算法统一成两个串行分组，见执行记录 Task 17） |
+| v0.2 | 2026-12-29 | 执行中的调整见[执行记录](../execution/README.md)：插入 Task 12a（契约里可空的对象引用）和 Task 12b（站内导航时的回退提示，Task 17 的端到端用例找出来的）、Task 17 另加的限流配置（`ci.yml` 的 `.env.ci` 和 `deploy/compose.yaml` 的登录限流）、Task 4 的 `LedgerDataPurgeService` 由接口改成类（正文已改）、各任务里记录的小调整；第 7 节的对照表加 Task 12a、Task 12b 两行；第 1、2 节“带重试最坏 27”改成 29（算法统一成两个串行分组，见执行记录 Task 17）；Task 18 一节里默认处理的项数是 29，不是 30（Task 18 数出来的） |

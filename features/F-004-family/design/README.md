@@ -614,7 +614,7 @@ ALTER TABLE audit_logs ADD CONSTRAINT ck_audit_logs_action CHECK (action IN
 | 总体架构 | 3.3 节 `family` 的职责写明到 F-004 为止已经实现的部分；3.5 节的聚合划分核对后不变；3.7 节“记一笔”的走法补“核对成员档案”一步；横切组件里登记 `shared.domain.BusinessDates`、`shared.api.ClientRequests` 和 `shared.application.ClientInfo` |
 | 安全设计 | 4.1 节补一句：家庭相关的接口在 `family` 模块按成员关系判，账本的权限仍只经 `LedgerAccessService`；第 10 章审计日志的动作补五个；第 11 章限流补“查看和接受邀请” |
 | 部署架构 | 4.1 节的环境变量清单补 `APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE`（只有键名和默认值）；注册限流那一行里“持续集成里是 20”改成 30（决策 16） |
-| 问题与澄清记录 | 新增一条：6 个产品规则的决定、30 项默认处理和这份清单的确认 |
+| 问题与澄清记录 | 新增一条：6 个产品规则的决定、29 项默认处理和这份清单的确认 |
 | F-004 需求规格（已通过） | 验收 26 的“都是 403”改成：账本下的接口是 403；家庭的接口路径里没有家庭的标识，没有家庭的用户是 404、别的家庭的成员只能看到自己的家庭，响应里都没有本家庭的数据（决策 04） |
 | 功能规格总览（产品规格，已确认） | 3.2 节家庭成员的状态图：`已退出 → 正常`、`已移除 → 正常` 两条边加注“再次加入是新增一条记录，已结束的记录不再变”（决策 05）。升到 v0.3 |
 | 数据库规范 | 2.1 节示例里的表名 `family_members` 改成 `family_memberships`（和数据模型第 4 章登记的一致） |
@@ -640,4 +640,4 @@ F-003 留给产品负责人定的几件事里，改规范和文档的这几件�
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v0.2 | 2026-12-28 | 设计评审通过后按评审补：2.5 节的错误码表补 `ACC_ALREADY_MEMBER`（问题 34） |
-| v0.3 | 2026-12-29 | 执行中发现、属于设计细节的更正（见[执行记录](../execution/README.md)，一行一条）：FAM-D01 收口成核对“版本从 `0001` 起连续、没有空洞”，不写死迁移条数（Task 4）；`Family.issueInvitation` 拆成 `beginInvitationIssue`、`completeInvitationIssue`，应用服务在两步之间刷新（Task 8）；`accept` 的次序是先存家庭再绑档案（外键 `fk_member_profiles_membership_id`，Task 8）；编辑转账时成员取操作人（编辑的人）绑定的档案（Task 9）；契约里可空的对象引用写成 `anyOf` 两支（Task 12a，决策 19）；`x-pathname` 带查询串之后改密码页的守卫只比路径部分、切换器挂在 `key={ledger.id}` 上（Task 12）；4.6 节的机制改成外壳里的 `ShellLedgerSync` 每次导航之后客户端取账本列表比较、不一致 `router.refresh()` 一次——站内导航时布局不重新取数，原来说的“盯属性变化”不成立（Task 12b）；第 5 章的注册预算统一成两个串行分组、全量带重试最坏 29 次（Task 17），邀请和登录的限流在持续集成的环境分别调到 30 和 60 |
+| v0.3 | 2026-12-29 | 执行中发现、属于设计细节的更正（见[执行记录](../execution/README.md)，一行一条）：FAM-D01 收口成核对“版本从 `0001` 起连续、没有空洞”，不写死迁移条数（Task 4）；`Family.issueInvitation` 拆成 `beginInvitationIssue`、`completeInvitationIssue`，应用服务在两步之间刷新（Task 8）；`accept` 的次序是先存家庭再绑档案（外键 `fk_member_profiles_membership_id`，Task 8）；编辑转账时成员取操作人（编辑的人）绑定的档案（Task 9）；契约里可空的对象引用写成 `anyOf` 两支（Task 12a，决策 19）；`x-pathname` 带查询串之后改密码页的守卫只比路径部分、切换器挂在 `key={ledger.id}` 上（Task 12）；4.6 节的机制改成外壳里的 `ShellLedgerSync` 每次导航之后客户端取账本列表比较、不一致 `router.refresh()` 一次——站内导航时布局不重新取数，原来说的“盯属性变化”不成立（Task 12b）；第 5 章的注册预算统一成两个串行分组、全量带重试最坏 29 次（Task 17），邀请和登录的限流在持续集成的环境分别调到 30 和 60；第 6 章清单里“问题与澄清记录”那一行的默认处理是 29 项，不是 30 项（Task 18 数出来的） |
