@@ -5,7 +5,7 @@
 | 中文名称 | 家庭与成员 |
 | 一句话说明 | 用户创建家庭，和家人共用一本家庭账本：邀请成员、成员角色、成员档案、账本切换、退出与移除、解散家庭 |
 | 所属的里程碑 | M1 基础记账 |
-| 状态 | 设计中 |
+| 状态 | 开发中 |
 | 涉及的产品模块 | 账号、家庭与账本；安全与隐私 |
 | 涉及的代码库 | `apps/web`、`services/api` |
 | 关联的 issue | [#16](https://github.com/cwowhappy/family-financial-management/issues/16) |
