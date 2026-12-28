@@ -22,7 +22,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 审计日志的动作约束（迁移 V0015 放宽后的 {@code ck_audit_logs_action}）。用例是 FAM-D12，见 test-cases/家庭.md。
  *
  * <p>约束直接用 JDBC 插行来验（照 {@code TagsMigrationTest} 的做法，绕过领域层，约束本身就是最后一道）： 动作的取值写成字符串，钉住迁移里的 CHECK 和
- * {@code AuditAction} 的声明一致。服务的上下文能启动，本身就说明实体和迁移对得上（{@code ddl-auto: validate}）。 用例之间互不依赖：行数按本用例的用户标识计数，不动别的用例留下的行。
+ * {@code AuditAction} 的声明一致。服务的上下文能启动，本身就说明实体和迁移对得上（{@code ddl-auto: validate}）。
+ * 用例之间互不依赖：行数按本用例的用户标识计数，不动别的用例留下的行。
  */
 @IntegrationTest
 class AuditActionsMigrationTest extends AbstractIntegrationTest {
@@ -70,7 +71,8 @@ class AuditActionsMigrationTest extends AbstractIntegrationTest {
   }
 
   /**
-   * 直接造一个用户（不建会话），返回标识（照 {@code TagsMigrationTest} 的做法）：user_id 上有外键 fk_audit_logs_user_id， 插行用的用户要真实存在。
+   * 直接造一个用户（不建会话），返回标识（照 {@code TagsMigrationTest} 的做法）：user_id 上有外键 fk_audit_logs_user_id，
+   * 插行用的用户要真实存在。
    */
   private UUID newUser() {
     UUID userId = UUID.randomUUID();
@@ -89,8 +91,8 @@ class AuditActionsMigrationTest extends AbstractIntegrationTest {
   }
 
   /**
-   * 直接插一行审计日志：必填的列照迁移 V0004 的表定义（ip_address 可空；动作的对象是家庭的标识，36 个字符）， user_id 带本用例的用户。时间从应用的
-   * {@link Clock} 取（全局约束的“时间”一条），created_at 和 updated_at 相同。
+   * 直接插一行审计日志：必填的列照迁移 V0004 的表定义（ip_address 可空；动作的对象是家庭的标识，36 个字符）， user_id 带本用例的用户。时间从应用的 {@link
+   * Clock} 取（全局约束的“时间”一条），created_at 和 updated_at 相同。
    */
   private void insertAuditLog(UUID userId, String action) {
     OffsetDateTime now = OffsetDateTime.ofInstant(Instant.now(clock), ZoneOffset.UTC);
