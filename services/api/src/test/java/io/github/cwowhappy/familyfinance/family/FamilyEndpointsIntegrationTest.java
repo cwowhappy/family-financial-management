@@ -145,7 +145,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   // ---------------------------------------------------------------- FAM-I03：跨站（本任务的四个写接口）
 
   @Test
-  @DisplayName("带外站 Origin、没有 Sec-Fetch-Site 的写请求都是 403，数据没有变化（FAM-I03 的第一段）")
+  @DisplayName("带外站 Origin、没有 Sec-Fetch-Site 的写请求都是 403，数据没有变化（FAM-I03）")
   void crossSiteWritesAreRejected() throws Exception {
     TestAccounts.TestAccount zhang = testAccounts.create("fams" + suffix());
     // 转让、解散的两个（用例的第二段）已在清单里；Task 7、8 的写接口落地时各往这张清单里加自己的行（用例的第三、四段）
@@ -435,7 +435,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("没有家庭的用户请求 /families/current 下的现有接口：都是 404，正文里没有家庭的数据（FAM-I14 的第一段）")
+  @DisplayName("没有家庭的用户请求 /families/current 下的现有接口：都是 404，正文里没有家庭的数据（FAM-I14）")
   void currentEndpointsWithoutFamilyAreNotFound() throws Exception {
     TestAccounts.TestAccount wang = testAccounts.create("famp" + suffix());
 

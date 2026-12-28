@@ -303,8 +303,8 @@ public class FamilyService {
     family.transferAdmin(userId, successorId, now);
     families.save(family);
     auditLogs.recordFamilyAdminTransferred(userId, familyId, client, now);
-    return toFamilyResponse(
-        family, family.requireActiveMembership(userId), familyLedgerIdOf(familyId));
+    // 聚合在同一个实例上原地改了角色，myMembership 现在是 MEMBER
+    return toFamilyResponse(family, myMembership, familyLedgerIdOf(familyId));
   }
 
   /**
