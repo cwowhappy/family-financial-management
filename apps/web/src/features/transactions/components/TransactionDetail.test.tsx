@@ -11,6 +11,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
+import { aMemberProfile } from "@/features/family/test-fixtures";
 import { ApiError } from "@/lib/api-client";
 import type { LedgerResponse, TransactionResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +40,12 @@ const CATEGORY_DINING_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
 const CATEGORY_BREAKFAST_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74";
 const CATEGORY_SOYMILK_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c75";
 const CATEGORY_HIDDEN_COFFEE_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c78";
+/** F-004 WEB-U36 的成员档案：张三、李四、小张（正常），老张、老王（已归档）。 */
+const PROFILE_ZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c90";
+const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
+const PROFILE_XIAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c92";
+const PROFILE_LAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93";
+const PROFILE_LAOWANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c94";
 
 /** 造一个启用了人民币的账本。 */
 function aLedger(): LedgerResponse {
@@ -523,5 +530,184 @@ describe("详情之后回到带条件的列表（需求第 43 条，评审 H）"
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/transactions"));
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * F-004 的成员档案（设计 4.7、WEB-U36、U37、U38、U39）：详情页在家庭账本下
+ * 取了成员档案（带已归档的）交给详情和编辑表单（`memberProfiles` 属性）。
+ */
+describe("详情和编辑表单的成员（F-004 WEB-U36、U37）", () => {
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  /** WEB-U36 的档案：页面带 includeArchived 取来，正常的三份、已归档的两份。 */
+  function theMemberProfiles() {
+    return [
+      aMemberProfile({ id: PROFILE_ZHANG_ID, name: "张三" }),
+      aMemberProfile({ id: PROFILE_LI_ID, name: "李四" }),
+      aMemberProfile({ id: PROFILE_XIAOZHANG_ID, name: "小张" }),
+      aMemberProfile({
+        id: PROFILE_LAOZHANG_ID,
+        name: "老张",
+        status: "ARCHIVED",
+      }),
+      aMemberProfile({
+        id: PROFILE_LAOWANG_ID,
+        name: "老王",
+        status: "ARCHIVED",
+      }),
+    ];
+  }
+
+  it("编辑页的成员选项是正常的按拼音排，这一笔自己的已归档档案补在最后并注明，别的已归档的不在；选中的是这一笔的（WEB-U36）", async () => {
+    const user = userEvent.setup();
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({
+          id: TXN_ID,
+          memberProfileId: PROFILE_LAOZHANG_ID,
+          memberProfileName: "老张",
+        })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        memberProfiles={theMemberProfiles()}
+      />,
+    );
+
+    // 选中的是这一笔的档案 老张（已归档）
+    expect(screen.getByText("老张（已归档）")).toBeInTheDocument();
+    // 选项：正常的 李四、小张、张三 按拼音排，加这一笔自己的 老张（已归档）；
+    // 页面取来的另一个已归档的 老王 不在
+    await user.click(screen.getByRole("combobox", { name: "成员" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "李四",
+      "小张",
+      "张三",
+      "老张（已归档）",
+    ]);
+  });
+
+  it("不改成员直接保存：正文里的 memberProfileId 还是这一笔的 老张（WEB-U37）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({
+          id: TXN_ID,
+          memberProfileId: PROFILE_LAOZHANG_ID,
+          memberProfileName: "老张",
+        })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+        memberProfiles={theMemberProfiles()}
+      />,
+    );
+
+    await changeAmountAndSave(user, "40");
+
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.memberProfileId).toBe(PROFILE_LAOZHANG_ID);
+  });
+
+  it("编辑转账时没有“成员”这一项，正文里也没有 memberProfileId 键（WEB-U38：转账的成员由接口定）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({
+          id: TXN_ID,
+          type: "TRANSFER",
+          amount: "60",
+          accountName: "A",
+          categoryId: null,
+          categoryName: null,
+          toAccountId: ACCOUNT_B_ID,
+          toAccountName: "B",
+        })}
+        accounts={cashAccounts()}
+        categories={[]}
+        memberProfiles={theMemberProfiles()}
+      />,
+    );
+
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
+    await changeAmountAndSave(user, "70");
+
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect("memberProfileId" in body).toBe(false);
+  });
+});
+
+describe("详情的成员一行（F-004 WEB-U39、WEB-U35）", () => {
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  function renderCard(transaction: TransactionResponse) {
+    renderDetail(
+      <TransactionDetail
+        transaction={transaction}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+    return within(
+      screen.getByText("流水详情").closest(".ant-card") as HTMLElement,
+    );
+  }
+
+  it("memberProfileName 不为空时在“账户”之后多一行“成员：李四”（WEB-U39）", () => {
+    const detail = renderCard(
+      aTransaction({
+        id: TXN_ID,
+        memberProfileId: PROFILE_LI_ID,
+        memberProfileName: "李四",
+      }),
+    );
+
+    expect(detail.getByText("成员")).toBeInTheDocument();
+    expect(detail.getByText("李四")).toBeInTheDocument();
+    // “成员”一行在“账户”之后（Descriptions 的行按 items 的顺序渲染）
+    const labels = detail.getAllByText(
+      /^(日期|类型|分类|账户|成员|金额|备注)$/,
+    );
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "日期",
+      "类型",
+      "分类",
+      "账户",
+      "成员",
+      "金额",
+      "备注",
+    ]);
+  });
+
+  it("memberProfileName 为空（个人账本）时没有“成员”这一行（WEB-U35）", () => {
+    const detail = renderCard(aTransaction({ id: TXN_ID }));
+
+    expect(detail.queryByText("成员")).not.toBeInTheDocument();
+  });
+
+  it("没有 memberProfiles 属性（个人账本的页面不取档案）时编辑表单没有“成员”这一项（WEB-U35）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
   });
 });

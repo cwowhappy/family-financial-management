@@ -10,6 +10,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
+import { aMemberProfile } from "@/features/family/test-fixtures";
 import { ApiError } from "@/lib/api-client";
 import type {
   LedgerResponse,
@@ -47,6 +48,11 @@ const CATEGORY_SOYMILK_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c75";
 const CATEGORY_PET_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c76";
 const CATEGORY_LITTER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c77";
 const CATEGORY_HIDDEN_COFFEE_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c78";
+/** F-004 WEB-U34 的成员档案：张三、李四、小张（状态正常）、老张（已归档）。 */
+const PROFILE_ZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c90";
+const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
+const PROFILE_XIAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c92";
+const PROFILE_LAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93";
 
 /** UUID 的形状（WEB-U07：请求头的幂等键）。 */
 const UUID_PATTERN =
@@ -603,5 +609,142 @@ describe("记一笔表单的入口参数（控制者要求的另加用例）", (
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * F-004 的成员档案（设计 4.7、WEB-U34、WEB-U35）：页面在家庭账本下取了成员
+ * 档案交给表单（`memberProfiles` 属性），个人账本不给这个属性。档案的顺序是
+ * 接口给的创建时间序，选项由表单按姓名的拼音重排。
+ */
+describe("记一笔表单的成员（F-004 WEB-U34）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  /** WEB-U34 的档案：接口按创建时间给的顺序（张三在前），都状态正常。 */
+  function theMemberProfiles() {
+    return [
+      aMemberProfile({ id: PROFILE_ZHANG_ID, name: "张三" }),
+      aMemberProfile({ id: PROFILE_LI_ID, name: "李四" }),
+      aMemberProfile({ id: PROFILE_XIAOZHANG_ID, name: "小张" }),
+    ];
+  }
+
+  /** 默认成员是张三的默认值（家庭账本里接口的 defaults.memberProfileId）。 */
+  function theFamilyDefaults(): TransactionDefaultsResponse {
+    return { ...theDefaults(), memberProfileId: PROFILE_ZHANG_ID };
+  }
+
+  it("有成员档案时“资金账户”之后显示必选的成员下拉，选项按姓名的拼音排，预选默认的档案，提交正文带 memberProfileId（WEB-U34）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(
+      theForm({
+        memberProfiles: theMemberProfiles(),
+        defaults: theFamilyDefaults(),
+      }),
+    );
+
+    // 预选默认的档案 张三
+    expect(screen.getByText("张三")).toBeInTheDocument();
+    // 选项按姓名的拼音排：李四、小张、张三（接口给的顺序是 张三、李四、小张）
+    await user.click(screen.getByRole("combobox", { name: "成员" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "李四",
+      "小张",
+      "张三",
+    ]);
+    await user.keyboard("{Escape}");
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(recordTransaction).mock.calls[0][1];
+    expect(body.memberProfileId).toBe(PROFILE_ZHANG_ID);
+  });
+
+  it("默认成员不在选项里（已归档）时不预选，空着提交提示“请选择成员”，不调接口（WEB-U34）", async () => {
+    const user = userEvent.setup();
+    renderForm(
+      theForm({
+        memberProfiles: theMemberProfiles(),
+        defaults: { ...theDefaults(), memberProfileId: PROFILE_LAOZHANG_ID },
+      }),
+    );
+
+    // 已归档的老张不在选项里，不预选
+    expect(screen.queryByText("老张")).not.toBeInTheDocument();
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(fieldMessages("成员")).toEqual(["请选择成员"]));
+    expect(recordTransaction).not.toHaveBeenCalled();
+  });
+
+  it("已归档的档案不在选项里（页面取的是状态正常的，带进来也不出）", async () => {
+    const user = userEvent.setup();
+    renderForm(
+      theForm({
+        memberProfiles: [
+          ...theMemberProfiles(),
+          aMemberProfile({
+            id: PROFILE_LAOZHANG_ID,
+            name: "老张",
+            status: "ARCHIVED",
+          }),
+        ],
+        defaults: theFamilyDefaults(),
+      }),
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "成员" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "李四",
+      "小张",
+      "张三",
+    ]);
+  });
+
+  it("档案列表是空数组（家庭账本里一个状态正常的档案都没有）时仍显示必选的成员下拉，空着提交提示“请选择成员”", async () => {
+    const user = userEvent.setup();
+    renderForm(
+      theForm({
+        memberProfiles: [],
+        defaults: { ...theDefaults(), memberProfileId: null },
+      }),
+    );
+
+    expect(screen.getByLabelText("成员")).toBeInTheDocument();
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(fieldMessages("成员")).toEqual(["请选择成员"]));
+    expect(recordTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("记一笔表单没有成员档案的时候（F-004 WEB-U35）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  it("没有 memberProfiles 属性（个人账本）时没有“成员”这一项，提交正文里也没有 memberProfileId 键（WEB-U35）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm());
+
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(recordTransaction).mock.calls[0][1];
+    // 强断言：键不存在（toEqual 把缺键和 undefined 视为相等）
+    expect("memberProfileId" in body).toBe(false);
   });
 });

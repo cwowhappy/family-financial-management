@@ -39,6 +39,9 @@ function detailLinks(): HTMLElement[] {
     .filter((link) => link.getAttribute("href")?.startsWith("/transactions/"));
 }
 
+/** F-004 WEB-U39 用的成员档案标识（李四的档案）。 */
+const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
+
 /** WEB-U10 的三笔：收入 500（带本金金额）、支出 12.50、转账 60（A → B）。 */
 function theThreeTransactions() {
   const income = aTransaction({
@@ -299,5 +302,71 @@ describe("流水列表的详情链接（需求第 43 条，评审 H）", () => {
     expect(detailLinks().map((link) => link.getAttribute("href"))).toEqual([
       `/transactions/${income.id}`,
     ]);
+  });
+
+  it("列表带了成员条件时，行链接的 next 里编码着 member=…（F-004 WEB-U39 的链接断言）", () => {
+    const { income } = theThreeTransactions();
+    const search = aSearch({
+      memberProfileIds: ["a", "b"],
+      page: 2,
+    });
+    renderList(
+      <TransactionList
+        list={aTransactionListResponse([income], 2, 50, 1)}
+        accountIds={[]}
+        hasUserFilter
+        search={search}
+      />,
+    );
+
+    expect(detailLinks().map((link) => link.getAttribute("href"))).toEqual([
+      `/transactions/${income.id}?next=${encodeURIComponent(toHref(search))}`,
+    ]);
+    expect(toHref(search)).toContain("member=a&member=b");
+  });
+});
+
+describe("流水列表的成员一列（F-004 WEB-U39）", () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  it("memberProfileName 不为空时每行在账户之后显示成员的姓名（WEB-U39）", () => {
+    const expense = aTransaction({
+      id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c62",
+      transactionDate: "2026-12-26",
+      memberProfileId: PROFILE_LI_ID,
+      memberProfileName: "李四",
+    });
+    renderList(
+      <TransactionList
+        list={aTransactionListResponse([expense], 1, 50, 1)}
+        accountIds={[]}
+        hasUserFilter={false}
+        search={aSearch()}
+      />,
+    );
+
+    const row = detailLinks()[0] as HTMLElement;
+    const account = within(row).getByText("钱包现金");
+    const member = within(row).getByText("李四");
+    // 成员的姓名在账户名称之后（家庭账本的流水行：账户、成员）
+    expect(
+      account.compareDocumentPosition(member) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("memberProfileName 为空（个人账本的流水）时行上不显示成员（WEB-U35）", () => {
+    renderList(
+      <TransactionList
+        list={aTransactionListResponse([aTransaction()], 1, 50, 1)}
+        accountIds={[]}
+        hasUserFilter={false}
+        search={aSearch()}
+      />,
+    );
+
+    expect(screen.queryByText("李四")).not.toBeInTheDocument();
   });
 });

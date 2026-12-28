@@ -18,10 +18,12 @@ import {
   flattenTree,
   indentLabel,
 } from "@/features/categories/category-tree";
+import { sortProfilesByName } from "@/features/family/profile-sort";
 import { AMOUNT_PATTERN, positiveAmount } from "@/lib/amount-rules";
 import type {
   AccountResponse,
   CategoryResponse,
+  MemberProfileResponse,
   TransactionResponse,
 } from "@/lib/api/types.gen";
 import { toHref, type TransactionSearch } from "../search-params";
@@ -41,6 +43,7 @@ interface FilterValues {
   max?: string;
   categoryIds?: string[];
   accountIds?: string[];
+  memberProfileIds?: string[];
   principal?: "true" | "false";
 }
 
@@ -93,12 +96,36 @@ function accountFilterOptions(accounts: AccountResponse[]): SelectOption[] {
 }
 
 /**
+ * 成员的选项（设计 4.7、WEB-U40）：已归档的档案也在里面（已归档档案的历史
+ * 流水照常可查）——状态正常的在前（按姓名的拼音排）、已归档的排在后面并
+ * 注明“已归档”。
+ */
+function memberFilterOptions(
+  profiles: MemberProfileResponse[],
+): SelectOption[] {
+  return [
+    ...sortProfilesByName(
+      profiles.filter((profile) => profile.status === "ACTIVE"),
+    ),
+    ...profiles.filter((profile) => profile.status === "ARCHIVED"),
+  ].map((profile) => ({
+    value: profile.id,
+    label:
+      profile.status === "ARCHIVED"
+        ? `${profile.name}（已归档）`
+        : profile.name,
+  }));
+}
+
+/**
  * 流水页的筛选栏（设计 4.2，WEB-U21 到 WEB-U23）：初始值来自地址栏的条件，
  * 点“查询”把条件写进地址（页码回到 1），服务端页面按新条件重新取数；点
  * “重置”回 `/transactions`（条件清掉、日期回到页面补的本月——页面按新地址
  * 重新渲染时这里会带着新的初始值重来）。最小大于最大时在表单里提示、不跳转。
  * 表单里没有接口调用，不用 `useFormSubmit` 的提交护栏（F-002 遗留第 1 条
- * 管的是发请求的表单）。
+ * 管的是发请求的表单）。家庭账本里页面多交一份成员档案（`memberProfiles`
+ * 属性）：“资金账户”之后多一个“成员”多选（WEB-U40）；个人账本不给这个
+ * 属性，没有这一项。
  *
  * 字段横排成栅格（评审 A）：内容区随视口全宽，`xl`（视口 ≥1200px，内容区
  * ≥1152px）下每格 `xl={8}`、一共三行；`sm`（≥576px）两列、宽的格子（日期、
@@ -108,10 +135,13 @@ export function TransactionFilters({
   search,
   categories,
   accounts,
+  memberProfiles,
 }: {
   search: TransactionSearch;
   categories: CategoryResponse[];
   accounts: AccountResponse[];
+  /** 家庭账本下页面取来的成员档案（带已归档的；`undefined` 是个人账本）。 */
+  memberProfiles?: MemberProfileResponse[];
 }) {
   const router = useRouter();
   const [form] = Form.useForm<FilterValues>();
@@ -130,6 +160,7 @@ export function TransactionFilters({
     max: search.max,
     categoryIds: search.categoryIds,
     accountIds: search.accountIds,
+    memberProfileIds: search.memberProfileIds,
     principal: search.principal,
   };
 
@@ -158,6 +189,7 @@ export function TransactionFilters({
             max: values.max || undefined,
             categoryIds: values.categoryIds ?? [],
             accountIds: values.accountIds ?? [],
+            memberProfileIds: values.memberProfileIds ?? [],
             principal: values.principal,
             page: 1,
             defaultDates: false,
@@ -289,6 +321,19 @@ export function TransactionFilters({
             />
           </Form.Item>
         </Col>
+        {/* 家庭账本（给了成员档案）才有这一项；个人账本没有（WEB-U35） */}
+        {memberProfiles && (
+          <Col xs={24} sm={12} xl={8}>
+            <Form.Item name="memberProfileIds" label="成员">
+              <Select
+                mode="multiple"
+                options={memberFilterOptions(memberProfiles)}
+                virtual={false}
+                placeholder="全部成员"
+              />
+            </Form.Item>
+          </Col>
+        )}
         <Col xs={24} sm={12} xl={8}>
           <Form.Item name="principal" label="本金往来">
             <Select

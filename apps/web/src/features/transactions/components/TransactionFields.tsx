@@ -7,11 +7,13 @@ import {
   flattenTree,
   indentLabel,
 } from "@/features/categories/category-tree";
+import { sortProfilesByName } from "@/features/family/profile-sort";
 import { positiveAmount } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
   AccountResponse,
   CategoryResponse,
+  MemberProfileResponse,
   RecordTransactionRequest,
   TransactionResponse,
 } from "@/lib/api/types.gen";
@@ -87,8 +89,23 @@ export function withCurrentOption(
 }
 
 /**
- * 资金账户的下拉控件（资金账户、转出、转入共用）；分类的下拉是同一个
- * 控件（`CategorySelect` 是它的别名），两个名字留给两处字段各自的语义。
+ * 成员档案的下拉选项（设计 4.7、WEB-U34）：只列状态正常的档案，按姓名的
+ * 拼音排（`Intl.Collator("zh-CN")`，和分类、账户按接口给的顺序排不是一个
+ * 口径）。已归档的档案不进来——编辑表单里这一笔自己的已归档档案由
+ * `withCurrentOption` 单独补；传进来的列表带不带已归档的都不影响结果。
+ */
+export function memberProfileOptions(
+  profiles: MemberProfileResponse[],
+): SelectOption[] {
+  return sortProfilesByName(
+    profiles.filter((profile) => profile.status === "ACTIVE"),
+  ).map((profile) => ({ value: profile.id, label: profile.name }));
+}
+
+/**
+ * 资金账户的下拉控件（资金账户、转出、转入共用）；分类和成员的下拉是同一个
+ * 控件（`CategorySelect`、`MemberSelect` 是它的别名），几个名字留给几处字段
+ * 各自的语义。
  */
 export function AccountSelect({
   options,
@@ -108,6 +125,9 @@ export function AccountSelect({
 
 /** 分类的下拉控件：实现就是 `AccountSelect`，不维护两份。 */
 export const CategorySelect = AccountSelect;
+
+/** 成员的下拉控件：实现就是 `AccountSelect`，不维护两份。 */
+export const MemberSelect = AccountSelect;
 
 /**
  * 数字的写法（WEB-U06 的“请输入数字”）：带可选的负号、整数、可选的小数部分；
@@ -181,6 +201,7 @@ export const TRANSACTION_FIELDS = [
   "categoryId",
   "fromAccountId",
   "toAccountId",
+  "memberProfileId",
   "note",
 ] as const;
 
@@ -195,6 +216,8 @@ export interface TransactionFormValues {
   accountId?: string;
   fromAccountId?: string;
   toAccountId?: string;
+  /** 家庭账本里选的成员档案（个人账本和转账没有这一项，设计 4.7）。 */
+  memberProfileId?: string;
   transactionDate: string;
   note?: string;
 }
