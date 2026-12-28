@@ -122,9 +122,14 @@ export function JoinFamilyForm({
       }
       // profileId 和 newProfile 二选一：只带在用的那个键（接口约定都没有是
       // REQUIRED、都带了是 UNEXPECTED）
+      const profileId = values.profileId;
+      if (choice === "existing" && profileId === undefined) {
+        // 绑定已有的档案却没有选中项：表单的必选规则挡着，这里只是程序错误的兜底
+        return;
+      }
       const body: InvitationAcceptRequest =
-        choice === "existing"
-          ? { code: normalizedCode, profileId: values.profileId ?? "" }
+        choice === "existing" && profileId !== undefined
+          ? { code: normalizedCode, profileId }
           : {
               code: normalizedCode,
               newProfile: {

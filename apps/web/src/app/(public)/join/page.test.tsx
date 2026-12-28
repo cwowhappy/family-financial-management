@@ -46,14 +46,15 @@ describe("加入页（WEB-U29、设计 4.4）", () => {
   });
 
   it("已登录：先调用登录保护，再把读到的 code 和当前用户的昵称交给表单", async () => {
-    requireUser.mockResolvedValue(aUser({ nickname: "爱丽丝" }));
+    // 昵称用一个和夹具缺省值不同的值：页面若硬编码了昵称，这里会红
+    requireUser.mockResolvedValue(aUser({ nickname: "鲍勃" }));
     await renderPage({ code: "abcd-efgh" });
 
     expect(requireUser).toHaveBeenCalledTimes(1);
     // code 原样交给表单：规范化（去空白、大写、去连字符）在表单里做
     expect(joinFormProps).toHaveBeenCalledWith({
       code: "abcd-efgh",
-      nickname: "爱丽丝",
+      nickname: "鲍勃",
     });
     expect(screen.getByText("加入表单（code=abcd-efgh）")).toBeInTheDocument();
   });

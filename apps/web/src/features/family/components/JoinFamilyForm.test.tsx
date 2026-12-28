@@ -181,7 +181,8 @@ describe("加入页的表单（WEB-U24 到 WEB-U28、WEB-U44 的第四个表单�
       familyId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c60",
       ledgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4f",
     });
-    renderForm(<JoinFamilyForm code="ABCDEFGH" nickname="爱丽丝" />);
+    // 码给的是没规范化的写法：accept 的正文里要是规范化之后的（和 check 一样）
+    renderForm(<JoinFamilyForm code=" abcd-efgh " nickname="爱丽丝" />);
     await waitForReady();
 
     const user = userEvent.setup();
