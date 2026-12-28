@@ -76,6 +76,12 @@ class AccountRepositoryImpl implements AccountRepository {
     return jpa.findByIdForUpdate(ledgerId, accountId);
   }
 
+  @Override
+  public int deleteAllByLedgerId(UUID ledgerId) {
+    // 事务模板的说明同 save（@Modifying 的查询没有事务跑不了）；批量删除绕过持久化上下文（接口上的注释写全了）
+    return transactions.execute(status -> jpa.deleteAllByLedgerId(ledgerId));
+  }
+
   /** 插入并返回受管实例。 */
   private Account persist(Account account) {
     entityManager.persist(account);

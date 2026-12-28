@@ -583,6 +583,7 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 accountId,
                 toAccountId,
                 null,
+                null,
                 createdBy,
                 recordedAt)
             : Transaction.record(
@@ -595,6 +596,7 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 accountId,
                 categoryId,
                 false,
+                null,
                 null,
                 createdBy,
                 recordedAt);

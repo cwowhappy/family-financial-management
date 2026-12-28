@@ -111,6 +111,14 @@ class CategoryRepositoryImpl implements CategoryRepository {
     });
   }
 
+  @Override
+  public int deleteAllByLedgerId(UUID ledgerId) {
+    // 事务模板的说明同 save（@Modifying 的查询没有事务跑不了）；批量删除绕过持久化上下文（接口上的注释写全了）
+    int deleted = transactions.execute(status -> jpa.deleteAllByLedgerId(ledgerId));
+    log.debug("账本 {} 清数据删掉 {} 行分类（父子在同一条语句里删）", ledgerId, deleted);
+    return deleted;
+  }
+
   /** 按类型、排序、标识：类型的取值按枚举的声明顺序（收入在前），同一类型里按 sortOrder， 排序相同时按标识兜底（设计 1.2 节：排序值相同的时候结果稳定）。 */
   private static List<Category> sorted(List<Category> categories) {
     categories.sort(

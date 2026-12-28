@@ -192,6 +192,8 @@ public class TransactionService {
                 request.transactionDate(),
                 request.fromAccountId(),
                 request.toAccountId(),
+                // 成员档案的规则在 Task 9（决策 07：按账本的类型判、引用由 family 核对），这一步先传空
+                null,
                 request.note(),
                 userId,
                 now)
@@ -205,6 +207,8 @@ public class TransactionService {
                 request.accountId(),
                 request.categoryId(),
                 categorySnapshot.isPrincipalFlow(),
+                // 成员档案的规则在 Task 9（决策 07：按账本的类型判、引用由 family 核对），这一步先传空
+                null,
                 request.note(),
                 userId,
                 now);
@@ -284,6 +288,8 @@ public class TransactionService {
         toAccountId,
         request.categoryId(),
         categorySnapshot != null && categorySnapshot.isPrincipalFlow(),
+        // 成员档案的规则在 Task 9（决策 07：按账本的类型判、引用由 family 核对），这一步先传空
+        null,
         request.note(),
         now);
     policy.checkForChange(
@@ -546,7 +552,7 @@ public class TransactionService {
         category.getStatus());
   }
 
-  /** 改动前那笔的只读副本（checkForChange 要拿它比对引用有没有变；change 改的是同一个实例）。 */
+  /** 改动前那笔的只读副本（checkForChange 要拿它比对引用有没有变；change 改的是同一个实例）。成员档案不参与比对，副本里先留空（规则在 Task 9）。 */
   private static Transaction copyOfBefore(Transaction transaction) {
     if (transaction.getType() == TransactionType.TRANSFER) {
       return Transaction.transfer(
@@ -557,6 +563,7 @@ public class TransactionService {
           transaction.getTransactionDate(),
           transaction.getAccountId(),
           transaction.getToAccountId().orElseThrow(),
+          null,
           transaction.getNote().orElse(null),
           transaction.getCreatedBy().orElse(null),
           transaction.getCreatedAt());
@@ -571,6 +578,7 @@ public class TransactionService {
         transaction.getAccountId(),
         transaction.getCategoryId().orElseThrow(),
         transaction.getPrincipalAmount().isPresent(),
+        null,
         transaction.getNote().orElse(null),
         transaction.getCreatedBy().orElse(null),
         transaction.getCreatedAt());

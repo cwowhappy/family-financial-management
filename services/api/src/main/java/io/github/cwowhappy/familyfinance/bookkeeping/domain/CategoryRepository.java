@@ -44,4 +44,12 @@ public interface CategoryRepository {
 
   /** 删除：物理删除（分类没有已删除的状态）。在外层事务里删，有外层事务时加入，没有时（集成测试）自己开一个。 */
   void delete(Category category);
+
+  /**
+   * 按账本清数据（解散家庭，F-004 设计 1.5、3.3 节；决策 06）：把这个账本下的分类全部物理删除，返回删了几笔。 父子分类在同一条删除语句里一起删——本表的自引用外键
+   * （{@code parent_id}）是 NO ACTION，PostgreSQL 在语句结束时才核对， 语句结束时这个账本的行已经全部不在，不会拦（依据见 Task 4 报告）。
+   *
+   * <p>批量删除（{@code @Modifying} 的 JPQL）绕过持久化上下文，所在事务里不要把这个账本的 {@link Category} 聚合当成最新的来读。
+   */
+  int deleteAllByLedgerId(UUID ledgerId);
 }

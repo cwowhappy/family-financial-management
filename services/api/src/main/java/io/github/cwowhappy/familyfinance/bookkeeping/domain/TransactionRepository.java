@@ -95,4 +95,19 @@ public interface TransactionRepository {
    * #existsByAccount}，全局约束的“已删除的交易”一条）。
    */
   boolean existsByCategory(UUID ledgerId, UUID categoryId);
+
+  /**
+   * 这个成员档案名下有没有交易（F-004；删除档案之前的核对，GR-19）： 含已删除但还没清除的（先例 {@link #existsByCategory}）。
+   * 不带账本的标识：档案的标识在全部家庭里唯一。
+   */
+  boolean existsByMemberProfile(UUID memberProfileId);
+
+  /**
+   * 按账本清数据（解散家庭，F-004 设计 1.5、3.3 节；决策 06）：把这个账本下的交易全部物理删除， 含已删除但还没清除的（条件里不过滤 {@code
+   * deletedAt}），返回删了几笔。
+   *
+   * <p>批量删除（{@code @Modifying} 的 JPQL）绕过持久化上下文，所在事务里不要把这个账本的 {@link Transaction} 的聚合当成最新的来读，说明同
+   * {@link #recategorize}。
+   */
+  int deleteAllByLedgerId(UUID ledgerId);
 }

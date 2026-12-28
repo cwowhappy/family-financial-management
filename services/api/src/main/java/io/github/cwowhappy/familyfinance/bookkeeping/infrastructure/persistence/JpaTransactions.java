@@ -159,6 +159,21 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
           + " where t.ledgerId = :ledgerId and t.categoryId = :categoryId")
   long countByCategory(@Param("ledgerId") UUID ledgerId, @Param("categoryId") UUID categoryId);
 
+  /**
+   * 这个成员档案名下有没有交易（F-004；删除档案之前的核对，GR-19）：含已删除但还没清除的（不过滤 deleted_at），先例 {@link #countByCategory}。
+   */
+  @Query("select count(t) from Transaction t where t.memberProfileId = :memberProfileId")
+  long countByMemberProfile(@Param("memberProfileId") UUID memberProfileId);
+
+  /**
+   * 按账本清数据（解散家庭，F-004 设计 1.5、3.3 节；决策 06）：这个账本下的交易全部物理删除， 含已删除但还没清除的（不过滤 {@code deleted_at}）。JPQL
+   * 的批量删除绕过持久化上下文， 所在事务里不要把 {@code Transaction} 的聚合当成最新的来读（其余同 {@link #recategorize}）； 条件里 {@code
+   * ledger_id = ?} 走 {@code ix_transactions_ledger_id_transaction_date} 的前缀。
+   */
+  @Modifying
+  @Query("delete from Transaction t where t.ledgerId = :ledgerId")
+  int deleteAllByLedgerId(@Param("ledgerId") UUID ledgerId);
+
   /** {@link #sumByAccountSide} 一行的投影：转出侧一个账户的三项合计。 */
   interface AccountSideSums {
 

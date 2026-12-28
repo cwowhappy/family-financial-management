@@ -374,6 +374,7 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
                 date,
                 accountId,
                 toAccountId,
+                null,
                 note,
                 createdBy,
                 recordedAt)
@@ -387,6 +388,7 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
                 accountId,
                 categoryId,
                 principalFlow,
+                null,
                 note,
                 createdBy,
                 recordedAt);

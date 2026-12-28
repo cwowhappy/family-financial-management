@@ -1215,6 +1215,7 @@ class TransactionServiceTest {
         accountId,
         categoryId,
         false,
+        null,
         "午饭",
         USER,
         T0);
@@ -1230,6 +1231,7 @@ class TransactionServiceTest {
         date,
         fromAccountId,
         toAccountId,
+        null,
         "搬家",
         USER,
         T0);

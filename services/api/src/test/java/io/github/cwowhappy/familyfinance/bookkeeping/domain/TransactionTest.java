@@ -68,6 +68,7 @@ class TransactionTest {
         ACCOUNT_A,
         CATEGORY_FOOD,
         false,
+        null,
         "午饭",
         ZHANG,
         T0);
@@ -85,6 +86,7 @@ class TransactionTest {
         ACCOUNT_A,
         CATEGORY_SALARY,
         false,
+        null,
         null,
         ZHANG,
         T0);
@@ -133,6 +135,7 @@ class TransactionTest {
             CATEGORY_LEND_RECOVER,
             true,
             null,
+            null,
             ZHANG,
             T0);
 
@@ -160,6 +163,7 @@ class TransactionTest {
             ACCOUNT_A,
             CATEGORY_FOOD,
             false,
+            null,
             null,
             ZHANG,
             T0);
@@ -238,6 +242,7 @@ class TransactionTest {
                         null,
                         false,
                         null,
+                        null,
                         ZHANG,
                         T0),
             "categoryId",
@@ -257,6 +262,7 @@ class TransactionTest {
         CATEGORY_FOOD,
         false,
         null,
+        null,
         ZHANG,
         T0);
   }
@@ -274,6 +280,7 @@ class TransactionTest {
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             ACCOUNT_B,
+            null,
             "搬家",
             ZHANG,
             T0);
@@ -303,6 +310,7 @@ class TransactionTest {
                 ACCOUNT_A,
                 ACCOUNT_A,
                 null,
+                null,
                 ZHANG,
                 T0))
         .isInstanceOfSatisfying(
@@ -326,6 +334,7 @@ class TransactionTest {
         null,
         CATEGORY_TRANSPORT,
         false,
+        null,
         "晚饭",
         T1);
 
@@ -349,6 +358,7 @@ class TransactionTest {
                 null,
                 CATEGORY_TRANSPORT,
                 false,
+                null,
                 "晚饭",
                 T2))
         .isInstanceOfSatisfying(
@@ -378,6 +388,7 @@ class TransactionTest {
         CATEGORY_LEND_RECOVER,
         true,
         null,
+        null,
         T1);
     assertThat(transaction.getPrincipalAmount()).isPresent();
     assertThat(transaction.getPrincipalAmount().orElseThrow()).isEqualByComparingTo("500");
@@ -391,6 +402,7 @@ class TransactionTest {
         null,
         CATEGORY_SALARY,
         false,
+        null,
         null,
         T2);
     assertThat(transaction.getPrincipalAmount()).isEmpty();
@@ -413,6 +425,78 @@ class TransactionTest {
   }
 
   @Test
+  @DisplayName("三个工厂原样保存成员档案、传空时是空，聚合不判空（FAM-U26）")
+  void factoriesKeepMemberProfileAsGivenWithoutNullCheck() {
+    // FAM-U26（设计 1.5 节；决策 07；验收 34、35）：必填与否取决于账本的类型，由应用服务判（Task 9），
+    // 聚合里原样保存、不判空——传空也照收，不抛
+    UUID profileJia = UUID.randomUUID();
+    UUID profileYi = UUID.randomUUID();
+
+    Transaction recorded =
+        Transaction.record(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            TransactionType.EXPENSE,
+            Money.of("12.50", "CNY"),
+            BigDecimal.ONE,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            CATEGORY_FOOD,
+            false,
+            profileJia,
+            "午饭",
+            ZHANG,
+            T0);
+    Transaction transferred =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            profileJia,
+            "搬家",
+            ZHANG,
+            T0);
+    Transaction edited = lunchExpense();
+    edited.change(
+        TransactionType.EXPENSE,
+        Money.of("15", "CNY"),
+        BigDecimal.ONE,
+        LocalDate.of(2026, 12, 21),
+        ACCOUNT_B,
+        null,
+        CATEGORY_TRANSPORT,
+        false,
+        profileYi,
+        "晚饭",
+        T1);
+
+    assertThat(recorded.getMemberProfileId()).as("record 原样保存成员档案").contains(profileJia);
+    assertThat(transferred.getMemberProfileId()).as("transfer 原样保存成员档案").contains(profileJia);
+    assertThat(edited.getMemberProfileId()).as("change 原样保存成员档案").contains(profileYi);
+
+    Transaction withoutProfile =
+        Transaction.record(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            TransactionType.EXPENSE,
+            Money.of("12.50", "CNY"),
+            BigDecimal.ONE,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            CATEGORY_FOOD,
+            false,
+            null,
+            "午饭",
+            ZHANG,
+            T0);
+    assertThat(withoutProfile.getMemberProfileId()).as("传空时是空").isEmpty();
+  }
+
+  @Test
   @DisplayName("已删除的交易不能再修改：change 抛 IllegalStateException，对象不变")
   void changeOnDeletedTransactionIsRejected() {
     // 评审后的修复：聚合不变量的兜底（接口上对已删除的交易 PUT 是 404，由 Task 6 的应用服务负责）
@@ -429,6 +513,7 @@ class TransactionTest {
                 null,
                 CATEGORY_TRANSPORT,
                 false,
+                null,
                 "晚饭",
                 T2))
         .isInstanceOf(IllegalStateException.class)

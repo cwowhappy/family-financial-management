@@ -117,6 +117,7 @@ transactions,deleted_at,timestamptz,YES
 transactions,deleted_by,uuid,YES
 transactions,created_at,timestamptz,NO
 transactions,updated_at,timestamptz,NO
+transactions,member_profile_id,uuid,YES
 idempotency_keys,id,uuid,NO
 idempotency_keys,user_id,uuid,NO
 idempotency_keys,idempotency_key,varchar(64),NO

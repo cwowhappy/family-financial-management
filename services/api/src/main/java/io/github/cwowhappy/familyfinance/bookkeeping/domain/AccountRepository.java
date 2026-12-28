@@ -30,4 +30,11 @@ public interface AccountRepository {
 
   /** 锁住并取回一个账户（改期初、改类型和币种、归档之前先锁，设计 1.5 节）：其余同 {@link #findAllForUpdate}。 不在这一账本里时为空。 */
   Optional<Account> findByIdForUpdate(UUID ledgerId, UUID accountId);
+
+  /**
+   * 按账本清数据（解散家庭，F-004 设计 1.5、3.3 节；决策 06）：把这个账本下的账户全部物理删除，返回删了几笔。
+   *
+   * <p>批量删除（{@code @Modifying} 的 JPQL）绕过持久化上下文，所在事务里不要把这个账本的 {@link Account} 聚合当成最新的来读。
+   */
+  int deleteAllByLedgerId(UUID ledgerId);
 }

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,19 +35,27 @@ class FamiliesMigrationTest extends AbstractIntegrationTest {
       List.of("families", "family_memberships", "invitations", "member_profiles");
 
   @Test
-  @DisplayName("迁移在空库上全部执行成功，四张家庭相关的表都在（FAM-D01）")
+  @DisplayName("迁移在空库上全部执行成功：正式目录的版本从 0001 起连续、没有空洞，四张家庭相关的表都在（FAM-D01）")
   void allMigrationsRanSuccessfullyAndFamilyTablesExist() throws IOException {
-    // FAM-D01（设计 3.1、3.2 节）：迁移的条数按目录里的文件数核对，不写死（V0014 由 Task 4 建；
-    // 目录里 V0013 和 V0015 之间的空洞是预期的）。flyway_schema_history 里还记着只在测试里用的
-    // 迁移（db/migration/test 的 V9001），所以版本集合把两个目录的文件都算上
+    // FAM-D01（设计 3.1、3.2 节）：迁移的条数按目录里的文件数核对，不写死（控制者的裁决：核对“正式目录的
+    // 版本从 0001 起连续、没有空洞”——Task 2 时 0013 和 0015 之间的空洞是预期的，V0014 由 Task 4 补上，
+    // 以后加迁移也不用再改这里）；flyway_schema_history 里还记着只在测试里用的迁移（db/migration/test 的
+    // V9001），所以版本集合把两个目录的文件都算上
     PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-    Resource[] migrations = resolver.getResources("classpath*:db/migration/**/V*.sql");
+    Resource[] allMigrations = resolver.getResources("classpath*:db/migration/**/V*.sql");
+    Resource[] officialMigrations = resolver.getResources("classpath*:db/migration/V*.sql");
+    List<Integer> officialVersions = officialVersionNumbers(officialMigrations);
     List<Map<String, Object>> history =
         jdbcTemplate.queryForList(
             "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank");
 
     assertThat(history).allSatisfy(row -> assertThat(row.get("success")).isEqualTo(Boolean.TRUE));
-    assertThat(versionsInHistory(history)).isEqualTo(versionsOfMigrations(migrations));
+    assertThat(versionsInHistory(history)).isEqualTo(versionsOfMigrations(allMigrations));
+    assertThat(officialVersions)
+        .as("正式目录（db/migration）的版本从 0001 起连续、没有空洞")
+        .isNotEmpty()
+        .containsExactlyElementsOf(
+            IntStream.rangeClosed(1, officialVersions.size()).boxed().toList());
 
     for (String table : FAMILY_TABLES) {
       Integer found =
@@ -65,6 +74,15 @@ class FamiliesMigrationTest extends AbstractIntegrationTest {
         .map(Resource::getFilename)
         .map(name -> name.substring(1, name.indexOf('_')))
         .collect(Collectors.toSet());
+  }
+
+  /** 正式目录里迁移文件的版本号（{@code V0014__….sql} 的 14），升序。 */
+  private static List<Integer> officialVersionNumbers(Resource[] migrations) {
+    return Arrays.stream(migrations)
+        .map(Resource::getFilename)
+        .map(name -> Integer.valueOf(name.substring(1, name.indexOf('_'))))
+        .sorted()
+        .toList();
   }
 
   /** flyway_schema_history 里记录的版本。 */

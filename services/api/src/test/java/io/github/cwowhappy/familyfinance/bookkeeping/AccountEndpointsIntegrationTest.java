@@ -1619,6 +1619,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             resolvedCategory,
             false,
             null,
+            null,
             owner.userId(),
             Instant.now(clock)));
   }
@@ -1635,6 +1636,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             date,
             from,
             to,
+            null,
             null,
             owner.userId(),
             Instant.now(clock)));

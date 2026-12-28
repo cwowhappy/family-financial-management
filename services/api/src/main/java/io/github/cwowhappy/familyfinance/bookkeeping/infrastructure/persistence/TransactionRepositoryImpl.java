@@ -335,6 +335,21 @@ class TransactionRepositoryImpl implements TransactionRepository {
     return exists;
   }
 
+  @Override
+  public boolean existsByMemberProfile(UUID memberProfileId) {
+    boolean exists = jpa.countByMemberProfile(memberProfileId) > 0;
+    log.debug("成员档案 {} 名下有没有交易：{}", memberProfileId, exists);
+    return exists;
+  }
+
+  @Override
+  public int deleteAllByLedgerId(UUID ledgerId) {
+    // 事务模板的说明同 recategorize；批量删除绕过持久化上下文（接口上的注释写全了）
+    int deleted = transactions.execute(status -> jpa.deleteAllByLedgerId(ledgerId));
+    log.debug("账本 {} 清数据删掉 {} 笔交易（含已删除还没清除的）", ledgerId, deleted);
+    return deleted;
+  }
+
   /** 插入并返回受管实例。 */
   private Transaction persist(Transaction transaction) {
     entityManager.persist(transaction);

@@ -3,7 +3,11 @@ package io.github.cwowhappy.familyfinance.support;
 import io.github.cwowhappy.familyfinance.family.domain.Family;
 import io.github.cwowhappy.familyfinance.family.domain.FamilyRepository;
 import io.github.cwowhappy.familyfinance.family.domain.FamilyRole;
+import io.github.cwowhappy.familyfinance.family.domain.MemberProfile;
+import io.github.cwowhappy.familyfinance.family.domain.MemberProfileRepository;
+import io.github.cwowhappy.familyfinance.family.domain.Relationship;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
+import io.github.cwowhappy.familyfinance.shared.domain.BusinessDates;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -30,6 +34,8 @@ public class TestFamilies {
 
   private final FamilyRepository families;
 
+  private final MemberProfileRepository memberProfiles;
+
   private final LedgerService ledgerService;
 
   private final UuidV7Generator idGenerator;
@@ -40,11 +46,13 @@ public class TestFamilies {
 
   TestFamilies(
       FamilyRepository families,
+      MemberProfileRepository memberProfiles,
       LedgerService ledgerService,
       UuidV7Generator idGenerator,
       TransactionTemplate transactions,
       Clock clock) {
     this.families = families;
+    this.memberProfiles = memberProfiles;
     this.ledgerService = ledgerService;
     this.idGenerator = idGenerator;
     this.transactions = transactions;
@@ -99,6 +107,35 @@ public class TestFamilies {
    */
   public UUID createFamilyLedger(UUID familyId, String name, UUID createdBy) {
     return ledgerService.createFamilyLedger(familyId, name, createdBy, Instant.now(clock)).id();
+  }
+
+  /**
+   * 给家庭加一个成员档案（FS-ACC-06 处理逻辑第 2 步，不经接口）：聚合建好经 {@link MemberProfileRepository} 存，
+   * 状态正常、关系取“其他”、没有出生日期；创建人是家庭的创建人。
+   *
+   * @param familyId 归属的家庭
+   * @param membershipId 要绑定的成员关系，可空（造没有绑定的档案）
+   * @param name 姓名
+   * @return 档案的标识
+   */
+  public UUID addMemberProfile(UUID familyId, UUID membershipId, String name) {
+    return transactions.execute(status -> {
+      MemberProfile profile =
+          MemberProfile.create(
+              idGenerator.next(),
+              familyId,
+              name,
+              Relationship.OTHER,
+              null,
+              families.findById(familyId).orElseThrow().getCreatedBy(),
+              BusinessDates.today(clock),
+              Instant.now(clock));
+      if (membershipId != null) {
+        profile.bind(membershipId, Instant.now(clock));
+      }
+      memberProfiles.save(profile);
+      return profile.getId();
+    });
   }
 
   /** 生成一个没用过的邀请码：8 位、每次不同（全局唯一，生成前的查重照决策 12）。 */

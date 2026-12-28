@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -38,4 +39,14 @@ interface JpaCategories extends JpaRepository<Category, UUID> {
   @Query("select c from Category c where c.ledgerId = :ledgerId and c.id in :ids order by c.id")
   List<Category> findAllForUpdate(
       @Param("ledgerId") UUID ledgerId, @Param("ids") Collection<UUID> ids);
+
+  /**
+   * 按账本清数据（解散家庭，F-004 设计 1.5、3.3 节；决策 06）：这个账本下的分类全部物理删除，父子在同一条 delete 里一起删—— 自引用外键 {@code
+   * fk_categories_parent_id_ledger_id} 是 NO ACTION，PostgreSQL 在语句结束时才核对， 语句结束时这个账本的行已经全部不在，不会拦。
+   * JPQL 的批量删除绕过持久化上下文，所在事务里不要把 {@code Category} 的聚合当成最新的来读； 条件里 {@code ledger_id = ?} 走 {@code
+   * ix_categories_ledger_id}。
+   */
+  @Modifying
+  @Query("delete from Category c where c.ledgerId = :ledgerId")
+  int deleteAllByLedgerId(@Param("ledgerId") UUID ledgerId);
 }

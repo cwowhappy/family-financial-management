@@ -737,6 +737,7 @@ class TransactionSearchIntegrationTest extends AbstractIntegrationTest {
                 date,
                 accountId,
                 toAccountId,
+                null,
                 note,
                 owner.userId(),
                 recordedAt)
@@ -750,6 +751,7 @@ class TransactionSearchIntegrationTest extends AbstractIntegrationTest {
                 accountId,
                 categoryId,
                 principalFlow,
+                null,
                 note,
                 owner.userId(),
                 recordedAt);
@@ -820,6 +822,7 @@ class TransactionSearchIntegrationTest extends AbstractIntegrationTest {
             accountId,
             categoryId,
             false,
+            null,
             note,
             owner.userId(),
             recordedAt);

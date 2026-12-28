@@ -207,6 +207,7 @@ class TransactionsBulkUpdateTest extends AbstractIntegrationTest {
             false,
             null,
             null,
+            null,
             T0);
     return transactionRepository.save(transaction).getId();
   }
@@ -222,6 +223,7 @@ class TransactionsBulkUpdateTest extends AbstractIntegrationTest {
             date,
             from,
             to,
+            null,
             null,
             null,
             T0);

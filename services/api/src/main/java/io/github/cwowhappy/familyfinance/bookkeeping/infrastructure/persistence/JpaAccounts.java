@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -44,4 +45,12 @@ interface JpaAccounts extends JpaRepository<Account, UUID> {
   @Query("select a from Account a where a.ledgerId = :ledgerId and a.id = :accountId")
   Optional<Account> findByIdForUpdate(
       @Param("ledgerId") UUID ledgerId, @Param("accountId") UUID accountId);
+
+  /**
+   * 按账本清数据（解散家庭，F-004 设计 1.5、3.3 节；决策 06）：这个账本下的账户全部物理删除。 JPQL 的批量删除绕过持久化上下文，所在事务里不要把 {@code
+   * Account} 的聚合当成最新的来读； 条件里 {@code ledger_id = ?} 走 {@code ix_accounts_ledger_id}。
+   */
+  @Modifying
+  @Query("delete from Account a where a.ledgerId = :ledgerId")
+  int deleteAllByLedgerId(@Param("ledgerId") UUID ledgerId);
 }
