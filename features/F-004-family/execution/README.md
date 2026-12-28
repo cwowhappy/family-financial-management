@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 0 个，共 19 个 |
+| 整体进度 | 已完成 1 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -64,12 +64,15 @@
 
 每个任务一个小节，标题的编号和计划里的一致。写明下面几项，边执行边记。记录多了，每个任务一个文档，在本节登记索引。
 
-### Task 1
+### Task 1：底子：公共的小工具、审计的五个动作、限流的阈值、按标识读用户
 
-- **执行人**：
-- **时间**：
-- **提交**：
-- **测试的命令和结果**：
-- **评审结果**（通过；或修复了几轮后通过；搁置的发现及理由）：
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-28。
+- **提交**：`3f66641` `feat(api): 加上家庭功能要用的审计动作、限流阈值和公共小工具`；评审后补两条轻微 `bfcd3d0` `test(api): 审计动作的迁移测试改用应用的时钟并按用户计数`；格式化 `5f4f0d1` `style(api): 格式化审计动作的迁移测试`（控制者）。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew spotlessApply check` 通过（实现者）。控制者在最终的提交上独立跑 `./gradlew cleanTest spotlessCheck check`：第一次 `spotlessCheck` 失败（`bfcd3d0` 只跑了单个测试类、没跑格式化，三处注释的折行），格式化提交之后重跑通过：99 个测试类、1115 条用例，0 失败，结果文件的时间戳是重跑时的，9 个任务真的执行了。新写的用例：`AuditActionsMigrationTest` 1 条（FAM-D12；先拿到行为红：`FAMILY_INVITATION_CREATED` 被旧的 `ck_audit_logs_action` 拒绝）、`AuditLogServiceTest` 5 条、`RateLimitFilterTest` 加 4 条（`check` 和 `accept` 各限 10 次、共用一个计数、带路径参数的也计入）、`BusinessDatesTest` 2 条、`UserEndpointsIntegrationTest` 加 `listByIds` 1 条。
+- **评审结果**：通过，没有修复轮。符合要求，严重 0、重要 0、轻微 4：迁移测试用 `OffsetDateTime.now` 取时间、`DELETE FROM audit_logs` 清整张表，这两条顺手改掉（`bfcd3d0`，控制者核过改动，没有再开评审）；`listByIds` 的用例建了两个用户（任务说明写三个，断言强度等价）、审计五条单测的 `@DisplayName` 没有编号可带，记下不改。
 - **和计划不一致的地方及原因**：
-- **遗留的问题**：
+  1. `UserRepository` 加了 `findByIds`（任务说明只写了 `UserService.listByIds`）：两个测试里实现这个接口的替身（`PasswordResetServiceTest`、`SessionAuthenticationFilterTest`）跟着补了方法，否则编译不过。
+  2. `RateLimitFilterTest` 新加的四条在 `@DisplayName` 里借用了 INV-I33、INV-I34 的编号并标明“过滤器部分”：这两个编号完整的接口用例在 Task 8，这里只验过滤器这一层。
+  3. `listByIds` 不保证返回的次序，调用方（Task 5、Task 7）自己排。
+- **遗留的问题**：无。
