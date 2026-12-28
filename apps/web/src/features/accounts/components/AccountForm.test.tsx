@@ -39,6 +39,7 @@ function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
     icon: "wallet",
     baseCurrency: "CNY",
     enabledCurrencies: ["CNY", "USD"],
+    familyId: null,
     createdAt: "2026-12-27T08:00:00Z",
     ...overrides,
   };

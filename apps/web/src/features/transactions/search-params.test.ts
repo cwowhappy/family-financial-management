@@ -35,6 +35,7 @@ function aBareSearch(
     types: [],
     categoryIds: [],
     accountIds: [],
+    memberProfileIds: [],
     page: 1,
     defaultDates: true,
     ...overrides,
@@ -87,6 +88,28 @@ describe("readSearch（WEB-U24）", () => {
     );
     expect(readSearch(paramsOf("to=2027-02-05"), TODAY)).toEqual(
       aBareSearch({ to: "2027-02-05", defaultDates: false }),
+    );
+  });
+
+  it("member 可重复的全收（WEB-U41）；可重复参数混着取互不干扰", () => {
+    expect(readSearch(paramsOf("member=a&member=b"), TODAY)).toEqual(
+      aBareSearch({
+        from: "2027-01-01",
+        to: "2027-01-31",
+        memberProfileIds: ["a", "b"],
+      }),
+    );
+    // 成员和其它可重复的条件各收各的
+    expect(
+      readSearch(paramsOf("member=a&member=b&accountId=x&type=EXPENSE"), TODAY),
+    ).toEqual(
+      aBareSearch({
+        from: "2027-01-01",
+        to: "2027-01-31",
+        types: ["EXPENSE"],
+        accountIds: ["x"],
+        memberProfileIds: ["a", "b"],
+      }),
     );
   });
 
@@ -149,13 +172,20 @@ describe("toApiQuery（WEB-U24）", () => {
       max: "99",
       categoryIds: ["1", "2"],
       accountIds: ["x", "y"],
+      memberProfileIds: ["p1", "p2"],
       principal: "false",
       page: 2,
       defaultDates: false,
     });
     expect(toApiQuery(search, 50).toString()).toBe(
-      "keyword=%E5%8D%88%E9%A5%AD&type=EXPENSE&type=TRANSFER&amountMin=10&amountMax=99&categoryId=1&categoryId=2&accountId=x&accountId=y&principal=false&page=2&pageSize=50",
+      "keyword=%E5%8D%88%E9%A5%AD&type=EXPENSE&type=TRANSFER&amountMin=10&amountMax=99&categoryId=1&categoryId=2&accountId=x&accountId=y&memberProfileId=p1&memberProfileId=p2&principal=false&page=2&pageSize=50",
     );
+  });
+
+  it("成员条件交给接口的是 memberProfileId、每个值一项（WEB-U41）", () => {
+    expect(
+      toApiQuery(aBareSearch({ memberProfileIds: ["a", "b"] }), 50).toString(),
+    ).toBe("memberProfileId=a&memberProfileId=b&page=1&pageSize=50");
   });
 });
 
@@ -193,6 +223,12 @@ describe("toHref（WEB-U21、WEB-U28）", () => {
     ).toBe("/transactions?q=午饭&page=2");
   });
 
+  it("成员条件写回地址的是 member、每个值一项（WEB-U41）", () => {
+    expect(toHref(aBareSearch({ memberProfileIds: ["a", "b"] }))).toBe(
+      "/transactions?member=a&member=b",
+    );
+  });
+
   it("其余条件各占一项、顺序稳定", () => {
     expect(
       toHref(
@@ -203,13 +239,14 @@ describe("toHref（WEB-U21、WEB-U28）", () => {
           max: "2",
           categoryIds: ["1", "2"],
           accountIds: ["x"],
+          memberProfileIds: ["p1"],
           principal: "true",
           page: 3,
           defaultDates: false,
         }),
       ),
     ).toBe(
-      "/transactions?q=a+b&type=INCOME&type=TRANSFER&min=1&max=2&category=1&category=2&accountId=x&principal=true&page=3",
+      "/transactions?q=a+b&type=INCOME&type=TRANSFER&min=1&max=2&category=1&category=2&accountId=x&member=p1&principal=true&page=3",
     );
   });
 });
@@ -274,6 +311,15 @@ describe("toHref 和 readSearch 来回一致（WEB-U24）", () => {
         defaultDates: false,
       }),
     },
+    {
+      name: "成员条件（WEB-U41：member 可重复）",
+      search: aBareSearch({
+        memberProfileIds: ["a", "b"],
+        from: "2027-01-01",
+        to: "2027-01-31",
+        defaultDates: false,
+      }),
+    },
   ];
 
   for (const { name, today = TODAY, search } of cases) {
@@ -318,6 +364,10 @@ describe("hasUserFilter（WEB-U27）", () => {
     { name: "最大金额", search: aBareSearch({ max: "2" }) },
     { name: "分类", search: aBareSearch({ categoryIds: ["1"] }) },
     { name: "账户", search: aBareSearch({ accountIds: ["x"] }) },
+    {
+      name: "成员（WEB-U41：只有成员条件也算有筛选）",
+      search: aBareSearch({ memberProfileIds: ["a"] }),
+    },
     { name: "本金往来", search: aBareSearch({ principal: "false" }) },
   ];
   for (const { name, search } of eachCondition) {

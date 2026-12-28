@@ -30,6 +30,8 @@ export interface TransactionSearch {
   categoryIds: string[];
   /** 资金账户（地址栏的 `accountId`，可重复，沿用 F-002 的名字）。 */
   accountIds: string[];
+  /** 成员档案（地址栏的 `member`，可重复；交给接口的是 `memberProfileId`，设计 4.7）。 */
+  memberProfileIds: string[];
   /** 是否本金往来（地址栏的 `principal`；不带是全部）。 */
   principal?: "true" | "false";
   /** 页码。 */
@@ -97,6 +99,7 @@ export function readSearch(
     max: firstParam(params.max),
     categoryIds: listParam(params.category),
     accountIds: listParam(params.accountId),
+    memberProfileIds: listParam(params.member),
     principal: principalOf(params.principal),
     page: pageOf(params.page),
   };
@@ -105,7 +108,8 @@ export function readSearch(
 /**
  * 接口的查询串（设计 2.3）：`keyword`、`dateFrom`、`dateTo`、`type`（每个值
  * 一项）、`amountMin`、`amountMax`、`categoryId`（每个值一项）、`accountId`
- * （每个值一项）、`principal`、`page`、`pageSize`；为空的项不出现。
+ * （每个值一项）、`memberProfileId`（每个值一项，设计 4.7）、`principal`、
+ * `page`、`pageSize`；为空的项不出现。
  */
 export function toApiQuery(
   search: TransactionSearch,
@@ -137,6 +141,9 @@ export function toApiQuery(
   }
   for (const accountId of search.accountIds) {
     query.append("accountId", accountId);
+  }
+  for (const memberProfileId of search.memberProfileIds) {
+    query.append("memberProfileId", memberProfileId);
   }
   if (search.principal) {
     query.set("principal", search.principal);
@@ -183,6 +190,9 @@ export function toHref(search: TransactionSearch): string {
   for (const accountId of search.accountIds) {
     query.append("accountId", accountId);
   }
+  for (const memberProfileId of search.memberProfileIds) {
+    query.append("member", memberProfileId);
+  }
   if (search.principal) {
     query.set("principal", search.principal);
   }
@@ -209,6 +219,7 @@ export function hasUserFilter(search: TransactionSearch): boolean {
     search.max !== undefined ||
     search.categoryIds.length > 0 ||
     search.accountIds.length > 0 ||
+    search.memberProfileIds.length > 0 ||
     search.principal !== undefined
   );
 }

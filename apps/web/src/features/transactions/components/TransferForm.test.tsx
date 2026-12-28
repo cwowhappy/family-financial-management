@@ -55,6 +55,7 @@ function aLedger(): LedgerResponse {
     icon: "wallet",
     baseCurrency: "CNY",
     enabledCurrencies: ["CNY"],
+    familyId: null,
     createdAt: "2026-12-27T08:00:00Z",
   };
 }
@@ -87,6 +88,7 @@ function theDefaults(): TransactionDefaultsResponse {
     expense: { accountId: ACCOUNT_A_ID, categoryId: null },
     income: { accountId: null, categoryId: null },
     transfer: { accountId: ACCOUNT_A_ID },
+    memberProfileId: null,
   };
 }
 

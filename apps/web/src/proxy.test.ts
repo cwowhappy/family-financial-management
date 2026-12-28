@@ -72,9 +72,29 @@ describe("逐请求的 CSP（WEB-U16）", () => {
 
   it("请求头里有当前的路径", () => {
     vi.stubEnv("NODE_ENV", "production");
-    const response = proxy(makeRequest("/settings/account?tab=sessions"));
+    const response = proxy(makeRequest("/settings/account"));
     expect(forwardedRequestHeaders(response).get("x-pathname")).toBe(
       "/settings/account",
     );
+  });
+});
+
+describe("x-pathname 带上查询串（WEB-U45）", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("带查询串的请求写进请求头的是路径加查询串", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const response = proxy(makeRequest("/join?code=ABCDEFGH"));
+    expect(forwardedRequestHeaders(response).get("x-pathname")).toBe(
+      "/join?code=ABCDEFGH",
+    );
+  });
+
+  it("没有查询串的照旧只有路径", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const response = proxy(makeRequest("/family"));
+    expect(forwardedRequestHeaders(response).get("x-pathname")).toBe("/family");
   });
 });

@@ -88,6 +88,11 @@ export type CreateCategoryRequest = {
     type: 'INCOME' | 'EXPENSE';
 };
 
+export type CreateFamilyRequest = {
+    avatar?: string;
+    name: string;
+};
+
 export type CreateTagRequest = {
     name: string;
 };
@@ -96,7 +101,27 @@ export type CurrentLedgerResponse = {
     currentLedgerId: string;
 };
 
+export type DissolveFamilyRequest = {
+    name: string;
+};
+
+export type DissolveFamilyResponse = unknown;
+
 export type EmptyResponse = unknown;
+
+export type FamilyResponse = {
+    avatar: string;
+    createdAt: string;
+    id: string;
+    ledgerId: string;
+    memberCount: number;
+    myMembershipId: string;
+    myRole: 'ADMIN' | 'MEMBER' | 'READ_ONLY';
+    name: string;
+    profileCount: number;
+    status: 'ACTIVE' | 'DISSOLVED';
+    updatedAt: string;
+};
 
 export type HealthResponse = {
     service: string;
@@ -104,8 +129,44 @@ export type HealthResponse = {
     version: string;
 };
 
+export type InvitationAcceptRequest = {
+    code: string;
+    newProfile?: NewMemberProfileRequest;
+    profileId?: string;
+};
+
+export type InvitationAcceptResponse = {
+    familyId: string;
+    ledgerId: string;
+};
+
+export type InvitationCheckResponse = {
+    expiresAt: string;
+    familyName: string;
+    unboundProfiles: Array<InvitationProfileResponse>;
+};
+
+export type InvitationCodeRequest = {
+    code: string;
+};
+
+export type InvitationProfileResponse = {
+    id: string;
+    name: string;
+    relationship: 'SELF' | 'SPOUSE' | 'CHILD' | 'PARENT' | 'SIBLING' | 'OTHER';
+};
+
+export type InvitationResponse = {
+    code: string;
+    createdAt: string;
+    expiresAt: string;
+    id: string;
+    status: 'ACTIVE' | 'USED' | 'INVALID';
+};
+
 export type LedgerListResponse = {
     currentLedgerId: string;
+    fellBackToPersonal: boolean;
     items: Array<LedgerResponse>;
 };
 
@@ -113,6 +174,7 @@ export type LedgerResponse = {
     baseCurrency: string;
     createdAt: string;
     enabledCurrencies: Array<string>;
+    familyId: string | null;
     icon: string;
     id: string;
     name: string;
@@ -125,8 +187,60 @@ export type LoginRequest = {
     username: string;
 };
 
+export type MemberProfileListResponse = {
+    items: Array<MemberProfileResponse>;
+};
+
+export type MemberProfileMemberResponse = {
+    nickname: string;
+    userId: string;
+    username: string;
+};
+
+export type MemberProfileRequest = {
+    birthDate?: string;
+    name: string;
+    relationship?: 'SELF' | 'SPOUSE' | 'CHILD' | 'PARENT' | 'SIBLING' | 'OTHER';
+};
+
+export type MemberProfileResponse = {
+    birthDate: string | null;
+    createdAt: string;
+    id: string;
+    member: MemberProfileMemberResponse | null;
+    name: string;
+    relationship: 'SELF' | 'SPOUSE' | 'CHILD' | 'PARENT' | 'SIBLING' | 'OTHER';
+    status: 'ACTIVE' | 'ARCHIVED';
+    updatedAt: string;
+};
+
+export type MembershipListResponse = {
+    items: Array<MembershipResponse>;
+};
+
+export type MembershipProfileResponse = {
+    id: string;
+    name: string;
+};
+
+export type MembershipResponse = {
+    id: string;
+    joinMethod: 'CREATED' | 'INVITED';
+    joinedAt: string;
+    nickname: string;
+    profile: MembershipProfileResponse | null;
+    role: 'ADMIN' | 'MEMBER' | 'READ_ONLY';
+    userId: string;
+    username: string;
+};
+
 export type MergeCategoryRequest = {
     targetId: string;
+};
+
+export type NewMemberProfileRequest = {
+    name: string;
+    relationship?: 'SELF' | 'SPOUSE' | 'CHILD' | 'PARENT' | 'SIBLING' | 'OTHER';
 };
 
 export type RecordTransactionRequest = {
@@ -134,6 +248,7 @@ export type RecordTransactionRequest = {
     amount: string;
     categoryId?: string;
     fromAccountId?: string;
+    memberProfileId?: string;
     note?: string;
     toAccountId?: string;
     transactionDate: string;
@@ -179,6 +294,7 @@ export type TagResponse = {
 export type TransactionDefaultsResponse = {
     expense: CategoryDefaults;
     income: CategoryDefaults;
+    memberProfileId: string | null;
     transfer: TransferDefaults;
 };
 
@@ -204,6 +320,8 @@ export type TransactionResponse = {
     id: string;
     isPrincipalFlow: boolean;
     ledgerId: string;
+    memberProfileId: string | null;
+    memberProfileName: string | null;
     note: string | null;
     principalAmount: string | null;
     source: 'MANUAL' | 'RECURRING_BILL' | 'INVESTMENT_INCOME' | 'INSURANCE_PREMIUM' | 'LOAN_REGISTRATION' | 'BORROWING_REGISTRATION' | 'IMPORT' | 'CROSS_LEDGER' | 'LOAN_REPAYMENT_OFFSET';
@@ -212,6 +330,10 @@ export type TransactionResponse = {
     transactionDate: string;
     type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
     updatedAt: string;
+};
+
+export type TransferAdminRequest = {
+    membershipId: string;
 };
 
 export type TransferDefaults = {
@@ -238,6 +360,11 @@ export type UpdateCategoryRequest = {
     parentId?: string;
     passiveIncome?: boolean;
     principalFlow?: boolean;
+};
+
+export type UpdateFamilyRequest = {
+    avatar?: string;
+    name: string;
 };
 
 export type UpdateTagRequest = {
@@ -334,6 +461,274 @@ export type RevokeResponses = {
 
 export type RevokeResponse = RevokeResponses[keyof RevokeResponses];
 
+export type CreateFamilyData = {
+    body: CreateFamilyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families';
+};
+
+export type CreateFamilyResponses = {
+    /**
+     * 建好的家庭
+     */
+    201: FamilyResponse;
+};
+
+export type CreateFamilyResponse = CreateFamilyResponses[keyof CreateFamilyResponses];
+
+export type GetCurrentFamilyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current';
+};
+
+export type GetCurrentFamilyResponses = {
+    /**
+     * OK
+     */
+    200: FamilyResponse;
+};
+
+export type GetCurrentFamilyResponse = GetCurrentFamilyResponses[keyof GetCurrentFamilyResponses];
+
+export type UpdateFamilyData = {
+    body: UpdateFamilyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current';
+};
+
+export type UpdateFamilyResponses = {
+    /**
+     * OK
+     */
+    200: FamilyResponse;
+};
+
+export type UpdateFamilyResponse = UpdateFamilyResponses[keyof UpdateFamilyResponses];
+
+export type TransferFamilyAdminData = {
+    body: TransferAdminRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current/admin';
+};
+
+export type TransferFamilyAdminResponses = {
+    /**
+     * OK
+     */
+    200: FamilyResponse;
+};
+
+export type TransferFamilyAdminResponse = TransferFamilyAdminResponses[keyof TransferFamilyAdminResponses];
+
+export type DissolveFamilyData = {
+    body: DissolveFamilyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current/dissolve';
+};
+
+export type DissolveFamilyResponses = {
+    /**
+     * OK
+     */
+    200: DissolveFamilyResponse;
+};
+
+export type DissolveFamilyResponse2 = DissolveFamilyResponses[keyof DissolveFamilyResponses];
+
+export type IssueFamilyInvitationData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current/invitations';
+};
+
+export type IssueFamilyInvitationResponses = {
+    /**
+     * 生成的邀请
+     */
+    201: InvitationResponse;
+};
+
+export type IssueFamilyInvitationResponse = IssueFamilyInvitationResponses[keyof IssueFamilyInvitationResponses];
+
+export type GetActiveFamilyInvitationData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current/invitations/active';
+};
+
+export type GetActiveFamilyInvitationResponses = {
+    /**
+     * OK
+     */
+    200: InvitationResponse;
+};
+
+export type GetActiveFamilyInvitationResponse = GetActiveFamilyInvitationResponses[keyof GetActiveFamilyInvitationResponses];
+
+export type ListMemberProfilesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/api/v1/families/current/member-profiles';
+};
+
+export type ListMemberProfilesResponses = {
+    /**
+     * OK
+     */
+    200: MemberProfileListResponse;
+};
+
+export type ListMemberProfilesResponse = ListMemberProfilesResponses[keyof ListMemberProfilesResponses];
+
+export type CreateMemberProfileData = {
+    body: MemberProfileRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current/member-profiles';
+};
+
+export type CreateMemberProfileResponses = {
+    /**
+     * 建好的档案
+     */
+    201: MemberProfileResponse;
+};
+
+export type CreateMemberProfileResponse = CreateMemberProfileResponses[keyof CreateMemberProfileResponses];
+
+export type DeleteMemberProfileData = {
+    body?: never;
+    path: {
+        profileId: string;
+    };
+    query?: never;
+    url: '/api/v1/families/current/member-profiles/{profileId}';
+};
+
+export type DeleteMemberProfileResponses = {
+    /**
+     * 档案已删除，没有返回的内容
+     */
+    204: void;
+};
+
+export type DeleteMemberProfileResponse = DeleteMemberProfileResponses[keyof DeleteMemberProfileResponses];
+
+export type UpdateMemberProfileData = {
+    body: MemberProfileRequest;
+    path: {
+        profileId: string;
+    };
+    query?: never;
+    url: '/api/v1/families/current/member-profiles/{profileId}';
+};
+
+export type UpdateMemberProfileResponses = {
+    /**
+     * OK
+     */
+    200: MemberProfileResponse;
+};
+
+export type UpdateMemberProfileResponse = UpdateMemberProfileResponses[keyof UpdateMemberProfileResponses];
+
+export type ArchiveMemberProfileData = {
+    body?: never;
+    path: {
+        profileId: string;
+    };
+    query?: never;
+    url: '/api/v1/families/current/member-profiles/{profileId}/archive';
+};
+
+export type ArchiveMemberProfileResponses = {
+    /**
+     * OK
+     */
+    200: MemberProfileResponse;
+};
+
+export type ArchiveMemberProfileResponse = ArchiveMemberProfileResponses[keyof ArchiveMemberProfileResponses];
+
+export type UnarchiveMemberProfileData = {
+    body?: never;
+    path: {
+        profileId: string;
+    };
+    query?: never;
+    url: '/api/v1/families/current/member-profiles/{profileId}/unarchive';
+};
+
+export type UnarchiveMemberProfileResponses = {
+    /**
+     * OK
+     */
+    200: MemberProfileResponse;
+};
+
+export type UnarchiveMemberProfileResponse = UnarchiveMemberProfileResponses[keyof UnarchiveMemberProfileResponses];
+
+export type ListMembershipsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current/memberships';
+};
+
+export type ListMembershipsResponses = {
+    /**
+     * OK
+     */
+    200: MembershipListResponse;
+};
+
+export type ListMembershipsResponse = ListMembershipsResponses[keyof ListMembershipsResponses];
+
+export type LeaveFamilyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/families/current/memberships/me';
+};
+
+export type LeaveFamilyResponses = {
+    /**
+     * 已退出家庭，没有返回的内容
+     */
+    204: void;
+};
+
+export type LeaveFamilyResponse = LeaveFamilyResponses[keyof LeaveFamilyResponses];
+
+export type RemoveFamilyMemberData = {
+    body?: never;
+    path: {
+        membershipId: string;
+    };
+    query?: never;
+    url: '/api/v1/families/current/memberships/{membershipId}';
+};
+
+export type RemoveFamilyMemberResponses = {
+    /**
+     * 成员已移除，没有返回的内容
+     */
+    204: void;
+};
+
+export type RemoveFamilyMemberResponse = RemoveFamilyMemberResponses[keyof RemoveFamilyMemberResponses];
+
 export type HealthData = {
     body?: never;
     path?: never;
@@ -349,6 +744,38 @@ export type HealthResponses = {
 };
 
 export type HealthResponse2 = HealthResponses[keyof HealthResponses];
+
+export type AcceptInvitationData = {
+    body: InvitationAcceptRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/invitations/accept';
+};
+
+export type AcceptInvitationResponses = {
+    /**
+     * OK
+     */
+    200: InvitationAcceptResponse;
+};
+
+export type AcceptInvitationResponse = AcceptInvitationResponses[keyof AcceptInvitationResponses];
+
+export type CheckInvitationData = {
+    body: InvitationCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/invitations/check';
+};
+
+export type CheckInvitationResponses = {
+    /**
+     * OK
+     */
+    200: InvitationCheckResponse;
+};
+
+export type CheckInvitationResponse = CheckInvitationResponses[keyof CheckInvitationResponses];
 
 export type ListData = {
     body?: never;
@@ -731,6 +1158,7 @@ export type ListTransactionsData = {
     query?: {
         accountId?: Array<string>;
         categoryId?: Array<string>;
+        memberProfileId?: Array<string>;
         type?: Array<'INCOME' | 'EXPENSE' | 'TRANSFER'>;
         keyword?: string;
         dateFrom?: string;

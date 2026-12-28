@@ -90,6 +90,7 @@ function mockFetches(): void {
         expense: { accountId: ACCOUNT_B_ID, categoryId: CATEGORY_TRAFFIC_ID },
         income: { accountId: null, categoryId: null },
         transfer: { accountId: ACCOUNT_A_ID },
+        memberProfileId: null,
       };
       return defaults;
     }

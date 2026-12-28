@@ -62,6 +62,7 @@ function aLedger(): LedgerResponse {
     icon: "wallet",
     baseCurrency: "CNY",
     enabledCurrencies: ["CNY"],
+    familyId: null,
     createdAt: "2026-12-27T08:00:00Z",
   };
 }
@@ -147,6 +148,7 @@ function theDefaults(): TransactionDefaultsResponse {
     expense: { accountId: ACCOUNT_B_ID, categoryId: CATEGORY_TRAFFIC_ID },
     income: { accountId: null, categoryId: null },
     transfer: { accountId: ACCOUNT_A_ID },
+    memberProfileId: null,
   };
 }
 
@@ -275,6 +277,7 @@ describe("记一笔表单（WEB-U05、WEB-U06）", () => {
           expense: { accountId: ACCOUNT_B_ID, categoryId: null },
           income: { accountId: null, categoryId: null },
           transfer: { accountId: ACCOUNT_A_ID },
+          memberProfileId: null,
         },
       }),
     );
@@ -305,6 +308,7 @@ describe("记一笔表单（WEB-U05、WEB-U06）", () => {
           expense: { accountId: null, categoryId: null },
           income: { accountId: null, categoryId: null },
           transfer: { accountId: null },
+          memberProfileId: null,
         },
       }),
     );

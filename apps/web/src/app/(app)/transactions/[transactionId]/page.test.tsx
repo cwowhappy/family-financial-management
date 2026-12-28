@@ -62,6 +62,7 @@ function stubDetailRequests(): void {
     if (path === "/ledgers") {
       const ledgers: LedgerListResponse = {
         currentLedgerId: LEDGER_ID,
+        fellBackToPersonal: false,
         items: [aLedger()],
       };
       return ledgers;

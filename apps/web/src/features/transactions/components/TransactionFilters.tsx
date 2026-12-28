@@ -138,15 +138,21 @@ export function TransactionFilters({
       form={form}
       layout="vertical"
       onFinish={(values) => {
+        // 两个日期都清空、又没勾“全部日期”时视同勾了（F3-U03，决策 17）：
+        // 提交时把勾打上，地址写 range=all，按全部日期查询，不再变回本月
+        const allDates = values.allDates || (!values.from && !values.to);
+        if (allDates !== values.allDates) {
+          form.setFieldValue("allDates", true);
+        }
         // 条件写进地址、页码回到第 1 页（WEB-U21：地址里没有 page）；日期
         // 由表单确认过，不算默认日期（写进地址）
         router.push(
           toHref({
             ...search,
             keyword: values.keyword?.trim() || undefined,
-            allDates: values.allDates,
-            from: values.allDates ? undefined : values.from || undefined,
-            to: values.allDates ? undefined : values.to || undefined,
+            allDates,
+            from: allDates ? undefined : values.from || undefined,
+            to: allDates ? undefined : values.to || undefined,
             types: values.types ?? [],
             min: values.min || undefined,
             max: values.max || undefined,

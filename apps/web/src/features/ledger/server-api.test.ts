@@ -2,7 +2,7 @@
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
-import { currentLedgerId } from "./server-api";
+import { currentLedger, currentLedgerId } from "./server-api";
 
 // 服务端取数要读请求的 Cookie，这里把 next/headers 换成替身
 const cookies = vi.hoisted(() => vi.fn());
@@ -23,6 +23,7 @@ function aLedgerList(
 ): LedgerListResponse {
   return {
     currentLedgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
+    fellBackToPersonal: false,
     items: [
       {
         id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
@@ -32,6 +33,7 @@ function aLedgerList(
         icon: "wallet",
         baseCurrency: "CNY",
         enabledCurrencies: ["CNY"],
+        familyId: null,
         createdAt: "2026-12-27T08:00:00Z",
       },
     ],
@@ -81,5 +83,20 @@ describe("服务端取当前账本的标识", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(currentLedgerId()).rejects.toThrow("当前账本");
+  });
+
+  it("currentLedger 返回账本列表里标成当前的那一项（页面按它的类型决定有没有“成员”）", async () => {
+    vi.stubEnv("API_INTERNAL_URL", "http://api:8080");
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify(aLedgerList()), { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const ledger = await currentLedger();
+    expect(ledger.id).toBe("0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e");
+    expect(ledger.type).toBe("PERSONAL");
+    expect(sentRequest(fetchMock)).toBe("http://api:8080/api/v1/ledgers");
   });
 });

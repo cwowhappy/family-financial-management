@@ -33,6 +33,25 @@ export function aLedger(
     icon: "wallet",
     baseCurrency: "CNY",
     enabledCurrencies: ["CNY"],
+    familyId: null,
+    createdAt: "2026-12-27T08:00:00Z",
+    ...overrides,
+  };
+}
+
+/** 造一个当前的家庭账本（切换器、回退提示和首页的测试用，照 `aLedger` 的写法）。 */
+export function aFamilyLedger(
+  overrides: Partial<LedgerResponse> = {},
+): LedgerResponse {
+  return {
+    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4f",
+    name: "张家",
+    type: "FAMILY",
+    status: "ACTIVE",
+    icon: "team",
+    baseCurrency: "CNY",
+    enabledCurrencies: ["CNY"],
+    familyId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
     createdAt: "2026-12-27T08:00:00Z",
     ...overrides,
   };

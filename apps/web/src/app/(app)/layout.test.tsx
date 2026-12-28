@@ -45,6 +45,7 @@ function aUser(overrides: Partial<UserResponse> = {}): UserResponse {
 function aLedgerList(): LedgerListResponse {
   return {
     currentLedgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
+    fellBackToPersonal: false,
     items: [
       {
         id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
@@ -54,6 +55,29 @@ function aLedgerList(): LedgerListResponse {
         icon: "wallet",
         baseCurrency: "CNY",
         enabledCurrencies: ["CNY"],
+        familyId: null,
+        createdAt: "2026-12-27T08:00:00Z",
+      },
+    ],
+  };
+}
+
+/** 个人账本和家庭账本两项的账本列表，当前是个人账本。 */
+function aTwoLedgerList(): LedgerListResponse {
+  return {
+    currentLedgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
+    fellBackToPersonal: false,
+    items: [
+      ...aLedgerList().items,
+      {
+        id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4f",
+        name: "张家",
+        type: "FAMILY",
+        status: "ACTIVE",
+        icon: "team",
+        baseCurrency: "CNY",
+        enabledCurrencies: ["CNY"],
+        familyId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
         createdAt: "2026-12-27T08:00:00Z",
       },
     ],
@@ -143,5 +167,15 @@ describe("登录后的布局（WEB-U17、WEB-U18）", () => {
     expect(screen.getByRole("link", { name: "设置" })).toBeInTheDocument();
     expect(screen.getByText("我的账本")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "爱丽丝" })).toBeInTheDocument();
+  });
+
+  it("账本列表两项时布局把列表交给外壳，页头是切换器（设计 4.5）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    serverRequest.mockResolvedValue(aTwoLedgerList());
+    await renderLayout();
+
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    // 选中项是当前的个人账本
+    expect(screen.getByText("我的账本")).toBeInTheDocument();
   });
 });

@@ -161,6 +161,45 @@ describe("流水筛选栏（WEB-U21）", () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/transactions?range=all");
   });
+
+  it("两个日期都清空、没勾“全部日期”，点“查询”：视同勾了——把勾打上，地址是 /transactions?range=all（F3-U03）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText("开始日期"));
+    await user.clear(screen.getByLabelText("结束日期"));
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    // 不再变回本月：地址写 range=all，不带 from、to（没有别的条件时就是它）
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/transactions?range=all");
+    // 提交时把“全部日期”的勾打上（表单状态）
+    expect(screen.getByLabelText("全部日期")).toBeChecked();
+  });
+
+  it("只清了一个日期、没勾“全部日期”：不带清空的那个照常提交，不视同全部日期", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText("结束日期"));
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/transactions?from=2027-01-01");
+    expect(screen.getByLabelText("全部日期")).not.toBeChecked();
+  });
 });
 
 describe("流水筛选栏（WEB-U22）", () => {

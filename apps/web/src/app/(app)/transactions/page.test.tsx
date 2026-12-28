@@ -60,6 +60,7 @@ function stubThreeRequests(
     if (path === "/ledgers") {
       const ledgers: LedgerListResponse = {
         currentLedgerId: LEDGER_ID,
+        fellBackToPersonal: false,
         items: [aLedger()],
       };
       return ledgers;
@@ -266,6 +267,7 @@ describe("流水列表页", () => {
     ]);
     const ledgers: LedgerListResponse = {
       currentLedgerId: LEDGER_ID,
+      fellBackToPersonal: false,
       items: [aLedger()],
     };
     serverRequest.mockImplementation(async (path: string) => {
