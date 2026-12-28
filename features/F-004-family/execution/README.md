@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 7 个，共 19 个 |
+| 整体进度 | 已完成 8 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -174,4 +174,21 @@
   6. `FamilyRepositoryTest` 加了 `@Import(TestClockConfig.class)`：次序用例要拨时钟，那个类里现有的用例时间都取自注入的时钟。
   7. 写方法的响应里绑定的档案也带 `member`（设计 2.3 节“没有绑定时为空”），用例没有钉这一格。
 - **留给后面的任务**：PROF-I13 里响应的 `memberProfileName`（Task 9）；PROF-I22（Task 8）。
+- **遗留的问题**：无。
+
+### Task 8：邀请：生成、查看、校验、接受
+
+- **执行人**：实现它的子代理；另两个子代理评审（一路看主代码、聚合的改动和契约，一路把用例逐格对着测试核）。
+- **时间**：2026-12-29。
+- **提交**：`17f9b5c` `feat(api): 加上邀请的生成、查看、校验和接受`；评审后补用例和一处规范化 `8598293` `test(api): 补上换生成器的邀请用例和接受邀请时已是成员的分支`。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew test --tests '…family.*' --tests '…ledger.*' --tests '…shared.api.*'` 426 条通过、`./gradlew exportOpenApi`、`./gradlew spotlessApply check` 通过（实现者）。先拿到红：生成器的单元用例编译不过（类还不存在）；集成用例写完、实现还没写时 35 条失败都是 404。按计划的要求，先用“作废和新增放在同一步”的写法跑 INV-I05，实证撞了 `ux_invitations_family_active`（500），样本在报告里，再改成两步保存。控制者在最终的提交上独立跑 `./gradlew cleanTest spotlessCheck check` 通过：119 个测试类、1373 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`InvitationCodeGeneratorTest`（INV-U01、U02）、`InvitationEndpointsIntegrationTest`（INV-I01 到 I36、PROF-I22、PER-I15 的第三段、一条本家庭成员接受自家邀请的）、`InvitationConcurrencyIntegrationTest`（INV-I31、I32）、`InvitationControllerValidationTest`、`FamilyTest` 加聚合两步保存的单元用例；`FamilyTransferAndDissolveEndpointsIntegrationTest` 补上 Task 6 留下的三段；`FamilyEndpointsIntegrationTest` 的两张清单各加邀请的行。
+- **评审结果**：一轮修复后通过。两路都指出一条重要：INV-I08（换生成器的替身、第一次返回库里已有的码）没有写用例，`InvitationService` 查重重试的分支因此没有测试走到（补上，`8598293`）。主代码那一路另有轻微 4：规范化里 `toUpperCase()` 没带 `Locale.ROOT`（顺手改）；`accept` 在锁下重判时对本家庭成员的 `ACC_ALREADY_MEMBER` 分支没有用例（补一条，`8598293`）；10 个成员、20 个档案的上限常量在服务、聚合、`MemberProfileService` 三处各存一份（留给整条分支的评审）；报告里两处笔误（已更正）。测试那一路另有轻微 2：PROF-I22 的“接受之后取列表”只查了库（补经接口取列表，`8598293`）；INV-I16、I27 造“已使用”的码时按状态取全局最新的一条（断言不依赖是哪一条，不改）。
+- **和计划不一致的地方及原因**：
+  1. 聚合的 `Family.issueInvitation` 拆成 `beginInvitationIssue`（操作人是管理员、人数没到上限、作废现有的有效邀请）和 `completeInvitationIssue`（加一条新的）两个方法，原方法保留为依次调这两个：应用服务要在两步之间 `saveAndFlush`（设计 1.2 节末段），合在一个方法里插不进刷新。
+  2. `accept` 的次序是接受邀请、保存家庭并刷出、绑定档案保存、切换账本：控制者的任务说明把“绑定档案、保存档案”写在“保存家庭”之前，那样档案的插入会先于成员关系的插入、撞 `fk_member_profiles_membership_id`。实现者的次序是对的。
+  3. 新建档案直接用聚合建（`MemberProfile.create` 加 `bind`），不经 `MemberProfileService.create`：后者要按当前用户再找家庭、再锁一次行，而这时成员关系刚插入。
+  4. 多了 `InvitationProfileResponse`（`unboundProfiles` 的项）；`InvitationAcceptRequest` 的 `profileId`、`newProfile` 是可空引用。
+  5. 满员家庭挂着有效邀请的前置（INV-I19、I29）用 SQL `INSERT` 造：满员之后聚合的公开方法造不出这个状态（和 Task 5 用 `UPDATE` 造已解散的家庭同类）。
+  6. 夹具 `TestFamilies` 的 `addMember`、`issueInvitation` 内部改成两步保存，签名不变。
+- **留给后面的任务**：`InvitationAcceptRequest` 的两个可选字段在前端生成的类型（Task 15）。
 - **遗留的问题**：无。
