@@ -3,7 +3,9 @@ package io.github.cwowhappy.familyfinance.family.application;
 import io.github.cwowhappy.familyfinance.account.application.AuditLogService;
 import io.github.cwowhappy.familyfinance.account.application.UserService;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
+import io.github.cwowhappy.familyfinance.bookkeeping.application.LedgerDataPurgeService;
 import io.github.cwowhappy.familyfinance.family.application.dto.CreateFamilyRequest;
+import io.github.cwowhappy.familyfinance.family.application.dto.DissolveFamilyRequest;
 import io.github.cwowhappy.familyfinance.family.application.dto.FamilyResponse;
 import io.github.cwowhappy.familyfinance.family.application.dto.MembershipListResponse;
 import io.github.cwowhappy.familyfinance.family.application.dto.MembershipProfileResponse;
@@ -41,14 +43,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 家庭的应用服务（FS-ACC-03、FS-ACC-05、FS-ACC-08 的创建、当前、修改、成员列表、移除成员和退出； 设计 1.2 节）：转让和解散在后面任务。
+ * 家庭的应用服务（FS-ACC-03、FS-ACC-05、FS-ACC-08 的创建、当前、修改、成员列表、移除成员、退出、 转让管理员和解散；设计 1.2 节）：邀请的生成和查看在后面任务。
  *
  * <p>每个公开方法第一行都是权限判定（设计 2.7 节）：服务端按当前的用户找家庭—— 一个用户同时最多在一个家庭里（BR-01），没有状态正常的成员关系是 404， 响应里没有任何数据；
  * 成员（不是管理员）调只有管理员能做的操作是 403。路径里没有家庭的标识（决策 04）， 请求根本指不到别人的家庭；路径里的成员关系标识不在本家庭时是 404，不区分“不存在”和“在别的家庭”。
  * 聚合里抛的 {@code FamilyException}（业务规则，一律 422）是聚合的第二道保险。
  *
  * <p>事务的边界在公开方法上（代码规范 3.8）；写的操作先 {@link FamilyRepository#findForUpdate} 锁家庭的行， 锁完再读聚合、再检查、再改（决策
- * 01；设计 1.7 节），锁的次序固定：家庭的行在最前，之后才是成员档案、账本的数据。 创建家庭不审计；移除成员审计“移除成员”（FAM-I27），成员退出不在审计清单里（FAM-I31）。
+ * 01；设计 1.7 节），锁的次序固定：家庭的行在最前，之后才是成员档案、账本的数据。 创建家庭不审计；移除成员审计“移除成员”（FAM-I27），成员退出不在审计清单里（FAM-I31）；
+ * 转让管理员、解散家庭各审计一条（FAM-I37、FAM-I44）。解散在同一个事务里由这里编排清数据（决策 06）， 次序照设计 3.3 节：聚合改状态 → 清账本的数据 → 删档案 →
+ * 账本置为已删除 → 审计。
  */
 @Service
 public class FamilyService {
@@ -60,6 +64,8 @@ public class FamilyService {
   private final LedgerService ledgerService;
 
   private final LedgerSelectionService ledgerSelection;
+
+  private final LedgerDataPurgeService ledgerDataPurge;
 
   private final UserService userService;
 
@@ -75,6 +81,7 @@ public class FamilyService {
       MemberProfileRepository memberProfiles,
       LedgerService ledgerService,
       LedgerSelectionService ledgerSelection,
+      LedgerDataPurgeService ledgerDataPurge,
       UserService userService,
       AuditLogService auditLogs,
       UuidV7Generator idGenerator,
@@ -83,6 +90,7 @@ public class FamilyService {
     this.memberProfiles = memberProfiles;
     this.ledgerService = ledgerService;
     this.ledgerSelection = ledgerSelection;
+    this.ledgerDataPurge = ledgerDataPurge;
     this.userService = userService;
     this.auditLogs = auditLogs;
     this.idGenerator = idGenerator;
@@ -265,6 +273,71 @@ public class FamilyService {
           memberProfiles.save(profile);
         });
     families.save(family);
+  }
+
+  /**
+   * 转让管理员（FS-ACC-05 处理逻辑第 3 步，FAM-I33 到 I37）：先锁家庭的行再判角色（不是管理员 403）； 接任的不是本家庭里状态正常的成员关系是 404（设计 2.7
+   * 节：不区分“不存在”和“在别的家庭”）。 转让在聚合里做（只有一位成员时是 {@code ACC_ADMIN_TRANSFER_LAST_MEMBER}，接任自己不是状态正常的成员时是
+   * {@code ACC_ADMIN_TRANSFER_TARGET_INVALID}，作废有效邀请也在聚合里——需求 12）； 审计“转让管理员”（FAM-I37）。返回和 {@code
+   * current} 同形状的响应，{@code myRole} 已经是 {@code MEMBER}。
+   *
+   * @param userId 当前的用户（操作人）
+   * @param membershipId 接任的成员关系的标识
+   * @param client 发起请求的客户端（审计用）
+   * @return 转让之后的家庭
+   */
+  @Transactional
+  public FamilyResponse transferAdmin(UUID userId, UUID membershipId, ClientInfo client) {
+    UUID familyId = currentFamilyIdOf(userId);
+    Family family = families.findForUpdate(familyId).orElseThrow(() -> missingFamily(familyId));
+    FamilyMembership myMembership = family.requireActiveMembership(userId);
+    requireAdmin(myMembership);
+    // 接任的：在本家庭状态正常的成员关系里按标识找，找不到是 404（设计 2.7 节）
+    UUID successorId =
+        family.activeMemberships().stream()
+            .filter(candidate -> candidate.getId().equals(membershipId))
+            .findFirst()
+            .orElseThrow(() -> notFound("要接任的成员不在家庭里：" + membershipId))
+            .getId();
+    Instant now = Instant.now(clock);
+    family.transferAdmin(userId, successorId, now);
+    families.save(family);
+    auditLogs.recordFamilyAdminTransferred(userId, familyId, client, now);
+    return toFamilyResponse(
+        family, family.requireActiveMembership(userId), familyLedgerIdOf(familyId));
+  }
+
+  /**
+   * 解散家庭（FS-ACC-09 处理逻辑，FAM-I39 到 I45）：先锁家庭的行再判角色（不是管理员 403）； 输入的名称去掉首尾空白后和家庭名称不一样是 {@code
+   * ACC_DISSOLVE_NAME_MISMATCH}（FAM-I39：多一个空格也算对）。
+   * 家庭的状态变化在聚合里做（成员关系全部结束、有效邀请作废），数据的物理删除由这里在同一个事务里编排（决策 06）， 次序照设计 3.3 节：清账本的数据（交易 → 账户 → 分类 →
+   * 标签，含已删除还没清除的）→ 删家庭的全部档案（批量删除，绕过持久化上下文，这条事务里不再读这个家庭的档案）→ 账本置为已删除； 审计“解散家庭”（FAM-I44）。响应是空对象
+   * {@code {}}（{@link
+   * io.github.cwowhappy.familyfinance.family.application.dto.DissolveFamilyResponse
+   * DissolveFamilyResponse}），由 Controller 返回。
+   *
+   * @param userId 当前的用户（操作人）
+   * @param request 请求（输入的家庭名称）
+   * @param client 发起请求的客户端（审计用）
+   */
+  @Transactional
+  public void dissolve(UUID userId, DissolveFamilyRequest request, ClientInfo client) {
+    UUID familyId = currentFamilyIdOf(userId);
+    Family family = families.findForUpdate(familyId).orElseThrow(() -> missingFamily(familyId));
+    FamilyMembership myMembership = family.requireActiveMembership(userId);
+    requireAdmin(myMembership);
+    if (!request.name().trim().equals(family.getName())) {
+      throw new FamilyException(FamilyErrorCode.ACC_DISSOLVE_NAME_MISMATCH, "输入的家庭名称不对，请核对后再解散");
+    }
+    Instant now = Instant.now(clock);
+    family.dissolve(userId, now);
+    families.save(family);
+    // 家庭账本的标识在清数据之前取：创建家庭时一定建了账本，取不到说明数据出了问题
+    UUID ledgerId = familyLedgerIdOf(familyId);
+    ledgerDataPurge.purge(ledgerId);
+    memberProfiles.deleteByFamilyId(familyId);
+    ledgerService.markDeleted(ledgerId, now);
+    auditLogs.recordFamilyDissolved(userId, familyId, client, now);
   }
 
   /** 当前用户的家庭聚合（读的方法用）：没有状态正常的成员关系是 404；成员关系指向的聚合不在是数据出了问题。 */

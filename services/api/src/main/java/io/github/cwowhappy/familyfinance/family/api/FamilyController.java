@@ -2,8 +2,11 @@ package io.github.cwowhappy.familyfinance.family.api;
 
 import io.github.cwowhappy.familyfinance.family.application.FamilyService;
 import io.github.cwowhappy.familyfinance.family.application.dto.CreateFamilyRequest;
+import io.github.cwowhappy.familyfinance.family.application.dto.DissolveFamilyRequest;
+import io.github.cwowhappy.familyfinance.family.application.dto.DissolveFamilyResponse;
 import io.github.cwowhappy.familyfinance.family.application.dto.FamilyResponse;
 import io.github.cwowhappy.familyfinance.family.application.dto.MembershipListResponse;
+import io.github.cwowhappy.familyfinance.family.application.dto.TransferAdminRequest;
 import io.github.cwowhappy.familyfinance.family.application.dto.UpdateFamilyRequest;
 import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
@@ -24,12 +27,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 家庭的接口（FS-ACC-03、FS-ACC-05、FS-ACC-08，设计 2.1 节）：创建、当前、修改、成员列表、移除成员和退出。 转让和解散在后面任务；邀请的生成和查看也在后面任务。
+ * 家庭的接口（FS-ACC-03、FS-ACC-05、FS-ACC-08，设计 2.1 节）：创建、当前、修改、成员列表、移除成员、退出、 转让管理员和解散。邀请的生成和查看在后面任务。
  *
  * <p>路径里没有家庭的标识（决策 04）：家庭用“当前用户的家庭”指代——一个用户同时最多在一个家庭里（BR-01）， 服务端按当前的用户找（权限的校验在应用服务里判，设计 2.7
  * 节）。没有状态正常的成员关系是 404， 响应里没有任何数据；成员（不是管理员）调只有管理员能做的操作是 403；路径里的成员关系标识不在本家庭时是 404， 不区分“不存在”和“在别的家庭”。
  *
- * <p>当前的用户由参数解析器按类型接进来（设计 2.4 节）；移除成员要审计，客户端的信息由 Controller 读出来 包成 {@link
+ * <p>当前的用户由参数解析器按类型接进来（设计 2.4 节）；移除成员、转让管理员和解散要审计， 客户端的信息由 Controller 读出来包成 {@link
  * io.github.cwowhappy.familyfinance.shared.application.ClientInfo ClientInfo} 交给应用服务（照 {@code
  * UserController} 的做法）。写接口不要求 {@code Idempotency-Key}： 它们不改资金，重复提交的结果是幂等的或者是一个明确的错误（设计 2.1 节）。
  */
@@ -50,6 +53,12 @@ public class FamilyController {
 
   /** 自己的成员关系（退出家庭）。 */
   public static final String PATH_ME = PATH_MEMBERSHIPS + "/me";
+
+  /** 转让管理员的入口（设计 2.1 节）。 */
+  public static final String PATH_ADMIN = PATH_CURRENT + "/admin";
+
+  /** 解散家庭的入口（设计 2.1 节）。 */
+  public static final String PATH_DISSOLVE = PATH_CURRENT + "/dissolve";
 
   private final FamilyService familyService;
 
@@ -145,5 +154,43 @@ public class FamilyController {
   public ResponseEntity<Void> leave(CurrentUser current) {
     familyService.leave(current.userId());
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * 转让管理员（FS-ACC-05 处理逻辑第 3 步，FAM-I33 到 I38）：只有管理员能转让（GR-05）， 接任的不是本家庭里状态正常的成员关系是 404、只有一位成员是
+   * {@code ACC_ADMIN_TRANSFER_LAST_MEMBER}。 转让会作废现有的有效邀请（需求 12）、审计。
+   *
+   * @param current 当前的用户（操作人）
+   * @param request 请求（接任的成员关系的标识）
+   * @param servletRequest 客户端的信息从这里读（审计用）
+   * @return 转让之后的家庭（操作人的 {@code myRole} 已经是 {@code MEMBER}）
+   */
+  @Operation(operationId = "transferFamilyAdmin")
+  @PutMapping(value = PATH_ADMIN, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public FamilyResponse transferAdmin(
+      CurrentUser current,
+      @Valid @RequestBody TransferAdminRequest request,
+      HttpServletRequest servletRequest) {
+    return familyService.transferAdmin(
+        current.userId(), request.membershipId(), ClientRequests.of(servletRequest));
+  }
+
+  /**
+   * 解散家庭（FS-ACC-09 处理逻辑，FAM-I39 到 I45）：只有管理员能解散（GR-05）， 输入的家庭名称不对是 {@code
+   * ACC_DISSOLVE_NAME_MISMATCH}。解散不可恢复： 成员关系全部结束、邀请作废、家庭账本连同它的数据物理删除（设计 3.3 节的次序，决策 06）、审计。
+   *
+   * @param current 当前的用户（操作人）
+   * @param request 请求（输入的家庭名称）
+   * @param servletRequest 客户端的信息从这里读（审计用）
+   * @return 空对象（解散成功之后没有家庭的数据可回）
+   */
+  @Operation(operationId = "dissolveFamily")
+  @PostMapping(value = PATH_DISSOLVE, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public DissolveFamilyResponse dissolve(
+      CurrentUser current,
+      @Valid @RequestBody DissolveFamilyRequest request,
+      HttpServletRequest servletRequest) {
+    familyService.dissolve(current.userId(), request, ClientRequests.of(servletRequest));
+    return new DissolveFamilyResponse();
   }
 }

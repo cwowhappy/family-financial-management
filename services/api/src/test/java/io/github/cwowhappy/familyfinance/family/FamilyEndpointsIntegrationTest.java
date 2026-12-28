@@ -69,9 +69,15 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 一个账本的预置分类数（建账本时复制好的，BR-09）。 */
   private static final int PRESET_CATEGORY_COUNT = 53;
 
+  /** 清单里“随便给一个”的成员关系标识（FAM-I14：路径里的标识随便给一个，写的带合法的正文）。 */
+  private static final String ANY_MEMBERSHIP_ID = "00000000-0000-0000-0000-000000000000";
+
+  /** 转让管理员接口的合法正文（FAM-I14、FAM-I03 的清单行用）。 */
+  private static final String ANY_ADMIN_BODY = "{\"membershipId\":\"" + ANY_MEMBERSHIP_ID + "\"}";
+
   /**
-   * FAM-I14 的第一段：没有家庭的用户请求本任务已有的 {@code /families/current/**} 的五个接口都是 404。 转让、解散、邀请、成员档案的接口在 Task
-   * 6、7、8 落地时各往这张清单里加行（用例的第二到四段）。
+   * FAM-I14 的第一段：没有家庭的用户请求 {@code /families/current/**} 的接口都是 404。 转让、解散的两个（用例的第二段）已在清单里；
+   * 成员档案的六个和邀请的两个在 Task 7、8 落地时各往这张清单里加行（用例的第三、四段）。
    */
   private static final List<String[]> CURRENT_ENDPOINTS_WITHOUT_FAMILY =
       List.of(
@@ -79,7 +85,9 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
           new String[] {"PUT", "/api/v1/families/current", "{\"name\":\"新张家\"}"},
           new String[] {"GET", "/api/v1/families/current/memberships", null},
           new String[] {"DELETE", "/api/v1/families/current/memberships/{membershipId}", null},
-          new String[] {"DELETE", "/api/v1/families/current/memberships/me", null});
+          new String[] {"DELETE", "/api/v1/families/current/memberships/me", null},
+          new String[] {"PUT", "/api/v1/families/current/admin", ANY_ADMIN_BODY},
+          new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"});
 
   @Value("${local.server.port}")
   private int port;
@@ -140,14 +148,17 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("带外站 Origin、没有 Sec-Fetch-Site 的写请求都是 403，数据没有变化（FAM-I03 的第一段）")
   void crossSiteWritesAreRejected() throws Exception {
     TestAccounts.TestAccount zhang = testAccounts.create("fams" + suffix());
-    // Task 6、7、8 的写接口落地时各往这张清单里加自己的行（用例的第二到四段）
+    // 转让、解散的两个（用例的第二段）已在清单里；Task 7、8 的写接口落地时各往这张清单里加自己的行（用例的第三、四段）
     String membershipPath = "/api/v1/families/current/memberships/" + UUID.randomUUID();
+    String adminBody = "{\"membershipId\":\"" + UUID.randomUUID() + "\"}";
     List<String[]> writeRequests =
         List.of(
             new String[] {"POST", "/api/v1/families", "{\"name\":\"张家\"}"},
             new String[] {"PUT", "/api/v1/families/current", "{\"name\":\"新张家\"}"},
             new String[] {"DELETE", membershipPath, null},
-            new String[] {"DELETE", "/api/v1/families/current/memberships/me", null});
+            new String[] {"DELETE", "/api/v1/families/current/memberships/me", null},
+            new String[] {"PUT", "/api/v1/families/current/admin", adminBody},
+            new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"});
 
     List<HttpResponse<String>> responses = new ArrayList<>();
     for (String[] request : writeRequests) {

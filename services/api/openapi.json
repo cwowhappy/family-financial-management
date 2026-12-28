@@ -308,6 +308,17 @@
         "required" : [ "currentLedgerId" ],
         "type" : "object"
       },
+      "DissolveFamilyRequest" : {
+        "properties" : {
+          "name" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "DissolveFamilyResponse" : { },
       "EmptyResponse" : { },
       "FamilyResponse" : {
         "properties" : {
@@ -789,6 +800,16 @@
         "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
         "type" : "object"
       },
+      "TransferAdminRequest" : {
+        "properties" : {
+          "membershipId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "membershipId" ],
+        "type" : "object"
+      },
       "TransferDefaults" : {
         "properties" : {
           "accountId" : {
@@ -1110,6 +1131,62 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/FamilyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/admin" : {
+      "put" : {
+        "operationId" : "transferFamilyAdmin",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TransferAdminRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FamilyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/dissolve" : {
+      "post" : {
+        "operationId" : "dissolveFamily",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DissolveFamilyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DissolveFamilyResponse"
                 }
               }
             },

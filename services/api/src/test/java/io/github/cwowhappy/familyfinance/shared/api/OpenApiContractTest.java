@@ -40,7 +40,7 @@ class OpenApiContractTest extends AbstractIntegrationTest {
 
   /**
    * F-001 的 10 个接口、F-002 资金账户的 6 个、交易的 5 个、分类和默认值的 2 个， F-003 分类的 7 个（列表加了参数和字段，加六个写接口）、 标签的 4 个，
-   * F-004 家庭的 6 个（创建、当前、修改、成员列表、移除、退出；设计 2.1 节）：路径和 OpenAPI 的方法键。
+   * F-004 家庭的 8 个（创建、当前、修改、成员列表、移除、退出、转让管理员、解散；设计 2.1 节）：路径和 OpenAPI 的方法键。
    */
   private static final List<Endpoint> FEATURE_ENDPOINTS =
       List.of(
@@ -82,7 +82,9 @@ class OpenApiContractTest extends AbstractIntegrationTest {
           new Endpoint("/api/v1/families/current", "put"),
           new Endpoint("/api/v1/families/current/memberships", "get"),
           new Endpoint("/api/v1/families/current/memberships/{membershipId}", "delete"),
-          new Endpoint("/api/v1/families/current/memberships/me", "delete"));
+          new Endpoint("/api/v1/families/current/memberships/me", "delete"),
+          new Endpoint("/api/v1/families/current/admin", "put"),
+          new Endpoint("/api/v1/families/current/dissolve", "post"));
 
   @Value("${local.server.port}")
   private int port;
@@ -125,7 +127,7 @@ class OpenApiContractTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("文档里有这个 feature 的 39 个接口，路径和方法都在（API-C01）")
+  @DisplayName("文档里有这个 feature 的 41 个接口，路径和方法都在（API-C01）")
   void documentsFeatureEndpoints() throws Exception {
     Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
     @SuppressWarnings("unchecked")
