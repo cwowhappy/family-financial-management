@@ -11,7 +11,7 @@ import java.util.UUID;
  * 成员档案（设计 2.3 节）：成员档案的列表、新增、修改、归档、取消归档五个接口的响应。 接口层不碰领域对象（代码规范 3.6），字段从聚合抄出来交给 Controller。
  *
  * <p>每个字段都标了必填：键实际一定出现；{@code birthDate}、{@code member} 的值可空， 照 {@code AccountResponse} 的写法标 {@code
- * nullable = true}。
+ * nullable = true}（文档里由 {@code OpenApiConfig} 的定制器写成 {@code anyOf}）。
  *
  * @param id 档案的标识
  * @param name 姓名（去掉首尾空白后存的）

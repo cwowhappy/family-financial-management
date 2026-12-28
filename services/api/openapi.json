@@ -622,8 +622,11 @@
             "type" : "string"
           },
           "member" : {
-            "$ref" : "#/components/schemas/MemberProfileMemberResponse",
-            "type" : "null"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MemberProfileMemberResponse"
+            }, {
+              "type" : "null"
+            } ]
           },
           "name" : {
             "type" : "string"
@@ -687,8 +690,11 @@
             "type" : "string"
           },
           "profile" : {
-            "$ref" : "#/components/schemas/MembershipProfileResponse",
-            "type" : "null"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MembershipProfileResponse"
+            }, {
+              "type" : "null"
+            } ]
           },
           "role" : {
             "enum" : [ "ADMIN", "MEMBER", "READ_ONLY" ],

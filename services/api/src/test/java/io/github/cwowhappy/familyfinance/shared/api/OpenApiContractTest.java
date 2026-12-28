@@ -8,6 +8,7 @@ import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestNames;
 import io.github.cwowhappy.familyfinance.support.TestRequests;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -196,6 +197,81 @@ class OpenApiContractTest extends AbstractIntegrationTest {
           .as("schema %s 的每个属性都该在 required 里", schemaEntry.getKey())
           .containsExactlyInAnyOrderElementsOf(properties.keySet());
     }
+  }
+
+  @Test
+  @DisplayName("文档里可空的对象引用写成 anyOf 两支，且没有 $ref 和 type null 并存的属性")
+  void nullableObjectRefsUseAnyOf() throws Exception {
+    Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
+    // 整份文档（components 的全部 schema、路径里内联的参数和请求/响应对象都在内）里，
+    // 不允许再有 $ref 和 type null 并存的节点：那是交集语义、生成前端类型的工具也不认（Task 12a）
+    List<String> violations = new ArrayList<>();
+    collectNullableRefViolations(docs, "$", violations);
+    assertThat(violations).as("这些位置仍有 $ref 和 type null 并存，文档里要写成 anyOf 两支").isEmpty();
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> schemas =
+        (Map<String, Object>)
+            ((Map<String, Object>) docs.getOrDefault("components", Map.of()))
+                .getOrDefault("schemas", Map.of());
+    assertNullableRefAsAnyOf(schemas, "MembershipResponse", "profile", "MembershipProfileResponse");
+    assertNullableRefAsAnyOf(
+        schemas, "MemberProfileResponse", "member", "MemberProfileMemberResponse");
+  }
+
+  /** 递归收集「同一路径的属性既有 {@code $ref} 又声明了 null 类型」的节点（整棵 JSON 树都走）。 */
+  private static void collectNullableRefViolations(
+      Object node, String path, List<String> violations) {
+    if (node instanceof Map<?, ?> map) {
+      if (map.containsKey("$ref") && declaresNull(map.get("type"))) {
+        violations.add(path);
+      }
+      for (Map.Entry<?, ?> entry : map.entrySet()) {
+        collectNullableRefViolations(
+            entry.getValue(), child(path, String.valueOf(entry.getKey())), violations);
+      }
+      return;
+    }
+    if (node instanceof List<?> items) {
+      for (int i = 0; i < items.size(); i++) {
+        collectNullableRefViolations(items.get(i), path + "[" + i + "]", violations);
+      }
+    }
+  }
+
+  /** type 声明了 null：要么是字符串 {@code "null"}，要么是含 {@code "null"} 的数组。 */
+  private static boolean declaresNull(Object type) {
+    if ("null".equals(type)) {
+      return true;
+    }
+    return type instanceof List<?> types && types.contains("null");
+  }
+
+  private static String child(String path, String key) {
+    return path + "." + key;
+  }
+
+  /** 断言一个可空的对象引用属性是 anyOf 两支：一支 $ref 指向目标 schema、一支 type 是 null。 */
+  private static void assertNullableRefAsAnyOf(
+      Map<String, Object> schemas, String schemaName, String propertyName, String refTarget) {
+    @SuppressWarnings("unchecked")
+    Map<String, Object> property =
+        (Map<String, Object>)
+            ((Map<String, Object>)
+                    ((Map<String, Object>) schemas.get(schemaName)).get("properties"))
+                .get(propertyName);
+    assertThat(property).as("%s.%s", schemaName, propertyName).isNotNull();
+    assertThat(property)
+        .as("%s.%s 本节点上不该再有 $ref", schemaName, propertyName)
+        .doesNotContainKeys("$ref");
+    assertThat(property)
+        .as("%s.%s 本节点上不该再有 type", schemaName, propertyName)
+        .doesNotContainKeys("type");
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> anyOf = (List<Map<String, Object>>) property.get("anyOf");
+    assertThat(anyOf).as("%s.%s 是 anyOf 两支", schemaName, propertyName).hasSize(2);
+    assertThat(anyOf.get(0)).containsEntry("$ref", "#/components/schemas/" + refTarget);
+    assertThat(anyOf.get(1)).containsEntry("type", "null");
   }
 
   /** 带一个不必先改密码的会话取文档，返回响应的 JSON。 */

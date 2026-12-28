@@ -10,7 +10,7 @@ import java.util.UUID;
  * 家庭的成员（设计 2.1 节）：成员列表接口的响应项。接口层不碰领域对象（代码规范 3.6）， 字段从成员关系、用户和档案抄出来交给 Controller。
  *
  * <p>每个字段都标了必填：键实际一定出现；{@code profile} 的值可空（成员可能没有绑定档案）， 照 {@code AccountResponse} 的写法标 {@code
- * nullable = true}。
+ * nullable = true}（文档里由 {@code OpenApiConfig} 的定制器写成 {@code anyOf}）。
  *
  * @param id 成员关系的标识
  * @param userId 成员的用户标识
