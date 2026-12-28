@@ -471,6 +471,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(liBody.get("myMembershipId")).isEqualTo(liMembershipId.toString());
     assertThat(liBody.get("memberCount")).isEqualTo(2);
     assertThat(liBody.get("profileCount")).isEqualTo(2);
+    assertThat(liBody.get("ledgerId")).isEqualTo(familyLedgerId.toString());
   }
 
   @Test
@@ -488,6 +489,21 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = http.get("/api/v1/families/current", li.token());
 
     http.assertError(response, 404, "NOT_FOUND");
+  }
+
+  @Test
+  @DisplayName("家庭没有账本时读当前家庭是预料之外的错误（设计 1.2 节）")
+  void currentWithoutFamilyLedgerIsAnUnexpectedError() throws Exception {
+    // 创建家庭时一定建了家庭账本，夹具的家庭可以不建（造数和断言都要能拿到这条分支）：
+    // 取不到账本按“数据出了问题”处理，兜底处理器给 500，响应里没有任何家庭的数据
+    TestAccounts.TestAccount zhang = testAccounts.create("famnl" + suffix());
+    testFamilies.createFamily(zhang.userId(), "张家");
+
+    HttpResponse<String> response = http.get("/api/v1/families/current", zhang.token());
+
+    http.assertError(response, 500, "INTERNAL_ERROR");
+    assertThat(http.bodyKeys(response))
+        .containsExactlyInAnyOrder("code", "message", "details", "requestId");
   }
 
   // ---------------------------------------------------------------- FAM-I17 到 I19：修改家庭
