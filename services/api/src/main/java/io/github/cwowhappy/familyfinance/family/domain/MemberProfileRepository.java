@@ -14,7 +14,7 @@ public interface MemberProfileRepository {
   /** 按标识读一个档案。 */
   Optional<MemberProfile> findById(UUID id);
 
-  /** 一个家庭的档案；includeArchived 为假时只取状态正常的。按姓名、再按标识排。 */
+  /** 一个家庭的档案；includeArchived 为假时只取状态正常的。状态正常的在前、已归档的在后，各自按创建时间、标识排（设计 2.3 节）。 */
   List<MemberProfile> findByFamilyId(UUID familyId, boolean includeArchived);
 
   /** 按家庭和标识读一个档案：不在这一家庭里时为空（家庭的隔离；修改、归档、删除时用它）。 */

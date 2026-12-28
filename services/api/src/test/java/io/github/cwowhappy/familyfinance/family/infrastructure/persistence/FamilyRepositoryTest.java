@@ -16,7 +16,10 @@ import io.github.cwowhappy.familyfinance.family.domain.ProfileStatus;
 import io.github.cwowhappy.familyfinance.family.domain.Relationship;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
+import io.github.cwowhappy.familyfinance.support.TestClock;
+import io.github.cwowhappy.familyfinance.support.TestClockConfig;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -26,18 +29,22 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 家庭和成员档案的仓储在真实的表上走一遍。用例是 FAM-D14（设计 1.2 节；GR-18），见 test-cases/家庭.md。
+ * 家庭和成员档案的仓储在真实的表上走一遍。用例是 FAM-D14（设计 1.2 节；GR-18）和 PROF-I02 的数据层一段， 见 test-cases/家庭.md 和
+ * test-cases/成员档案.md。
  *
  * <p>保存一个有 3 条成员关系、2 条邀请的家庭再读出来，各字段一致；一个档案保存再读出来； {@code findActiveMembershipOf}
  * 是成员时返回家庭的标识和角色、不是成员时为空。 服务的上下文能启动，本身就说明实体和迁移对得上（{@code ddl-auto: validate}）。用例之间互不依赖，各自造数据。
  */
 @IntegrationTest
+@Import(TestClockConfig.class)
 class FamilyRepositoryTest extends AbstractIntegrationTest {
 
   @Autowired private FamilyRepository familyRepository;
@@ -229,6 +236,72 @@ class FamilyRepositoryTest extends AbstractIntegrationTest {
     String unused = randomCode();
     assertThat(familyRepository.findByInvitationCode(unused)).isEmpty();
     assertThat(familyRepository.invitationCodeExists(unused)).isFalse();
+  }
+
+  @Test
+  @DisplayName("findByFamilyId 的次序：状态正常的在前、已归档的在后，各自按创建时间、标识（PROF-I02 的数据层）")
+  void findByFamilyIdOrdersByStatusThenCreation() {
+    // PROF-I02 的数据层（设计 2.3 节）：三个正常的、一个已归档的，创建时间的先后故意和姓名的次序相反——
+    // 按姓名排（张三、李四、王五）和按创建时间排（王五、李四、张三）正好相反，两种写法在这里分得出来
+    UUID createdBy = newUser();
+    UUID familyId = newFamily(createdBy);
+    Instant now = Instant.now(clock);
+    MemberProfile laoZhang =
+        MemberProfile.create(
+            UUID.randomUUID(), familyId, "老张", Relationship.OTHER, null, createdBy, TODAY, now);
+    memberProfileRepository.save(laoZhang);
+    TestClock.advance(Duration.ofMillis(10));
+    MemberProfile wangWu =
+        MemberProfile.create(
+            UUID.randomUUID(),
+            familyId,
+            "王五",
+            Relationship.OTHER,
+            null,
+            createdBy,
+            TODAY,
+            Instant.now(clock));
+    memberProfileRepository.save(wangWu);
+    TestClock.advance(Duration.ofMillis(10));
+    MemberProfile liSi =
+        MemberProfile.create(
+            UUID.randomUUID(),
+            familyId,
+            "李四",
+            Relationship.OTHER,
+            null,
+            createdBy,
+            TODAY,
+            Instant.now(clock));
+    memberProfileRepository.save(liSi);
+    TestClock.advance(Duration.ofMillis(10));
+    MemberProfile zhangSan =
+        MemberProfile.create(
+            UUID.randomUUID(),
+            familyId,
+            "张三",
+            Relationship.OTHER,
+            null,
+            createdBy,
+            TODAY,
+            Instant.now(clock));
+    memberProfileRepository.save(zhangSan);
+    laoZhang.archive(Instant.now(clock));
+    memberProfileRepository.save(laoZhang);
+
+    // 默认列表：只有状态正常的三个，按创建时间、标识
+    assertThat(memberProfileRepository.findByFamilyId(familyId, false))
+        .extracting(MemberProfile::getName)
+        .containsExactly("王五", "李四", "张三");
+    // 带归档的：状态正常的在前（仍按创建时间、标识），已归档的排最后（它创建得最早）
+    assertThat(memberProfileRepository.findByFamilyId(familyId, true))
+        .extracting(MemberProfile::getName)
+        .containsExactly("王五", "李四", "张三", "老张");
+  }
+
+  @AfterEach
+  void resetTestClock() {
+    TestClock.reset();
   }
 
   /** 随机造一个合式的邀请码（8 位、字符集内）：数据库的 ux_invitations_code 是全局唯一的，写死会互相撞。 */

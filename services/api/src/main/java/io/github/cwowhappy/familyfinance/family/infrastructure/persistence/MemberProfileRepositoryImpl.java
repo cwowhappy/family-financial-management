@@ -53,7 +53,7 @@ class MemberProfileRepositoryImpl implements MemberProfileRepository {
         includeArchived
             ? jpa.findByFamilyId(familyId)
             : jpa.findByFamilyIdAndStatus(familyId, ProfileStatus.ACTIVE);
-    return sorted(profiles);
+    return sortedForListing(profiles);
   }
 
   @Override
@@ -67,7 +67,7 @@ class MemberProfileRepositoryImpl implements MemberProfileRepository {
       // in :ids 遇到空集合生成不出合法的 SQL：直接返回空，不发查询
       return List.of();
     }
-    return sorted(jpa.findAllById(ids));
+    return sortedByName(jpa.findAllById(ids));
   }
 
   @Override
@@ -81,7 +81,7 @@ class MemberProfileRepositoryImpl implements MemberProfileRepository {
       // in :membershipIds 遇到空集合生成不出合法的 SQL：直接返回空，不发查询
       return List.of();
     }
-    return sorted(jpa.findByMembershipIdIn(membershipIds));
+    return sortedByName(jpa.findByMembershipIdIn(membershipIds));
   }
 
   @Override
@@ -109,8 +109,22 @@ class MemberProfileRepositoryImpl implements MemberProfileRepository {
     });
   }
 
-  /** 按姓名、再按标识：按姓名排（设计 2.3 节的顺序），标识兜底（结果稳定）。 */
-  private static List<MemberProfile> sorted(List<MemberProfile> profiles) {
+  /**
+   * 家庭档案列表的次序（设计 2.3 节）：状态正常的在前、已归档的在后，各自按创建时间、标识，标识兜底（结果稳定）。 {@link #sortedByName}
+   * 之外单列一个方法，两个次序各有各的用处。
+   */
+  private static List<MemberProfile> sortedForListing(List<MemberProfile> profiles) {
+    List<MemberProfile> copy = new ArrayList<>(profiles);
+    copy.sort(
+        Comparator.comparing(
+                (MemberProfile profile) -> profile.getStatus() == ProfileStatus.ARCHIVED)
+            .thenComparing(MemberProfile::getCreatedAt)
+            .thenComparing(MemberProfile::getId));
+    return copy;
+  }
+
+  /** 按姓名、再按标识（按标识取齐的辅助查询用的），标识兜底（结果稳定）。 */
+  private static List<MemberProfile> sortedByName(List<MemberProfile> profiles) {
     List<MemberProfile> copy = new ArrayList<>(profiles);
     copy.sort(Comparator.comparing(MemberProfile::getName).thenComparing(MemberProfile::getId));
     return copy;

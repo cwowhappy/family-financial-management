@@ -72,12 +72,19 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 清单里“随便给一个”的成员关系标识（FAM-I14：路径里的标识随便给一个，写的带合法的正文）。 */
   private static final String ANY_MEMBERSHIP_ID = "00000000-0000-0000-0000-000000000000";
 
+  /** 清单里“随便给一个”的成员档案标识（FAM-I14 的第三段）。 */
+  private static final String ANY_PROFILE_ID = "00000000-0000-0000-0000-000000000000";
+
+  /** 清单里成员档案的路径（FAM-I14 的第三段，常量拼接让每一行清单放得下）。 */
+  private static final String ANY_PROFILE_PATH =
+      "/api/v1/families/current/member-profiles/" + ANY_PROFILE_ID;
+
   /** 转让管理员接口的合法正文（FAM-I14、FAM-I03 的清单行用）。 */
   private static final String ANY_ADMIN_BODY = "{\"membershipId\":\"" + ANY_MEMBERSHIP_ID + "\"}";
 
   /**
-   * FAM-I14 的第一段：没有家庭的用户请求 {@code /families/current/**} 的接口都是 404。 转让、解散的两个（用例的第二段）已在清单里；
-   * 成员档案的六个和邀请的两个在 Task 7、8 落地时各往这张清单里加行（用例的第三、四段）。
+   * FAM-I14 的第一段：没有家庭的用户请求 {@code /families/current/**} 的接口都是 404。
+   * 转让、解散的两个（用例的第二段）和成员档案的六个（用例的第三段）已在清单里； 邀请的两个在 Task 8 落地时往这张清单里加行（用例的第四段）。
    */
   private static final List<String[]> CURRENT_ENDPOINTS_WITHOUT_FAMILY =
       List.of(
@@ -87,7 +94,13 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
           new String[] {"DELETE", "/api/v1/families/current/memberships/{membershipId}", null},
           new String[] {"DELETE", "/api/v1/families/current/memberships/me", null},
           new String[] {"PUT", "/api/v1/families/current/admin", ANY_ADMIN_BODY},
-          new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"});
+          new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"},
+          new String[] {"GET", "/api/v1/families/current/member-profiles", null},
+          new String[] {"POST", "/api/v1/families/current/member-profiles", "{\"name\":\"小张\"}"},
+          new String[] {"PUT", ANY_PROFILE_PATH, "{\"name\":\"小张\"}"},
+          new String[] {"POST", ANY_PROFILE_PATH + "/archive", null},
+          new String[] {"POST", ANY_PROFILE_PATH + "/unarchive", null},
+          new String[] {"DELETE", ANY_PROFILE_PATH, null});
 
   @Value("${local.server.port}")
   private int port;
@@ -148,8 +161,9 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("带外站 Origin、没有 Sec-Fetch-Site 的写请求都是 403，数据没有变化（FAM-I03）")
   void crossSiteWritesAreRejected() throws Exception {
     TestAccounts.TestAccount zhang = testAccounts.create("fams" + suffix());
-    // 转让、解散的两个（用例的第二段）已在清单里；Task 7、8 的写接口落地时各往这张清单里加自己的行（用例的第三、四段）
+    // 转让、解散的两个（用例的第二段）和成员档案的五个写接口（用例的第三段）已在清单里；Task 8 的写接口落地时往这张清单里加自己的行（用例的第四段）
     String membershipPath = "/api/v1/families/current/memberships/" + UUID.randomUUID();
+    String profilePath = "/api/v1/families/current/member-profiles/" + UUID.randomUUID();
     String adminBody = "{\"membershipId\":\"" + UUID.randomUUID() + "\"}";
     List<String[]> writeRequests =
         List.of(
@@ -158,7 +172,12 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
             new String[] {"DELETE", membershipPath, null},
             new String[] {"DELETE", "/api/v1/families/current/memberships/me", null},
             new String[] {"PUT", "/api/v1/families/current/admin", adminBody},
-            new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"});
+            new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"},
+            new String[] {"POST", "/api/v1/families/current/member-profiles", "{\"name\":\"小张\"}"},
+            new String[] {"PUT", profilePath, "{\"name\":\"小张\"}"},
+            new String[] {"POST", profilePath + "/archive", null},
+            new String[] {"POST", profilePath + "/unarchive", null},
+            new String[] {"DELETE", profilePath, null});
 
     List<HttpResponse<String>> responses = new ArrayList<>();
     for (String[] request : writeRequests) {
@@ -1110,7 +1129,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   // ---------------------------------------------------------------- 造数和请求的辅助
 
-  /** 发一个按方法分派的请求（GET、带 JSON 正文的 PUT、带 JSON 正文的 POST、没有正文的 DELETE）。 */
+  /** 发一个按方法分派的请求（GET、带 JSON 正文的 PUT、带或不带正文的 POST、没有正文的 DELETE）。 */
   private HttpResponse<String> send(String method, String path, String token, String body)
       throws Exception {
     return switch (method) {
@@ -1118,7 +1137,10 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
       case "PUT" ->
           http.putRaw(path, token, body, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
       case "POST" ->
-          http.postRaw(path, token, body, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+          body == null
+              ? http.postNoBody(path, token, Map.of())
+              : http.postRaw(
+                  path, token, body, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
       case "DELETE" -> http.delete(path, token, Map.of());
       default -> throw new IllegalArgumentException("不支持的方法：" + method);
     };
@@ -1129,7 +1151,9 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
       throws Exception {
     return switch (method) {
       case "POST" ->
-          http.postRaw(path, token, body, Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
+          body == null
+              ? http.postNoBody(path, token, Map.of(HttpHeaders.ORIGIN, "https://evil.example"))
+              : http.postRaw(path, token, body, Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
       case "PUT" ->
           http.putRaw(path, token, body, Map.of(HttpHeaders.ORIGIN, "https://evil.example"));
       case "DELETE" -> http.delete(path, token, Map.of(HttpHeaders.ORIGIN, "https://evil.example"));

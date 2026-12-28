@@ -458,6 +458,90 @@
         "required" : [ "password", "username" ],
         "type" : "object"
       },
+      "MemberProfileListResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MemberProfileResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "items" ],
+        "type" : "object"
+      },
+      "MemberProfileMemberResponse" : {
+        "properties" : {
+          "nickname" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "nickname", "userId", "username" ],
+        "type" : "object"
+      },
+      "MemberProfileRequest" : {
+        "properties" : {
+          "birthDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "MemberProfileResponse" : {
+        "properties" : {
+          "birthDate" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "member" : {
+            "$ref" : "#/components/schemas/MemberProfileMemberResponse",
+            "type" : "null"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "ARCHIVED" ],
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "birthDate", "createdAt", "id", "member", "name", "relationship", "status", "updatedAt" ],
+        "type" : "object"
+      },
       "MembershipListResponse" : {
         "properties" : {
           "items" : {
@@ -1194,6 +1278,168 @@
           }
         },
         "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles" : {
+      "get" : {
+        "operationId" : "listMemberProfiles",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "includeArchived",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      },
+      "post" : {
+        "operationId" : "createMemberProfile",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MemberProfileRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "建好的档案"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles/{profileId}" : {
+      "delete" : {
+        "operationId" : "deleteMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "档案已删除，没有返回的内容"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MemberProfileRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles/{profileId}/archive" : {
+      "post" : {
+        "operationId" : "archiveMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles/{profileId}/unarchive" : {
+      "post" : {
+        "operationId" : "unarchiveMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
       }
     },
     "/api/v1/families/current/memberships" : {
