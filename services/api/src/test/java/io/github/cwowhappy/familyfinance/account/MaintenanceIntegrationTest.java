@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.cwowhappy.familyfinance.account.application.AccountMaintenanceJobs;
 import io.github.cwowhappy.familyfinance.account.application.AuditLogService;
-import io.github.cwowhappy.familyfinance.account.application.ClientInfo;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;

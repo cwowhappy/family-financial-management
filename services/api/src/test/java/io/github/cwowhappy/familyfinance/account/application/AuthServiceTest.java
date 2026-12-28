@@ -19,14 +19,17 @@ import io.github.cwowhappy.familyfinance.account.domain.exception.InvalidCredent
 import io.github.cwowhappy.familyfinance.account.domain.exception.InviteCodeInvalidException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.UsernameTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.service.PasswordPolicyDomainService;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -190,6 +193,11 @@ class AuthServiceTest {
     @Override
     public Optional<User> findByUsername(Username username) {
       return Optional.ofNullable(byUsername.get(username.value()));
+    }
+
+    @Override
+    public List<User> findByIds(Collection<UUID> ids) {
+      return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
     }
   }
 

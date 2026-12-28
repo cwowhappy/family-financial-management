@@ -44,16 +44,22 @@ class RateLimitFilterTest {
 
   private static final String OTHER_PATH = "/api/v1/auth/other";
 
+  private static final String INVITATION_CHECK_PATH = "/api/v1/invitations/check";
+
+  private static final String INVITATION_ACCEPT_PATH = "/api/v1/invitations/accept";
+
   /** 用例里的客户端地址，和 test-cases/账号安全.md 的一致。 */
   private static final String ADDRESS = "203.0.113.9";
 
   /** 请求标识：符合 {@code RequestIdFilter} 接受的格式，正文里的 {@code requestId} 和它一致。 */
   private static final String REQUEST_ID = "test-request-id-001";
 
-  /** 和 application.yml 里相同的阈值：登录每分钟 20、注册每分钟 5。 */
+  /** 和 application.yml 里相同的阈值：登录每分钟 20、注册每分钟 5、查看和接受邀请共用每分钟 10（决策 13）。 */
   private static final int LOGIN_PER_MINUTE = 20;
 
   private static final int REGISTER_PER_MINUTE = 5;
+
+  private static final int JOIN_PER_MINUTE = 10;
 
   private MockMvc mockMvc;
 
@@ -71,12 +77,22 @@ class RateLimitFilterTest {
             Duration.ofSeconds(60),
             new TestClock(),
             InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+    InProcessRateLimiter joinLimiter =
+        new InProcessRateLimiter(
+            JOIN_PER_MINUTE,
+            Duration.ofSeconds(60),
+            new TestClock(),
+            InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
     mockMvc =
-        MockMvcBuilders.standaloneSetup(new AuthController(), new OtherController())
+        MockMvcBuilders.standaloneSetup(
+                new AuthController(), new OtherController(), new InvitationController())
             .addFilters(
                 new RequestIdFilter(),
                 new RateLimitFilter(
-                    loginLimiter, registerLimiter, new RestApiErrorWriter(new ObjectMapper())))
+                    loginLimiter,
+                    registerLimiter,
+                    joinLimiter,
+                    new RestApiErrorWriter(new ObjectMapper())))
             .build();
   }
 
@@ -165,6 +181,84 @@ class RateLimitFilterTest {
   }
 
   @Test
+  @DisplayName("查看邀请限到每分钟 10 次：前 10 次放行，第 11 次 429（INV-I33 的过滤器部分）")
+  void invitationCheckIsLimitedToTenPerMinute() throws Exception {
+    // 决策 13：check 不改数据，但对有效的码会返回家庭名称，也是猜码的探针，要限流
+    for (int i = 0; i < JOIN_PER_MINUTE; i++) {
+      mockMvc
+          .perform(postFrom(ADDRESS, INVITATION_CHECK_PATH))
+          .andExpect(status().isOk())
+          .andExpect(content().string(CONTROLLER_BODY));
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, INVITATION_CHECK_PATH))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+  }
+
+  @Test
+  @DisplayName("接受邀请限到每分钟 10 次：前 10 次放行，第 11 次 429（INV-I34 的过滤器部分）")
+  void invitationAcceptIsLimitedToTenPerMinute() throws Exception {
+    // 决策 13：接受邀请按客户端地址限流
+    for (int i = 0; i < JOIN_PER_MINUTE; i++) {
+      mockMvc
+          .perform(postFrom(ADDRESS, INVITATION_ACCEPT_PATH))
+          .andExpect(status().isOk())
+          .andExpect(content().string(CONTROLLER_BODY));
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, INVITATION_ACCEPT_PATH))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+  }
+
+  @Test
+  @DisplayName(
+      "查看和接受邀请共用一个计数：check 用掉 6 次、accept 用掉 4 次之后，第 11 次任意一条都是 429 并带 Retry-After（决策 13，INV-I33、INV-I34）")
+  void invitationCheckAndAcceptShareOneBudget() throws Exception {
+    // 决策 13：两条路径都落在同一个限流器里，共用同一个地址的窗口
+    for (int i = 0; i < 6; i++) {
+      mockMvc.perform(postFrom(ADDRESS, INVITATION_CHECK_PATH)).andExpect(status().isOk());
+    }
+    for (int i = 0; i < 4; i++) {
+      mockMvc.perform(postFrom(ADDRESS, INVITATION_ACCEPT_PATH)).andExpect(status().isOk());
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, INVITATION_ACCEPT_PATH))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists(RateLimitFilter.RETRY_AFTER_HEADER))
+        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+    // 换成 check 的第 11 次，一样是 429：同一个计数
+    mockMvc
+        .perform(postFrom(ADDRESS, INVITATION_CHECK_PATH))
+        .andExpect(status().isTooManyRequests());
+  }
+
+  @Test
+  @DisplayName(
+      "带路径参数的查看和接受邀请也计入限流：/api/v1/invitations/check;x=1、accept;x=1 各连发 11 次，第 11 次 429（照 ACC-I22、ACC-I10 的补充的做法）")
+  void invitationPathsWithParamsAreRateLimitedToo() throws Exception {
+    // 照现有两条路径参数用例的做法：路由用的路径要按“解码之后、去掉路径参数”的口径取，;x=1 和正常路径是同一个接口。
+    // 两条路径共用一个限流器，中间把时钟拨过一个窗口（61 秒），两段互不挤占
+    for (int i = 0; i < JOIN_PER_MINUTE; i++) {
+      mockMvc.perform(postFrom(ADDRESS, INVITATION_CHECK_PATH + ";x=1")).andExpect(status().isOk());
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, INVITATION_CHECK_PATH + ";x=1"))
+        .andExpect(status().isTooManyRequests());
+
+    TestClock.advance(Duration.ofSeconds(61));
+    for (int i = 0; i < JOIN_PER_MINUTE; i++) {
+      mockMvc
+          .perform(postFrom(ADDRESS, INVITATION_ACCEPT_PATH + ";x=1"))
+          .andExpect(status().isOk());
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, INVITATION_ACCEPT_PATH + ";x=1"))
+        .andExpect(status().isTooManyRequests());
+  }
+
+  @Test
   @DisplayName("限流器出了预料之外的异常：500、INTERNAL_ERROR 的统一错误结构（分支评审补充，轻微问题 3）")
   void limiterFailureReturnsUnifiedInternalError() throws Exception {
     // 分支评审补充（轻微问题 3）：过滤器排在 ExceptionTranslationFilter 的上游，自己抛出的异常没有人接，
@@ -198,6 +292,11 @@ class RateLimitFilterTest {
                         InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
                     new InProcessRateLimiter(
                         REGISTER_PER_MINUTE,
+                        Duration.ofSeconds(60),
+                        new TestClock(),
+                        InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
+                    new InProcessRateLimiter(
+                        JOIN_PER_MINUTE,
                         Duration.ofSeconds(60),
                         new TestClock(),
                         InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
@@ -244,6 +343,21 @@ class RateLimitFilterTest {
 
     @PostMapping(OTHER_PATH)
     String other() {
+      return CONTROLLER_BODY;
+    }
+  }
+
+  /** 查看和接受邀请的测试控制器：真实接口 F-004 才有，用映射到同一路径的控制器验证放行。 */
+  @RestController
+  static class InvitationController {
+
+    @PostMapping(INVITATION_CHECK_PATH)
+    String check() {
+      return CONTROLLER_BODY;
+    }
+
+    @PostMapping(INVITATION_ACCEPT_PATH)
+    String accept() {
       return CONTROLLER_BODY;
     }
   }

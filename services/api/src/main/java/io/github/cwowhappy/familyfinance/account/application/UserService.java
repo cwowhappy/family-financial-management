@@ -8,8 +8,11 @@ import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -130,6 +133,15 @@ public class UserService {
         .findById(userId)
         .map(UserService::toResponse)
         .orElseThrow(() -> new IllegalStateException("会话指向的用户不存在：" + userId));
+  }
+
+  /** 按一批标识读用户（设计 2.1 节的成员列表）：一次取齐昵称和用户名。返回的次序不做保证（调用方自己排）， 标识对应用户不存在的就不在结果里；空集合不发查询，直接返回空列表。 */
+  @Transactional(readOnly = true)
+  public List<UserResponse> listByIds(Collection<UUID> userIds) {
+    if (userIds.isEmpty()) {
+      return List.of();
+    }
+    return users.findByIds(userIds).stream().map(UserService::toResponse).toList();
   }
 
   /**

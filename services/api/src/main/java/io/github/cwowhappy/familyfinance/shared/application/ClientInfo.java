@@ -1,4 +1,4 @@
-package io.github.cwowhappy.familyfinance.account.application;
+package io.github.cwowhappy.familyfinance.shared.application;
 
 /**
  * 发起请求的客户端：地址和客户端标识（设计 2.4 节）。

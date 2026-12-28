@@ -6,6 +6,7 @@ import io.github.cwowhappy.familyfinance.account.application.dto.LoginRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.LoginResult;
 import io.github.cwowhappy.familyfinance.account.application.dto.RegisterRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
+import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,7 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
  * 注册、登录、退出的接口（设计 2.1 节）。三个接口都是公开的，注册和登录的成功 响应里带上新的会话令牌写的 Cookie，退出把 Cookie 清掉。
  *
  * <p>编排 {@code AuthService} 不在事务里（口令的散列在事务外，代码规范 3.8 第 4 条）。客户端的信息由 Controller 从请求里读出来包成 {@link
- * ClientInfo} 交给应用服务；当前的用户由参数解析器按类型接进来（设计 2.4 节）。
+ * io.github.cwowhappy.familyfinance.shared.application.ClientInfo ClientInfo}
+ * 交给应用服务；当前的用户由参数解析器按类型接进来（设计 2.4 节）。
  */
 @RestController
 public class AuthController {

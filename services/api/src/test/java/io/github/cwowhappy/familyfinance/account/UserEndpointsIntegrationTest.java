@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import io.github.cwowhappy.familyfinance.account.application.UserService;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.account.domain.Session;
 import io.github.cwowhappy.familyfinance.account.domain.SessionRepository;
@@ -66,6 +67,8 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private SessionRepository sessionRepository;
 
+  @Autowired private UserService userService;
+
   @Autowired private Clock clock;
 
   @Autowired private ObjectMapper objectMapper;
@@ -104,6 +107,30 @@ class UserEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(body.keySet()).containsExactlyInAnyOrder("code", "message", "details", "requestId");
     assertThat(ErrorResponseAssert.parse(response, objectMapper).requestId())
         .isEqualTo(response.headers().firstValue(RequestIdFilter.HEADER).orElse(null));
+  }
+
+  @Test
+  @DisplayName("按标识批量读用户：存在的返回昵称和用户名、随机的标识不在结果里，空集合返回空列表（F-004 Task 1，成员列表的前置）")
+  void listByIdsReturnsExistingUsersOnlyAndEmptyListForEmptyCollection() {
+    // F-004（设计 1.6 节）：成员列表一次取齐昵称和用户名；返回的次序不做保证，调用方自己排
+    TestAccounts.TestAccount first = testAccounts.create("lid" + TestNames.randomSuffix());
+    TestAccounts.TestAccount second = testAccounts.create("lid" + TestNames.randomSuffix());
+
+    List<UserResponse> found =
+        userService.listByIds(List.of(first.userId(), second.userId(), UUID.randomUUID()));
+
+    assertThat(found).hasSize(2);
+    assertThat(found)
+        .extracting(UserResponse::id)
+        .containsExactlyInAnyOrder(first.userId(), second.userId());
+    assertThat(found)
+        .extracting(UserResponse::username)
+        .containsExactlyInAnyOrder(first.username(), second.username());
+    assertThat(found)
+        .allSatisfy(user -> assertThat(user.nickname()).isEqualTo(defaultNickname(user.id())));
+
+    // 空集合不发查询，直接返回空列表
+    assertThat(userService.listByIds(List.of())).isEmpty();
   }
 
   @Test

@@ -8,6 +8,7 @@ import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WrongCurrentPasswordException;
 import io.github.cwowhappy.familyfinance.account.domain.service.PasswordPolicyDomainService;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;

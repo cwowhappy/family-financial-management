@@ -13,6 +13,7 @@ import io.github.cwowhappy.familyfinance.account.domain.exception.InvalidCredent
 import io.github.cwowhappy.familyfinance.account.domain.exception.InviteCodeInvalidException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.UsernameTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.service.PasswordPolicyDomainService;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;

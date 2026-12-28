@@ -4,6 +4,8 @@ import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
 import jakarta.persistence.EntityManager;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -57,5 +59,11 @@ class UserRepositoryImpl implements UserRepository {
   public Optional<User> findByUsername(Username username) {
     // 用户名是登录的账号，不写进日志（CLAUDE.md）
     return jpa.findByUsername(username.value());
+  }
+
+  @Override
+  public List<User> findByIds(Collection<UUID> ids) {
+    log.debug("按标识批量查询 User：{} 个", ids.size());
+    return jpa.findAllById(ids);
   }
 }

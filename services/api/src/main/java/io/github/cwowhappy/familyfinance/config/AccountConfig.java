@@ -19,8 +19,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * account 模块的技术装配：口令散列的参数（设计 1.7 节）、登录失败的计数（设计 1.2 节）、 注册和登录的限流（设计 2.4 节第 1 个）以及审计日志、会话的保留期限（设计 5.2
- * 节）。
+ * account 模块的技术装配：口令散列的参数（设计 1.7 节）、登录失败的计数（设计 1.2 节）、 注册、登录和邀请的限流（设计 2.4 节第 1 个）以及审计日志、会话的保留期限（设计
+ * 5.2 节）。
  *
  * <p>Argon2id 的参数放在配置里（{@code app.security.password.argon2}，设计 5.6 节），环境之间可以不同：本机开发和测试环境用正式的值，
  * 测试的配置换成很小的值，用例才不会每个都多等几百毫秒。限流的阈值同理（{@code app.security.rate-limit}，设计 5.2 节）。
@@ -70,6 +70,16 @@ public class AccountConfig {
         InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
   }
 
+  /** 查看和接受邀请共用的限流器（设计 5.2 节，决策 13）：同一个地址每分钟 {@code app.security.rate-limit.join-per-minute} 次。 */
+  @Bean
+  InProcessRateLimiter joinRateLimiter(RateLimitProperties properties, Clock clock) {
+    return new InProcessRateLimiter(
+        properties.joinPerMinute(),
+        RATE_LIMIT_WINDOW,
+        clock,
+        InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+  }
+
   /**
    * 限流的过滤器，装配进 {@code SecurityConfig} 的安全过滤链（排最前面）。当前时间取应用的 {@link Clock} （截断到微秒），测试里用 {@code
    * TestClock} 换掉它。
@@ -78,7 +88,8 @@ public class AccountConfig {
   OncePerRequestFilter rateLimitFilter(
       @Qualifier("loginRateLimiter") InProcessRateLimiter loginLimiter,
       @Qualifier("registerRateLimiter") InProcessRateLimiter registerLimiter,
+      @Qualifier("joinRateLimiter") InProcessRateLimiter joinLimiter,
       RestApiErrorWriter errorWriter) {
-    return new RateLimitFilter(loginLimiter, registerLimiter, errorWriter);
+    return new RateLimitFilter(loginLimiter, registerLimiter, joinLimiter, errorWriter);
   }
 }

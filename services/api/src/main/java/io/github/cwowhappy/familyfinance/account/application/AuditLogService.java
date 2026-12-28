@@ -4,6 +4,7 @@ import io.github.cwowhappy.familyfinance.account.domain.AuditAction;
 import io.github.cwowhappy.familyfinance.account.domain.AuditLog;
 import io.github.cwowhappy.familyfinance.account.domain.AuditLogRepository;
 import io.github.cwowhappy.familyfinance.account.domain.AuditResult;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.time.Duration;
 import java.time.Instant;
@@ -12,7 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 审计日志的应用服务（安全设计第 10 章）：登录、退出、改密码、重置密码这些安全相关的动作， 由用例在同一个事务里调用它统一落一条记录；每天凌晨的清理也从这里走。
+ * 审计日志的应用服务（安全设计第 10 章）：登录、退出、改密码、重置密码这些安全相关的动作， 以及家庭的五个动作（安全与隐私规范第 7 章，F-004 决策 11），
+ * 由用例在同一个事务里调用它统一落一条记录；每天凌晨的清理也从这里走。
  *
  * <p>记录是只追加的（设计 1.2 节），没有修改的接口，只在清理时按发生时间删除。用户可以为空： 登录失败时输入的用户名不存在；地址也可以为空：运维命令写的那些。
  */
@@ -64,6 +66,69 @@ public class AuditLogService {
         userId, AuditAction.PASSWORD_RESET_BY_OPERATOR, AuditResult.SUCCESS, username, null, now);
   }
 
+  /** 生成家庭邀请（安全与隐私规范第 7 章，F-004 决策 11）。对象是家庭的标识。 */
+  @Transactional
+  public void recordFamilyInvitationCreated(
+      UUID userId, UUID familyId, ClientInfo client, Instant now) {
+    record(
+        userId,
+        AuditAction.FAMILY_INVITATION_CREATED,
+        AuditResult.SUCCESS,
+        familyId.toString(),
+        client,
+        now);
+  }
+
+  /** 家庭成员加入（安全与隐私规范第 7 章，F-004 决策 11）。对象是家庭的标识。 */
+  @Transactional
+  public void recordFamilyMemberJoined(UUID userId, UUID familyId, ClientInfo client, Instant now) {
+    record(
+        userId,
+        AuditAction.FAMILY_MEMBER_JOINED,
+        AuditResult.SUCCESS,
+        familyId.toString(),
+        client,
+        now);
+  }
+
+  /** 移除家庭成员（安全与隐私规范第 7 章，F-004 决策 11）。对象是家庭的标识。 */
+  @Transactional
+  public void recordFamilyMemberRemoved(
+      UUID userId, UUID familyId, ClientInfo client, Instant now) {
+    record(
+        userId,
+        AuditAction.FAMILY_MEMBER_REMOVED,
+        AuditResult.SUCCESS,
+        familyId.toString(),
+        client,
+        now);
+  }
+
+  /** 转让家庭管理员（安全与隐私规范第 7 章，F-004 决策 11）。对象是家庭的标识。 */
+  @Transactional
+  public void recordFamilyAdminTransferred(
+      UUID userId, UUID familyId, ClientInfo client, Instant now) {
+    record(
+        userId,
+        AuditAction.FAMILY_ADMIN_TRANSFERRED,
+        AuditResult.SUCCESS,
+        familyId.toString(),
+        client,
+        now);
+  }
+
+  /** 解散家庭（安全与隐私规范第 7 章，F-004 决策 11）。对象是家庭的标识。 */
+  @Transactional
+  public void recordFamilyDissolved(UUID userId, UUID familyId, ClientInfo client, Instant now) {
+    record(
+        userId,
+        AuditAction.FAMILY_DISSOLVED,
+        AuditResult.SUCCESS,
+        familyId.toString(),
+        client,
+        now);
+  }
+
   /**
    * 清理过期的审计日志（安全与隐私规范第 7 章第 3 条，设计 5.2 节）：删除发生时间早于 “{@code now} 减 {@code
    * app.retention.audit-log-days} 天”的记录。返回删除的行数。
@@ -73,12 +138,12 @@ public class AuditLogService {
     return auditLogs.deleteCreatedBefore(now.minus(Duration.ofDays(retention.auditLogDays())));
   }
 
-  /** 落一条记录。动作的对象是用户名，超过 64 个码点由聚合截断（外部输入也能记进去）。 */
+  /** 落一条记录。动作的对象（用户名或家庭的标识）超过 64 个码点由聚合截断（外部输入也能记进去）。 */
   private void record(
       UUID userId,
       AuditAction action,
       AuditResult result,
-      String username,
+      String target,
       ClientInfo client,
       Instant now) {
     auditLogs.save(
@@ -86,7 +151,7 @@ public class AuditLogService {
             idGenerator.next(),
             userId,
             action,
-            username,
+            target,
             result,
             client != null ? client.ipAddress() : null,
             now));
