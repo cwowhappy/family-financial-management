@@ -697,6 +697,8 @@ class MemberProfileEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> archived = http.postNoBody(archivePath, zhang.token(), Map.of());
     assertThat(archived.statusCode()).as("归档回去").isEqualTo(200);
     Instant updatedAtAfterArchive = Instant.parse((String) readMap(archived).get("updatedAt"));
+    // 时钟推进一下：已经是目标状态时若仍写了一次，修改时间会变（冻结时钟下比不出来）
+    TestClock.advance(Duration.ofMillis(10));
 
     HttpResponse<String> archivedAgain = http.postNoBody(archivePath, zhang.token(), Map.of());
     assertThat(archivedAgain.statusCode()).as("对已归档的再归档：200").isEqualTo(200);
@@ -709,6 +711,7 @@ class MemberProfileEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(unarchivedBack.statusCode()).isEqualTo(200);
     Instant updatedAtAfterUnarchive =
         Instant.parse((String) readMap(unarchivedBack).get("updatedAt"));
+    TestClock.advance(Duration.ofMillis(10));
     HttpResponse<String> unarchivedAgain = http.postNoBody(unarchivePath, zhang.token(), Map.of());
     assertThat(unarchivedAgain.statusCode()).as("对正常的再取消归档：200").isEqualTo(200);
     assertThat(readMap(unarchivedAgain).get("status")).isEqualTo("ACTIVE");

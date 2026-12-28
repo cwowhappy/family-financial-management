@@ -136,8 +136,8 @@ public class MemberProfileService {
             BusinessDates.today(clock),
             now);
     memberProfiles.save(profile);
-    // 新建的档案没有绑定，member 一定是空
-    return toResponse(profile, userIdByMembershipId(family), Map.of());
+    // 新建的档案没有绑定，member 一定是空（不用再建成员关系到用户的映射）
+    return toResponse(profile, Map.of(), Map.of());
   }
 
   /**
@@ -162,7 +162,8 @@ public class MemberProfileService {
         BusinessDates.today(clock),
         Instant.now(clock));
     memberProfiles.save(profile);
-    return toResponse(profile, userIdByMembershipId(family), usersByIdOf(profile, family));
+    Map<UUID, UUID> userIdByMembershipId = userIdByMembershipId(family);
+    return toResponse(profile, userIdByMembershipId, usersByIdOf(profile, userIdByMembershipId));
   }
 
   /**
@@ -181,7 +182,8 @@ public class MemberProfileService {
     MemberProfile profile = profileOf(familyId, profileId);
     profile.archive(Instant.now(clock));
     memberProfiles.save(profile);
-    return toResponse(profile, userIdByMembershipId(family), usersByIdOf(profile, family));
+    Map<UUID, UUID> userIdByMembershipId = userIdByMembershipId(family);
+    return toResponse(profile, userIdByMembershipId, usersByIdOf(profile, userIdByMembershipId));
   }
 
   /**
@@ -199,7 +201,8 @@ public class MemberProfileService {
     MemberProfile profile = profileOf(familyId, profileId);
     profile.unarchive(Instant.now(clock));
     memberProfiles.save(profile);
-    return toResponse(profile, userIdByMembershipId(family), usersByIdOf(profile, family));
+    Map<UUID, UUID> userIdByMembershipId = userIdByMembershipId(family);
+    return toResponse(profile, userIdByMembershipId, usersByIdOf(profile, userIdByMembershipId));
   }
 
   /**
@@ -247,10 +250,11 @@ public class MemberProfileService {
   }
 
   /** 一份档案绑定的成员对应的用户（写接口的单份响应用）：绑定的用户单独取一次；没有绑定时是空映射。 */
-  private Map<UUID, UserResponse> usersByIdOf(MemberProfile profile, Family family) {
+  private Map<UUID, UserResponse> usersByIdOf(
+      MemberProfile profile, Map<UUID, UUID> userIdByMembershipId) {
     return profile
         .getMembershipId()
-        .map(membershipId -> userIdOf(userIdByMembershipId(family), membershipId))
+        .map(membershipId -> userIdOf(userIdByMembershipId, membershipId))
         .map(userId -> userService.get(userId))
         .map(user -> Map.<UUID, UserResponse>of(user.id(), user))
         .orElse(Map.of());

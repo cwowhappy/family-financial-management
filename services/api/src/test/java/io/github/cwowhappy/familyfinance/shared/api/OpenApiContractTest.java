@@ -200,7 +200,7 @@ class OpenApiContractTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("文档里可空的对象引用写成 anyOf 两支，且没有 $ref 和 type null 并存的属性")
+  @DisplayName("文档里可空的对象引用写成 anyOf 两支，且没有 $ref 和 type null 并存的属性（FAM-I46）")
   void nullableObjectRefsUseAnyOf() throws Exception {
     Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
     // 整份文档（components 的全部 schema、路径里内联的参数和请求/响应对象都在内）里，
