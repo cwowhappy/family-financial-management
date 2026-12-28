@@ -17,10 +17,13 @@ const redirect = vi.hoisted(() =>
 const requireUser = vi.hoisted(() => vi.fn());
 const serverRequest = vi.hoisted(() => vi.fn());
 
-// redirect 供布局的兜底分支用；useRouter 供外壳里的用户菜单和 next/link 用（这里不测跳转）
+// redirect 供布局的兜底分支用；useRouter 供外壳里的用户菜单和 next/link 用（这里不测跳转）；
+// usePathname/useSearchParams 供外壳里导航后核对账本的组件用（外壳渲染它就要提供）
 vi.mock("next/navigation", () => ({
   redirect,
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth", () => ({ requireUser }));
 vi.mock("@/lib/server-request", () => ({ serverRequest }));

@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App as AntdApp, ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { selectCurrentLedger } from "@/features/ledger/api";
+import { fetchLedgers, selectCurrentLedger } from "@/features/ledger/api";
 import type { LedgerResponse } from "@/lib/api/types.gen";
 import {
   aFamilyLedger,
@@ -14,17 +14,36 @@ import { useCurrentLedger } from "./current-ledger";
 import { AppShell } from "./AppShell";
 
 // 页头里的 next/link、用户菜单和账本切换器要 useRouter：换成替身（去了哪里、
-// 有没有刷新，看替身被调的情况）
+// 有没有刷新，看替身被调的情况）；外壳里导航后核对账本的组件还要
+// usePathname/useSearchParams（替身返回固定的值，重渲染不当作导航）
 const replace = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace, refresh }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
-// 切换账本和回退后改记住的账本都调这个接口：换成替身，断言调用的次数和正文
-vi.mock("@/features/ledger/api", () => ({ selectCurrentLedger: vi.fn() }));
+// 切换账本、回退后改记住的账本、导航后核对账本列表都调这个模块：换成替身，
+// 断言调用的次数和正文
+vi.mock("@/features/ledger/api", () => ({
+  selectCurrentLedger: vi.fn(),
+  fetchLedgers: vi.fn(),
+}));
 
 /** 页头交给外壳的账本列表项：只取 id、name、type（布局的映射）。 */
 function aLedgerItem(ledger: LedgerResponse) {
   return { id: ledger.id, name: ledger.name, type: ledger.type };
+}
+
+/** 导航后核对用的账本列表响应：两项，当前的账本由调用处指定（外壳里的
+    核对组件只读它的 currentLedgerId）。 */
+function aLedgerListResponse(currentLedgerId: string) {
+  return {
+    currentLedgerId,
+    fellBackToPersonal: false,
+    items: [aLedger(), aFamilyLedger()],
+  };
 }
 
 /** 外壳测试用的整棵树：提示从 antd 的 App 上下文取，包上真正的提供者；
@@ -89,6 +108,20 @@ describe("应用外壳", () => {
     replace.mockClear();
     refresh.mockClear();
     vi.mocked(selectCurrentLedger).mockReset();
+    // 导航后的核对取到和页头一致的当前账本：这些用例里不触发刷新
+    vi.mocked(fetchLedgers).mockResolvedValue(
+      aLedgerListResponse(aLedger().id),
+    );
+  });
+
+  it("外壳渲染后取一次账本列表核对（F-004 WEB-U46）", async () => {
+    const { ui } = singleLedgerShell();
+    renderShell(ui);
+
+    await waitFor(() => expect(fetchLedgers).toHaveBeenCalledTimes(1));
+    // 取来的一致：不刷新
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("页头有产品名、六个导航项和账本的名称（F-004 WEB-U01）", () => {
@@ -182,6 +215,10 @@ describe("页头的账本切换器（F-004 WEB-U30 到 WEB-U32）", () => {
   beforeEach(() => {
     refresh.mockClear();
     vi.mocked(selectCurrentLedger).mockReset();
+    // 这些用例的外壳停在家庭账本上：核对取来一致的当前账本，不触发刷新
+    vi.mocked(fetchLedgers).mockResolvedValue(
+      aLedgerListResponse(aFamilyLedger().id),
+    );
   });
 
   it("账本列表两项时是下拉切换器，家庭账本带“家庭”的标记，选中项是当前账本（F-004 WEB-U30）", async () => {
@@ -288,6 +325,10 @@ describe("回退到个人账本时的提示（F-004 WEB-U33）", () => {
     vi.mocked(selectCurrentLedger).mockResolvedValue({
       currentLedgerId: aLedger().id,
     });
+    // 这些用例的外壳停在个人账本上：核对取来一致的当前账本，不触发刷新
+    vi.mocked(fetchLedgers).mockResolvedValue(
+      aLedgerListResponse(aLedger().id),
+    );
   });
 
   const NOTICE_TEXT = "家庭账本已无法访问，已切换到个人账本";

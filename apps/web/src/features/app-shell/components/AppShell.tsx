@@ -7,6 +7,7 @@ import type { LedgerResponse, UserResponse } from "@/lib/api/types.gen";
 import { CurrentLedgerProvider } from "./current-ledger";
 import { LedgerFallbackNotice } from "./LedgerFallbackNotice";
 import { LedgerSwitcher, type LedgerItem } from "./LedgerSwitcher";
+import { ShellLedgerSync } from "./ShellLedgerSync";
 import { UserMenu } from "./UserMenu";
 import styles from "./AppShell.module.css";
 
@@ -89,6 +90,10 @@ export function AppShell({
       <Flex component="main" vertical className={styles.content}>
         <CurrentLedgerProvider ledger={ledger}>
           {children}
+          {/* 每次导航之后核一次账本列表（WEB-U46）：布局段跨导航复用，站内
+              导航后页面段是新的、页头还是旧的；和上下文比不一致就刷新一次，
+              让页头跟上（设计 4.6）。 */}
+          <ShellLedgerSync />
         </CurrentLedgerProvider>
       </Flex>
       {/* 不渲染可见内容：只在回退发生时弹提示（设计 4.6） */}
