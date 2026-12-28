@@ -101,6 +101,9 @@ describe("创建家庭的表单（WEB-U03、WEB-U04、WEB-U05、WEB-U07、WEB-U4
       .calls[0]?.[0] as CreateFamilyRequest;
     expect(body.name).toBe("张家");
     expect(body.avatar).toBe("home");
+    // 成功后刷新页面（WEB-U04 预期格的最后半句，这条名下自己锁）
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("不选头像提交：正文里没有 avatar 字段（WEB-U05）", async () => {

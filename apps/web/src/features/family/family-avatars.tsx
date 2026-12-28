@@ -80,13 +80,20 @@ export const FAMILY_AVATAR_COMPONENTS: Record<FamilyAvatarKey, ComponentType> =
   AVATAR_COMPONENTS;
 
 /**
- * 按接口存的键取头像的图标（家庭页、成员列表渲染用）；接口里没有的键、或
- * 头像字段是 null 时是 undefined（调用方不显示）。
+ * 按接口存的键取头像的图标（家庭页、成员列表渲染用）。头像在展示块里是必有
+ * 的一项，接口对 `avatar` 的唯一约束是字符串（契约里不带枚举），绕过表单的
+ * 客户端或换过键的旧数据都可能存一个前端不认识的键——不认识的键回落到
+ * `default` 的图标，展示块不缺一格。`avatar` 字段是 null 时返回 undefined：
+ * 契约里它是必有字段，null 不是接口会出现的形态，留空让“确实没有数据”和
+ * “数据不认识”分开。
  */
 export function familyAvatar(key: string | null): ReactNode | undefined {
+  if (key === null) {
+    return undefined;
+  }
   const Component =
-    key !== null && key in AVATAR_COMPONENTS
+    key in AVATAR_COMPONENTS
       ? AVATAR_COMPONENTS[key as FamilyAvatarKey]
-      : undefined;
-  return Component ? <Component /> : undefined;
+      : AVATAR_COMPONENTS.default;
+  return <Component />;
 }

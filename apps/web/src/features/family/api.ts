@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/api-client";
 import type {
+  CreateFamilyRequest,
   DissolveFamilyRequest,
   FamilyResponse,
   InvitationAcceptRequest,
@@ -21,10 +22,9 @@ import type {
  */
 
 /** 创建家庭（接口契约：POST /families，201 返回建好的家庭；已属于家庭时是 ACC_ALREADY_IN_FAMILY）。 */
-export function createFamily(body: {
-  name: string;
-  avatar?: string;
-}): Promise<FamilyResponse> {
+export function createFamily(
+  body: CreateFamilyRequest,
+): Promise<FamilyResponse> {
   return apiClient.post<FamilyResponse>("/families", body);
 }
 

@@ -125,11 +125,14 @@ describe("服务端取成员档案的列表", () => {
     );
   });
 
-  it("还没有家庭时接口是 404：返回空列表，不抛", async () => {
+  it("还没有家庭时接口是 404：返回空列表，不抛；请求不带 includeArchived（服务端的缺省就是假）", async () => {
     vi.stubEnv("API_INTERNAL_URL", "http://api:8080");
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(aNotFound());
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(listMemberProfiles(false)).resolves.toEqual([]);
+    expect(sentRequest(fetchMock)).toBe(
+      "http://api:8080/api/v1/families/current/member-profiles",
+    );
   });
 });

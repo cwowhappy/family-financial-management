@@ -17,11 +17,19 @@ describe("家庭的预置头像集", () => {
     expect(FAMILY_AVATAR_OPTIONS.length).toBeGreaterThanOrEqual(7);
   });
 
-  it("集合里每个键都能渲染，取不到的键返回 undefined", () => {
+  it("集合里每个键都能渲染，null 返回 undefined（契约里 avatar 是必有字段，null 不是接口会出现的形态）", () => {
     for (const key of FAMILY_AVATAR_KEYS) {
       expect(renderToStaticMarkup(familyAvatar(key))).toContain("svg");
     }
-    expect(familyAvatar("no-such-key")).toBeUndefined();
     expect(familyAvatar(null)).toBeUndefined();
+  });
+
+  it("不认识的键回落到 default 的图标：契约里 avatar 不带枚举，库里可能存前端不认识的键，展示块不缺一格", () => {
+    const fallback = familyAvatar("no-such-key");
+    expect(fallback).toBeDefined();
+    // 和 default 键渲染出来的是同一个图标
+    expect(renderToStaticMarkup(fallback)).toBe(
+      renderToStaticMarkup(familyAvatar("default")),
+    );
   });
 });

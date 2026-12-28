@@ -23,10 +23,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 // 接口的调用一律用替身，不访问真实的接口服务（测试规范第 3 章第 7 条）
 vi.mock("../api", () => ({ updateFamily: vi.fn() }));
 
+// 保存和取消的回调换成替身：父组件靠它们收起表单
+const onCancel = vi.hoisted(() => vi.fn());
+const onSaved = vi.hoisted(() => vi.fn());
+
 /** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
 function renderForm(
   ui: ReactElement = (
-    <EditFamilyForm family={aFamily()} onCancel={() => undefined} />
+    <EditFamilyForm family={aFamily()} onCancel={onCancel} onSaved={onSaved} />
   ),
 ) {
   return render(
@@ -44,6 +48,8 @@ describe("编辑家庭信息的表单（WEB-U15、WEB-U44）", () => {
     vi.mocked(updateFamily).mockReset();
     push.mockClear();
     refresh.mockClear();
+    onCancel.mockClear();
+    onSaved.mockClear();
   });
 
   it("名称留空保存：提示“请输入家庭名称”，没有调接口（WEB-U15）", async () => {
@@ -56,12 +62,20 @@ describe("编辑家庭信息的表单（WEB-U15、WEB-U44）", () => {
     expect(await screen.findByText("请输入家庭名称")).toBeInTheDocument();
     expect(updateFamily).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it("名称改成“ 新名字 ”保存：调接口一次，正文带着去掉空白的新名称和原来的头像，成功后重新取数（WEB-U15）", async () => {
+  it("名称改成“ 新名字 ”保存：调接口一次，正文带着去掉空白的新名称和原来的头像，成功后重新取数并通知父组件收起（WEB-U15）", async () => {
     const user = userEvent.setup();
     vi.mocked(updateFamily).mockResolvedValue(aFamily());
-    renderForm();
+    // WEB-U15 的“avatar: 原来的头像”要有原来的头像可选：用选过头像（home）的家庭做前置
+    renderForm(
+      <EditFamilyForm
+        family={aFamily({ avatar: "home" })}
+        onCancel={onCancel}
+        onSaved={onSaved}
+      />,
+    );
 
     await user.clear(screen.getByLabelText("家庭名称"));
     await user.type(screen.getByLabelText("家庭名称"), " 新名字 ");
@@ -71,8 +85,27 @@ describe("编辑家庭信息的表单（WEB-U15、WEB-U44）", () => {
     const body = vi.mocked(updateFamily).mock
       .calls[0]?.[0] as UpdateFamilyRequest;
     expect(body.name).toBe("新名字");
-    // 没有动头像，正文里沿用原来的头像（夹具的缺省键是 default）
-    expect(body.avatar).toBe("default");
+    // 没有动头像，正文里沿用原来的头像
+    expect(body.avatar).toBe("home");
+    // 成功后重新取数（WEB-U15 预期格的最后半句，这条名下自己锁）
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("头像没有选过（default）的家庭：下拉不预选、不显示原始键名，保存正文不带 avatar（服务端落回缺省）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateFamily).mockResolvedValue(aFamily());
+    renderForm();
+
+    // 夹具的缺省键是 default：不在选项里（设计 4.2），下拉里显示不出它的原始文本
+    expect(screen.queryByText("default")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(updateFamily).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateFamily).mock
+      .calls[0]?.[0] as UpdateFamilyRequest;
+    expect("avatar" in body).toBe(false);
   });
 
   it("头像可以一起换：选了别的图标后正文里带新的键", async () => {
@@ -138,5 +171,6 @@ describe("编辑家庭信息的表单（WEB-U15、WEB-U44）", () => {
 
     resolveSubmit(aFamily());
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 });

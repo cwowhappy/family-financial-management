@@ -46,4 +46,15 @@ describe("凭邀请码加入的卡片（WEB-U06）", () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/join?code=ABCDEFGH");
   });
+
+  it("守卫：输 3 个字点“查看邀请”照样跳转（只做提示和规范化，不做硬校验；短码交给加入页去核对）", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.type(screen.getByLabelText("邀请码"), "abc");
+    await user.click(screen.getByRole("button", { name: "查看邀请" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/join?code=ABC");
+  });
 });

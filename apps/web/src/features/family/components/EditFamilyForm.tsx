@@ -10,7 +10,6 @@ import { useFormSubmit } from "@/lib/use-form-submit";
 import type { FamilyResponse, UpdateFamilyRequest } from "@/lib/api/types.gen";
 import {
   familyAvatar,
-  FAMILY_AVATAR_KEYS,
   FAMILY_AVATAR_OPTIONS,
   type FamilyAvatarKey,
 } from "../family-avatars";
@@ -33,16 +32,20 @@ const AVATAR_OPTIONS = FAMILY_AVATAR_OPTIONS.map((key) => ({
 
 /**
  * 编辑家庭信息的表单（设计 4.3 的第一块，WEB-U15）：名称和头像的规则同创建
- * （去掉首尾空白后 2 到 20 个字）；头像可以一起换，沿用原来的——没动就是
- * 预填的原值，清掉了正文里不带、接口落回缺省的 `default`。保存成功后重新
- * 取数（`router.refresh()`），取消回到展示。
+ * （去掉首尾空白后 2 到 20 个字）；头像可以一起换，沿用原来的——原值在选项
+ * 里就预填，不在（缺省的 `default`、或前端不认识的键）就不预选，保存时正文
+ * 不带 `avatar`、接口落回缺省的 `default`。保存成功后重新取数（`router.refresh()`）
+ * 并通知父组件回到展示（`onSaved`）；取消由 `onCancel` 回到展示。
  */
 export function EditFamilyForm({
   family,
   onCancel,
+  onSaved,
 }: {
   family: FamilyResponse;
   onCancel: () => void;
+  /** 保存成功（重新取数已发起）之后由父组件收起表单。 */
+  onSaved: () => void;
 }) {
   const router = useRouter();
   const [form] = Form.useForm<EditFamilyFormValues>();
@@ -50,14 +53,15 @@ export function EditFamilyForm({
 
   const initialValues: EditFamilyFormValues = {
     name: family.name,
-    // 接口只存内置集的键；不在集合里时不预选，免得选项里找不到它
-    avatar: FAMILY_AVATAR_KEYS.includes(family.avatar as FamilyAvatarKey)
+    // 选项里没有 `default`（设计 4.2：不选用系统默认头像），前端不认识的键
+    // 同样没有选项：都不预选，免得下拉里显示原始的键名而不是图标
+    avatar: FAMILY_AVATAR_OPTIONS.includes(family.avatar as FamilyAvatarKey)
       ? (family.avatar as FamilyAvatarKey)
       : undefined,
   };
 
   const { pending, submit } = useFormSubmit<EditFamilyFormValues>({
-    // 只管发请求和成功之后的事（重新取数）；表单级的错误状态由它在这里清掉
+    // 只管发请求和成功之后的事（重新取数、收起表单）；表单级的错误状态由它在这里清掉
     onSubmit: async (values) => {
       setFormError(null);
       const body: UpdateFamilyRequest = {
@@ -67,6 +71,9 @@ export function EditFamilyForm({
       await updateFamily(body);
       // 成功后重新取数：家庭信息和页头（家庭账本的名称）都由服务端重新渲染
       router.refresh();
+      // `router.refresh()` 保留客户端组件的状态，编辑表单不会自己收起，
+      // 由父组件把展示换回来（`router.refresh()` 之后调用，刷新是它的前提）
+      onSaved();
     },
     // 失败时错误的落位
     onError: (error) => {
