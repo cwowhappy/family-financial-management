@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 1 个，共 19 个 |
+| 整体进度 | 已完成 2 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -75,4 +75,22 @@
   1. `UserRepository` 加了 `findByIds`（任务说明只写了 `UserService.listByIds`）：两个测试里实现这个接口的替身（`PasswordResetServiceTest`、`SessionAuthenticationFilterTest`）跟着补了方法，否则编译不过。
   2. `RateLimitFilterTest` 新加的四条在 `@DisplayName` 里借用了 INV-I33、INV-I34 的编号并标明“过滤器部分”：这两个编号完整的接口用例在 Task 8，这里只验过滤器这一层。
   3. `listByIds` 不保证返回的次序，调用方（Task 5、Task 7）自己排。
+- **遗留的问题**：无。
+
+### Task 2：`family` 的领域模型、仓储和四张表
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-28。
+- **提交**：`d71da43` `feat(api): 新增家庭的领域模型、四张表和仓储`；评审后改一行注释 `7fbe647` `docs(api): 更正家庭错误码注释里对设计清单的说法`。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew spotlessApply check` 通过（实现者，两次）；控制者在最终的提交上独立跑 `./gradlew cleanTest spotlessCheck check` 通过：105 个测试类、1176 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`FamilyTest`（FAM-U01 到 FAM-U17）、`MemberProfileTest`（FAM-U18 到 FAM-U23）、`FamiliesMigrationTest`（FAM-D01）、`FamilyConstraintsTest`（FAM-D02 到 FAM-D10）、`FamilyRepositoryTest`（FAM-D14）、`FamilyLockingTest`（FAM-D15）；迁移和约束的用例先拿到行为红（表还不存在，20 条被拒）。
+- **评审结果**：一轮修复后通过。第一轮符合要求，严重 0、重要 1、轻微 5。重要的一条是 `FamilyErrorCode` 的类注释写着“设计 2.5 节的清单里没有 `ACC_ALREADY_MEMBER`”：实现者写的时候设计确实漏了这一行，控制者已经补上（见下面第 1 条），注释改成事实陈述（`7fbe647`，控制者核过改动，没有再开评审）。轻微的五条：FAM-D09 一行的预期和用例的字面不一致（见下面第 2 条）；报告里新建和修改的文件数写反了（已更正）；档案列表“按姓名、再按标识”的排序和两个批量查询的空集合短路没有多行的测试（留给整条分支的评审）；JDBC 造数用 `OffsetDateTime.now`（照现有迁移测试的写法，不参与回读比较）；任务说明里测试的位置自相矛盾（实现放在 `family/` 下，和 `TagsMigrationTest` 一致）。
+- **和计划不一致的地方及原因**：
+  1. 设计 2.5 节的错误码表漏了 `ACC_ALREADY_MEMBER`（设计 1.2 节 `acceptInvitation` 的规则、`check` 的编排和用例 FAM-U08 都用它）。表里补上这一行，共 14 个；决策 18 里“13 个”改成“14 个”。都是更正，不改变做法：设计升到 v0.2（[设计评审](../design/评审.md)的问题 34）、决策记录升到 v0.2。
+  2. 用例 FAM-D09“姓名 21 个字”一行写的是违反 `ck_member_profiles_name`，实际列的类型 `varchar(20)` 在 CHECK 之前就把它拦下，预期改成“被列的类型先拦下”。测试用例升到 v0.2（[用例评审](../test-cases/评审.md)的问题 29）。
+  3. 计划的验证命令 `./gradlew test --tests '*family*'` 按全限定类名匹配，包名 `familyfinance` 里就有 `family`，实际跑的是全量套件。计划里这条命令改成按模块的完整包名（Task 2、Task 5、Task 9）。
+  4. `shared` 的 `UuidV7Generator` 加了一个静态方法 `next(Instant)`：设计 1.2 节的 `Family.create`、`issueInvitation`、`acceptInvitation` 没有子实体的标识参数，而主键一律要 UUIDv7（数据模型 3.5 节），聚合内部造成员关系和邀请时用它取标识；原来的实例方法改成转发，行为不变。
+  5. `LedgersMigrationTest` 的两处跟着改（计划没列）：它原来用随机的家庭标识插家庭账本，`V0013` 给 `ledgers.family_id` 补了外键之后要先插真实的家庭；`ledgers` 索引的期望清单补上 `ix_ledgers_family_id`。
+  6. 聚合里加了包内可见的测试辅助：`attachInvitationForTesting`（满员的家庭还挂着一条有效邀请，这个前置状态用公开方法造不出来）、`memberships()`、`invitations()`（断言历史记录用）。
+  7. `requireAdmin` 对“不是成员的操作人”抛 `ACC_NOT_A_MEMBER`、对“是成员不是管理员”抛 `ACC_ADMIN_REQUIRED`，和设计 2.5 节两个码的说明一致。
+  8. `deleteByFamilyId` 是批量删除（`@Modifying` 的 JPQL），绕过持久化上下文；调用方在同一个事务里不要再把这个家庭的档案当成最新的来读。
 - **遗留的问题**：无。

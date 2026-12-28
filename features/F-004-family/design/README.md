@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
+| 版本 | v0.2 |
 | 日期 | 2026-12-28 |
 | 状态 | 已通过（2026-12-28） |
 
@@ -324,6 +324,7 @@ boolean memberProfileInUse(UUID memberProfileId);
 | `ACC_ALREADY_IN_FAMILY` | 已属于家庭时创建家庭，或者接受别的家庭的邀请（BR-01） |
 | `ACC_MEMBER_LIMIT_EXCEEDED` | 家庭已有 10 个成员时生成邀请、接受邀请（ACC-R01） |
 | `ACC_INVITATION_INVALID` | 邀请码不是 8 位或字符不对；邀请不存在、已过期、已失效、已使用 |
+| `ACC_ALREADY_MEMBER` | 已经是这个家庭成员的用户接受自家的邀请（邀请的状态不变，FS-ACC-04 异常第 4 条） |
 | `ACC_ADMIN_REQUIRED` | 成员调了只有管理员能做的操作（聚合里的断言；应用服务先判了角色时接口返回 403，这个码是聚合的第二道保险） |
 | `ACC_NOT_A_MEMBER` | 操作人在这个家庭里没有状态正常的成员关系（同上，接口层是 404） |
 | `ACC_ADMIN_CANNOT_LEAVE` | 管理员退出家庭（BR-04） |

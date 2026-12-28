@@ -137,7 +137,7 @@
 - **用到的接口**：现有的聚合和仓储的写法（`Tag`、`Ledger`、`CategoryRepositoryImpl`）、`UuidV7Generator`、`MicrosecondClock`、`BusinessDates`（Task 1）。
 - **产出的接口**：聚合的方法、仓储的方法照设计 1.2、1.3 节的表；列、索引、约束的名字照 3.2 节的 DDL。
 - **要写的测试**：FAM-U01 到 FAM-U23（领域规则，纯单元，不启动框架；`Family.create` 的名称规则、状态的变化、每条断言抛的错）；FAM-D01（这个任务的迁移在空库上能执行）、FAM-D02 到 FAM-D10、FAM-D14、FAM-D15（每条约束用一个违反它的插入来验；`findForUpdate` 确实在等锁）。FAM-D11、FAM-D13 在 Task 4，FAM-D12 在 Task 1。出生日期的“今天”由应用服务传进来（`today`），聚合的单元测试传固定的日期。
-- **怎么验证**：`./gradlew test --tests '*family*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过（`SchemaMatchesDesignMigrationTest` 认四张新表和外键；领域层的分支覆盖率不低于 90%；`ArchitectureRules` 两条模块规则对 `family` 通过——领域层不依赖 Spring、Jackson、Hibernate）。
+- **怎么验证**：`./gradlew test --tests 'io.github.cwowhappy.familyfinance.family.*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过（`SchemaMatchesDesignMigrationTest` 认四张新表和外键；领域层的分支覆盖率不低于 90%；`ArchitectureRules` 两条模块规则对 `family` 通过——领域层不依赖 Spring、Jackson、Hibernate）。
 - **步骤**：
   - [ ] 写 `FamiliesMigrationTest`、`FamilyConstraintsTest` 和领域的单元测试，跑，确认失败
   - [ ] 写迁移；写聚合、枚举、仓储接口和实现
@@ -221,7 +221,7 @@ public interface LedgerDataPurgeService {
 - **用到的接口**：`FamilyRepository` 的方法（`findForUpdate`、`existsActiveMembershipOf` 等）、`MemberProfileRepository`、`LedgerService.createFamilyLedger`、`LedgerSelectionService.select`、`AuditLogService` 的“移除成员”、`UserService.get`（创建人的昵称）和 `listByIds`、`shared.api.ClientRequests.of`、`BusinessDates`（档案的 `today`）。创建人的档案直接用聚合建（设计 1.2 节的编排），不经 `MemberProfileService`（它在 Task 7）。
 - **产出的接口**：接口照设计 2.1 节的表的前 6 行（创建、当前、修改、成员列表、移除成员、退出）；编排照 1.2 节 `FamilyService` 的表。
 - **要写的测试**：FAM-I01 到 FAM-I16（创建、当前）、FAM-I17 到 FAM-I19（修改）、FAM-I20 到 FAM-I27（成员列表、移除）、FAM-I28 到 FAM-I32（退出）；FAM-I14 的第一段（没有家庭的用户对本任务已有的 5 个 `/families/current/…` 接口都是 404；创建家庭的 `POST /families` 对他是 201，不在这条用例里）；PER-I04（账本列表里的家庭账本）、PER-I09（被移除之后账本列表的回退标志）、PER-I10（成员在家庭账本里能管账户、分类、标签——这些接口 F-002、F-003 就有，用夹具建好的家庭验）、PER-I12 到 PER-I14（隔离）；PER-I15、PER-I16 里本任务已有的接口（`GET /families/current`、成员列表、账本列表），其余的接口在后面的任务里补。
-- **怎么验证**：`./gradlew test --tests '*family*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过（端点清单 39 个）；`git diff services/api/openapi.json` 里只有家庭的新端点和响应。
+- **怎么验证**：`./gradlew test --tests 'io.github.cwowhappy.familyfinance.family.*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过（端点清单 39 个）；`git diff services/api/openapi.json` 里只有家庭的新端点和响应。
 - **步骤**：
   - [ ] 写集成的测试（先写正常的路径，再逐个错误码，每写一批跑一批）和 FAM-I11 的并发用例，跑，确认失败（端点不存在是 404）
   - [ ] 写 `FamilyService` 的六个方法（每个公开方法第一行是权限判定，写的先锁家庭的行）和控制器；`create` 在调 `select` 之前先 `saveAndFlush`（设计 1.2 节）
@@ -291,7 +291,7 @@ public interface MemberProfileAccess {
 ```
 
 - **要写的测试**：TXM-I01 到 TXM-I20（记账、转账、编辑的规则；默认值；列表、详情的成员；按成员筛选，含已归档的档案和已删除的流水；成员能改别人的流水；退出之后留下的流水）；PROF-I13 里响应的 `memberProfileName`；F-002、F-003 的交易用例都过（个人账本的成员为空）。
-- **怎么验证**：`./gradlew test --tests '*bookkeeping*' --tests '*family*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过；`git diff services/api/openapi.json` 里只有交易的几个接口多出的字段和参数。
+- **怎么验证**：`./gradlew test --tests '*bookkeeping*' --tests 'io.github.cwowhappy.familyfinance.family.*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过；`git diff services/api/openapi.json` 里只有交易的几个接口多出的字段和参数。
 - **步骤**：
   - [ ] 写 TXM 的测试，跑，确认失败
   - [ ] 写 `MemberProfileAccess`；改 `TransactionService`、请求响应、`TransactionFilter`、仓储的条件、控制器
