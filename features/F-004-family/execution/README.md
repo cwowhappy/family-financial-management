@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 8 个，共 19 个 |
+| 整体进度 | 已完成 9 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -191,4 +191,20 @@
   5. 满员家庭挂着有效邀请的前置（INV-I19、I29）用 SQL `INSERT` 造：满员之后聚合的公开方法造不出这个状态（和 Task 5 用 `UPDATE` 造已解散的家庭同类）。
   6. 夹具 `TestFamilies` 的 `addMember`、`issueInvitation` 内部改成两步保存，签名不变。
 - **留给后面的任务**：`InvitationAcceptRequest` 的两个可选字段在前端生成的类型（Task 15）。
+- **遗留的问题**：无。
+
+### Task 9：交易带成员档案：规则、请求响应、查找、默认值
+
+- **执行人**：实现它的子代理；另两个子代理评审（一路看主代码、单元测试和契约，一路把集成用例逐格对着测试核）。
+- **时间**：2026-12-29。
+- **提交**：`56fa357` `feat(api): 让家庭账本里的交易带上成员档案并支持按成员筛选`；评审后补一条用例 `1115d02` `test(api): 钉住家庭账本里编辑转账时的成员取值`。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew test --tests '…bookkeeping.*' --tests '…family.*' --tests '…shared.api.*'` 954 条通过、`./gradlew exportOpenApi`、`./gradlew spotlessApply check` 通过（实现者）。先拿到红：`TransactionMemberProfileIntegrationTest` 写完、实现还没写时 20 条里 19 条失败。控制者在最终的提交上独立跑 `./gradlew cleanTest spotlessCheck check` 通过：120 个测试类、1395 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`TransactionMemberProfileIntegrationTest`（TXM-I01 到 I20 和一条编辑转账的）、`TransactionFilterTest` 加 `memberProfileIds`、`TransactionControllerValidationTest` 和 `TransactionServiceTest` 跟着补；`MemberProfileEndpointsIntegrationTest` 的 PROF-I13 补上响应里 `memberProfileName` 的断言；F-002、F-003 的交易用例补个人账本的成员为空的断言，原有的断言没有放宽。
+- **评审结果**：一轮修复后通过。主代码那一路符合要求，严重 0、重要 1、轻微 2：家庭账本里编辑转账时成员取编辑人绑定的档案，这个分支没有用例（补一条，`1115d02`）；记账时多一到两次按主键读账本（可以接受）；`MemberProfileAccess` 两处防御分支几乎不可达（不补）。测试那一路通过，严重 0、重要 0、轻微 3：幂等键的清理漏了两个账号前缀、TXM-I15 的合计没有核两位小数（都顺手改了，`1115d02`）；成功路径的状态码靠响应字段间接钉住（不改）。
+- **和计划不一致的地方及原因**：
+  1. 账本的类型按 `LedgerResponse.familyId` 非空判，没有用计划写的 `getLedger(ledgerId).type()`：`LedgerType` 在 `ledger.domain`，`bookkeeping` 的应用层引不了（架构规则）。`Ledger` 只有个人和家庭两个公开工厂，类型和 `familyId` 一一对应。
+  2. 家庭账本里编辑一笔转账时成员取编辑人绑定的档案：请求里带不了成员（转账带成员是 `UNEXPECTED`），设计 1.5 节写“固定是本人绑定的档案”，用例没有钉这一格。控制者裁决按操作人取。
+  3. `MemberProfileAccess` 是 `@Service` 的类（计划的代码块写的是 `interface`，同 Task 4 的裁决）。
+  4. 用例 TXM-I03 的前置写“`Pz` 里的一笔流水”，预期却是 `TXN_MEMBER_PROFILE_NOT_USABLE`，两者矛盾；测试按预期落在家庭账本上执行。用例的前置格在文档同步时更正。
+  5. FAM-D11 的断言“已有行都是空”收窄到个人账本（设计 3.2 节：个人账本的流水这一列永远是空）；用例的预期格在文档同步时更正。
+  6. FAM-I28 的编辑请求补上原来的成员档案（家庭账本里编辑必须带）。
 - **遗留的问题**：无。
