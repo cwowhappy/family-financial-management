@@ -3,7 +3,6 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { ApiError } from "@/lib/api-client";
-import type { DissolveFamilyRequest } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { selectCurrentLedger } from "@/features/ledger/api";
 import { dissolveFamily } from "../api";
@@ -90,9 +89,8 @@ describe("解散家庭（WEB-U19）", () => {
     await user.click(screen.getByRole("button", { name: "确认解散" }));
 
     await waitFor(() => expect(dissolveFamily).toHaveBeenCalledTimes(1));
-    const body = vi.mocked(dissolveFamily).mock
-      .calls[0]?.[0] as DissolveFamilyRequest;
-    expect(body.name).toBe("张家");
+    // 整正文精确匹配：正文里只有家庭名称，没有别的键（评审轻微 4）
+    expect(vi.mocked(dissolveFamily)).toHaveBeenCalledWith({ name: "张家" });
     await waitFor(() =>
       expect(selectCurrentLedger).toHaveBeenCalledWith(PERSONAL_LEDGER_ID),
     );

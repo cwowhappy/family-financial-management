@@ -101,10 +101,14 @@ describe("成员档案表单（新增和编辑共用）：WEB-U20、WEB-U23、WE
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => expect(createMemberProfile).toHaveBeenCalledTimes(1));
+    // 整正文精确匹配：正文里只有姓名和关系（评审轻微 4）
+    expect(vi.mocked(createMemberProfile)).toHaveBeenCalledWith({
+      name: "小张",
+      relationship: "OTHER",
+    });
+    // 缺键和 undefined 在 toEqual 里相等，"没有 birthDate 键"要用 in 强断言兜住
     const body = vi.mocked(createMemberProfile).mock
       .calls[0]?.[0] as MemberProfileRequest;
-    expect(body.name).toBe("小张");
-    expect(body.relationship).toBe("OTHER");
     expect("birthDate" in body).toBe(false);
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));

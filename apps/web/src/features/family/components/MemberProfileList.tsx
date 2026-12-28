@@ -61,7 +61,15 @@ export function MemberProfileList({
         {actionError?.id === profile.id && (
           <Typography.Text type="danger">{actionError.message}</Typography.Text>
         )}
-        <Button onClick={() => setEditingId(profile.id)}>编辑</Button>
+        {/* 换编辑目标要收起新增的表单：表单是就地渲染的，目标变了必须重挂载 */}
+        <Button
+          onClick={() => {
+            setCreating(false);
+            setEditingId(profile.id);
+          }}
+        >
+          编辑
+        </Button>
         {archivedRow ? (
           <Button
             loading={pendingId === profile.id}
@@ -101,6 +109,11 @@ export function MemberProfileList({
     <Flex vertical gap={16}>
       {(creating || editing) && (
         <MemberProfileForm
+          // 就地的同一个表单位：换编辑目标（key 换成新档案的 id）或从新增切
+          // 到编辑（key 从 "new" 换成 id）时靠 key 重挂载，initialValues 重新
+          // 生效——不重挂载的话 antd 的 Form 里还留着上一个目标的值，保存会把
+          // A 的数据整体替换进 B 的档案
+          key={editing ? editing.id : "new"}
           profile={editing}
           onCancel={() => {
             setCreating(false);
@@ -114,7 +127,14 @@ export function MemberProfileList({
       )}
       {!creating && !editing && (
         <div>
-          <Button type="primary" onClick={() => setCreating(true)}>
+          {/* 开编辑表单时清掉编辑目标，反过来同理（见上面“编辑”的 onClick） */}
+          <Button
+            type="primary"
+            onClick={() => {
+              setEditingId(null);
+              setCreating(true);
+            }}
+          >
             新增档案
           </Button>
         </div>

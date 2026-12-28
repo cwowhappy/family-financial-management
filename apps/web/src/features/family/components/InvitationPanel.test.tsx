@@ -82,14 +82,21 @@ describe("邀请（WEB-U10 到 WEB-U13）", () => {
     expect(
       screen.getByRole("button", { name: "复制链接" }),
     ).toBeInTheDocument();
-    // 二维码：qrcode.react 的 QRCodeSVG 渲染出一个 svg
-    expect(container.querySelector("svg")).not.toBeNull();
+    // 二维码：qrcode.react 的 QRCodeSVG 渲染出一个 svg，尺寸是 256（评审轻微 3）
+    const qr = container.querySelector("svg");
+    expect(qr).not.toBeNull();
+    expect(qr?.getAttribute("width")).toBe("256");
+    expect(qr?.getAttribute("height")).toBe("256");
     expect(screen.getByText("扫码打开邀请链接")).toBeInTheDocument();
     expect(
       screen.getByText(
         `有效期至：${formatInvitationExpiry("2027-01-03T08:00:00Z")}`,
       ),
     ).toBeInTheDocument();
+    // 有效期至的格式有独立锁：YYYY-MM-DD HH:mm，不是只和同一个函数互证（评审轻微 2）
+    expect(formatInvitationExpiry("2027-01-03T08:00:00Z")).toMatch(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+    );
     expect(
       screen.getByRole("button", { name: "重新生成" }),
     ).toBeInTheDocument();

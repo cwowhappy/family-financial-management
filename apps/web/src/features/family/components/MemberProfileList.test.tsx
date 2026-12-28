@@ -205,4 +205,51 @@ describe("成员档案列表（WEB-U21、WEB-U22）", () => {
     );
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
+
+  it("正在编辑 小张 时点 李四 行的“编辑”：表单整个换成 李四 的数据，保存的是 李四（评审重要 1：换编辑目标要重挂载）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateMemberProfile).mockResolvedValue(aMemberProfile());
+    renderList(<MemberProfileList profiles={theProfiles()} />);
+
+    // 正常的列表里 小张 在前、李四 在后
+    await user.click(screen.getAllByRole("button", { name: "编辑" })[0]);
+    expect(screen.getByLabelText("姓名")).toHaveValue("小张");
+    // 不收起表单、直接换编辑目标
+    await user.click(screen.getAllByRole("button", { name: "编辑" })[1]);
+
+    // 表单里是 李四 的姓名和空的出生日期，不是留在表单里的小张
+    expect(screen.getByLabelText("姓名")).toHaveValue("李四");
+    expect(screen.getByLabelText("出生日期")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(updateMemberProfile).toHaveBeenCalledTimes(1));
+    // 整体替换写的是 李四 自己的数据；不是 小张 的值写进 李四 的档案
+    expect(updateMemberProfile).toHaveBeenCalledWith(
+      "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c73",
+      { name: "李四", relationship: "SPOUSE" },
+    );
+    const body = vi.mocked(updateMemberProfile).mock.calls[0]?.[1];
+    expect("birthDate" in (body ?? {})).toBe(false);
+  });
+
+  it("点“新增档案”填了一半再点 小张 行的“编辑”：表单换成 小张 的数据，不是新增的半成品（评审重要 1）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateMemberProfile).mockResolvedValue(aMemberProfile());
+    renderList(<MemberProfileList profiles={theProfiles()} />);
+
+    await user.click(screen.getByRole("button", { name: "新增档案" }));
+    await user.type(screen.getByLabelText("姓名"), "小新");
+    // 新增的表单开着，直接点 小张 行的“编辑”
+    await user.click(screen.getAllByRole("button", { name: "编辑" })[0]);
+
+    // 表单里是 小张 的姓名，不是半填的“小新”
+    expect(screen.getByLabelText("姓名")).toHaveValue("小张");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(updateMemberProfile).toHaveBeenCalledTimes(1));
+    expect(updateMemberProfile).toHaveBeenCalledWith(
+      "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74",
+      { name: "小张", relationship: "CHILD", birthDate: "2018-05-06" },
+    );
+  });
 });

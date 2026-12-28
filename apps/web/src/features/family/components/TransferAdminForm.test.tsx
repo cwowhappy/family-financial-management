@@ -3,7 +3,6 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { ApiError } from "@/lib/api-client";
-import type { TransferAdminRequest } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { transferFamilyAdmin } from "../api";
 import { aFamily, aMembership } from "../test-fixtures";
@@ -65,9 +64,10 @@ describe("转让管理员（WEB-U16）", () => {
     await user.click(screen.getByRole("button", { name: "确认转让" }));
 
     await waitFor(() => expect(transferFamilyAdmin).toHaveBeenCalledTimes(1));
-    const body = vi.mocked(transferFamilyAdmin).mock
-      .calls[0]?.[0] as TransferAdminRequest;
-    expect(body.membershipId).toBe("0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c72");
+    // 整正文精确匹配：正文里只有 membershipId，没有别的键（评审轻微 4）
+    expect(vi.mocked(transferFamilyAdmin)).toHaveBeenCalledWith({
+      membershipId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c72",
+    });
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
 

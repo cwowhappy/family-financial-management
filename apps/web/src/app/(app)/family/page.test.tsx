@@ -1,6 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { App as AntdApp, ConfigProvider } from "antd";
 import { aUser } from "@/features/app-shell/test-fixtures";
+import { leaveFamily } from "@/features/family/api";
+import { selectCurrentLedger } from "@/features/ledger/api";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
 import {
   aFamily,
@@ -32,6 +35,12 @@ vi.mock("@/features/family/server-api", () => ({
   getActiveInvitation,
 }));
 vi.mock("@/features/ledger/server-api", () => ({ getCurrentLedgers }));
+// 页面把个人账本的 id 和本人成员关系的 id 交给子组件（评审重要 2 的接线）：
+// 退出组件调 leaveFamily 和 selectCurrentLedger、转让表单的候选来自成员列表，
+// 这两个客户端调用也换成替身（替身模块照 LeaveFamilyButton.test.tsx 的写法，
+// 断言用导入绑定上的 vi.mocked）
+vi.mock("@/features/family/api", () => ({ leaveFamily: vi.fn() }));
+vi.mock("@/features/ledger/api", () => ({ selectCurrentLedger: vi.fn() }));
 
 const PERSONAL_LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4d";
 const FAMILY_LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4f";
@@ -39,18 +48,9 @@ const FAMILY_LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4f";
 const theLedgers = (): LedgerListResponse => ({
   currentLedgerId: FAMILY_LEDGER_ID,
   fellBackToPersonal: false,
+  // 家庭账本故意排在前面：页面找个人账本要按 type 找，取了第一项就会拿到
+  // 家庭账本的 id（评审重要 2 的夹具口径）
   items: [
-    {
-      id: PERSONAL_LEDGER_ID,
-      name: "我的账本",
-      type: "PERSONAL",
-      status: "ACTIVE",
-      icon: "wallet",
-      baseCurrency: "CNY",
-      enabledCurrencies: ["CNY"],
-      familyId: null,
-      createdAt: "2026-12-27T08:00:00Z",
-    },
     {
       id: FAMILY_LEDGER_ID,
       name: "张家",
@@ -60,6 +60,17 @@ const theLedgers = (): LedgerListResponse => ({
       baseCurrency: "CNY",
       enabledCurrencies: ["CNY"],
       familyId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c60",
+      createdAt: "2026-12-27T08:00:00Z",
+    },
+    {
+      id: PERSONAL_LEDGER_ID,
+      name: "我的账本",
+      type: "PERSONAL",
+      status: "ACTIVE",
+      icon: "wallet",
+      baseCurrency: "CNY",
+      enabledCurrencies: ["CNY"],
+      familyId: null,
       createdAt: "2026-12-27T08:00:00Z",
     },
   ],
@@ -134,10 +145,11 @@ describe("家庭页", () => {
     listMemberProfiles.mockReset();
     getActiveInvitation.mockReset();
     getCurrentLedgers.mockReset();
+    vi.mocked(leaveFamily).mockReset();
+    vi.mocked(selectCurrentLedger).mockReset();
     push.mockClear();
     refresh.mockClear();
   });
-
   it("没有家庭的用户看到“创建家庭”“凭邀请码加入”两张卡片，没有“有家庭”的各块（WEB-U02）", async () => {
     requireUser.mockResolvedValue(aUser());
     getCurrentFamily.mockResolvedValue(null);
@@ -194,6 +206,8 @@ describe("家庭页", () => {
       screen.queryByRole("button", { name: "生成邀请" }),
     ).not.toBeInTheDocument();
     expect(getActiveInvitation).not.toHaveBeenCalled();
+    // 没有家庭的旧用例里那条反向断言：加入表单不混进有家庭的形态
+    expect(screen.queryByLabelText("邀请码")).not.toBeInTheDocument();
     // 成员档案：正常的两行有“归档”，已归档一栏折着；上方有“新增档案”
     expect(screen.getAllByRole("button", { name: "归档" })).toHaveLength(2);
     expect(screen.getByText(/已归档（1）/)).toBeInTheDocument();
@@ -214,7 +228,7 @@ describe("家庭页", () => {
     expect(listMemberProfiles).toHaveBeenCalledWith(true);
   });
 
-  it("有家庭的管理员看到五块：家庭信息（有“编辑”）、成员（成员行上有“移除”）、邀请（没有邀请码）、成员档案、转让与解散；没有“退出家庭”（WEB-U09）", async () => {
+  it("有家庭的管理员看到五块：家庭信息（有“编辑”）、成员（成员行上有“移除”）、邀请（没有邀请码）、成员档案、转让与解散；没有“退出家庭”、写明要先转让（WEB-U09、WEB-U18）", async () => {
     requireUser.mockResolvedValue(aUser());
     getCurrentFamily.mockResolvedValue(
       aFamily({ memberCount: 2, profileCount: 3 }),
@@ -257,6 +271,54 @@ describe("家庭页", () => {
     expect(
       screen.getByRole("button", { name: "确认解散" }),
     ).toBeInTheDocument();
+    // 有家庭的旧用例里那条反向断言：加入表单不混进有家庭的形态
+    expect(screen.queryByLabelText("邀请码")).not.toBeInTheDocument();
+  });
+
+  it("成员点“退出家庭”并确认：切回的是账本列表里 type 为 PERSONAL 的那一项，不是列表第一项（WEB-U17 的接线，评审重要 2）", async () => {
+    const user = userEvent.setup();
+    requireUser.mockResolvedValue(aUser());
+    getCurrentFamily.mockResolvedValue(aFamily({ myRole: "MEMBER" }));
+    listMemberships.mockResolvedValue(theMemberships());
+    listMemberProfiles.mockResolvedValue(theProfiles());
+    getCurrentLedgers.mockResolvedValue(theLedgers());
+    vi.mocked(leaveFamily).mockResolvedValue(undefined);
+    vi.mocked(selectCurrentLedger).mockResolvedValue({
+      currentLedgerId: PERSONAL_LEDGER_ID,
+    });
+    await renderPage();
+
+    await user.click(screen.getByRole("button", { name: "退出家庭" }));
+    await user.click(await screen.findByRole("button", { name: "确认退出" }));
+
+    await waitFor(() => expect(leaveFamily).toHaveBeenCalledTimes(1));
+    // 夹具里家庭账本排在前面：这里收到的必须是 PERSONAL 那一项的 id
+    await waitFor(() =>
+      expect(vi.mocked(selectCurrentLedger)).toHaveBeenCalledWith(
+        PERSONAL_LEDGER_ID,
+      ),
+    );
+  });
+
+  it("管理员点开“新管理员”的下拉：候选里没有自己（WEB-U16 的接线，评审重要 2）", async () => {
+    const user = userEvent.setup();
+    requireUser.mockResolvedValue(aUser());
+    getCurrentFamily.mockResolvedValue(
+      aFamily({ memberCount: 2, profileCount: 3 }),
+    );
+    listMemberships.mockResolvedValue(theMemberships());
+    listMemberProfiles.mockResolvedValue(theProfiles());
+    getCurrentLedgers.mockResolvedValue(theLedgers());
+    getActiveInvitation.mockResolvedValue(null);
+    await renderPage();
+
+    await user.click(screen.getByRole("combobox", { name: "新管理员" }));
+
+    // 候选只有 李四：本人（myMembershipId 那一项）不在选项里
+    const options = await screen.findAllByRole("option");
+    expect(options).toHaveLength(1);
+    expect(options[0]).toHaveTextContent("小李（li）");
+    expect(options[0].textContent).not.toContain("爱丽丝");
   });
 
   it("没登录时登录检查把人转走，取数不会先于它发出（WEB-U43：转到 /login?next=/family 由 lib/auth 的用例锁着）", async () => {

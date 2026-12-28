@@ -17,7 +17,8 @@ const MY_ROLE_LABELS: Record<string, string> = {
  * 家庭信息（设计 4.3 的第一块）：头像、名称、“我是管理员/成员”、成员 N/10、
  * 档案 M/20；管理员有“编辑”，点了显示编辑表单。保存成功（`onSaved`）或取消
  * （`onCancel`）后收起表单回到展示——`router.refresh()` 保留客户端组件的
- * 状态，收起要靠这个回调。成员、邀请、成员档案、退出与解散各块到 Task 14 再补。
+ * 状态，收起要靠这个回调。页面上的其余四块（成员、邀请、成员档案、退出与
+ * 解散）在 `app/(app)/family/page.tsx` 里。
  *
  * 要是客户端组件：`Typography.Text` 是挂在 `Typography` 这个对象上的组件，
  * 服务端组件拿到的客户端引用不能取属性（照 `TransactionTotals.tsx` 的注释），
