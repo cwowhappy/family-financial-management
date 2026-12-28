@@ -8,6 +8,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.MediaType;
@@ -18,6 +19,7 @@ import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -101,6 +103,21 @@ class NullableRefSchemasTest {
   }
 
   @Test
+  @DisplayName("$ref 旁边除了 null 还有别的类型的不动（只认类型恰为 null 的形态）")
+  void keepsRefWithOtherTypesUntouched() {
+    Schema<?> oddRef =
+        new JsonSchema()
+            .$ref("#/components/schemas/Odd")
+            .types(new LinkedHashSet<>(List.of("string", "null")));
+    OpenAPI openApi =
+        openApiWithSchemas("OddHolder", new JsonSchema().addProperties("odd", oddRef));
+
+    NullableRefSchemas.rewrite(openApi);
+
+    assertThat(propertyOf(openApi, "OddHolder", "odd")).isSameAs(oddRef);
+  }
+
+  @Test
   @DisplayName("type 是 [\"string\", \"null\"] 的标量原样不动")
   void keepsNullableScalarUntouched() {
     Schema<?> birthDate =
@@ -138,22 +155,24 @@ class NullableRefSchemasTest {
 
     NullableRefSchemas.rewrite(openApi);
 
-    assertThat(propertyOf(openApi, "Nested", "deep").getProperties().get("leaf").getAnyOf())
-        .as("属性里的属性")
-        .hasSize(2);
-    assertThat(propertyOf(openApi, "Nested", "list").getItems().getAnyOf()).as("items").hasSize(2);
-    assertThat(
-            ((Schema<?>) propertyOf(openApi, "Nested", "map").getAdditionalProperties()).getAnyOf())
-        .as("additionalProperties")
-        .hasSize(2);
+    assertAnyOfRef(
+        propertyOf(openApi, "Nested", "deep").getProperties().get("leaf"),
+        "#/components/schemas/Deep",
+        "属性里的属性");
+    assertAnyOfRef(
+        propertyOf(openApi, "Nested", "list").getItems(), "#/components/schemas/Item", "items");
+    assertAnyOfRef(
+        (Schema<?>) propertyOf(openApi, "Nested", "map").getAdditionalProperties(),
+        "#/components/schemas/Value",
+        "additionalProperties");
     Schema<?> rewritten = propertyOf(openApi, "Nested", "composed");
-    assertThat(rewritten.getAllOf().get(0).getAnyOf()).as("allOf 的成员").hasSize(2);
-    assertThat(rewritten.getAnyOf().get(0).getAnyOf()).as("anyOf 的成员").hasSize(2);
-    assertThat(rewritten.getOneOf().get(0).getAnyOf()).as("oneOf 的成员").hasSize(2);
+    assertAnyOfRef(rewritten.getAllOf().get(0), "#/components/schemas/AllOfMember", "allOf 的成员");
+    assertAnyOfRef(rewritten.getAnyOf().get(0), "#/components/schemas/AnyOfMember", "anyOf 的成员");
+    assertAnyOfRef(rewritten.getOneOf().get(0), "#/components/schemas/OneOfMember", "oneOf 的成员");
   }
 
   @Test
-  @DisplayName("路径里内联的 schema 也要走到：参数、请求体、响应")
+  @DisplayName("路径里内联的 schema 也要走到：参数、请求体、响应、响应头")
   void rewritesInlineSchemasInPaths() {
     Parameter parameter =
         new Parameter()
@@ -167,8 +186,10 @@ class NullableRefSchemasTest {
                     .addMediaType(
                         "application/json",
                         new MediaType().schema(nullableRef("#/components/schemas/Body"))));
+    Header header = new Header().schema(nullableRef("#/components/schemas/HeaderValue"));
     ApiResponse response =
         new ApiResponse()
+            .headers(Map.of("X-Next", header))
             .content(
                 new Content()
                     .addMediaType(
@@ -190,13 +211,28 @@ class NullableRefSchemasTest {
 
     NullableRefSchemas.rewrite(openApi);
 
-    assertThat(parameter.getSchema().getAnyOf()).as("参数的 schema").hasSize(2);
-    assertThat(requestBody.getContent().get("application/json").getSchema().getAnyOf())
-        .as("请求体的 schema")
-        .hasSize(2);
-    assertThat(response.getContent().get("application/json").getSchema().getAnyOf())
-        .as("响应的 schema")
-        .hasSize(2);
+    assertAnyOfRef(parameter.getSchema(), "#/components/schemas/Param", "参数的 schema");
+    assertAnyOfRef(
+        requestBody.getContent().get("application/json").getSchema(),
+        "#/components/schemas/Body",
+        "请求体的 schema");
+    assertAnyOfRef(
+        response.getContent().get("application/json").getSchema(),
+        "#/components/schemas/Reply",
+        "响应的 schema");
+    assertAnyOfRef(header.getSchema(), "#/components/schemas/HeaderValue", "响应头的 schema");
+  }
+
+  /** 断言一个改写后的节点是 anyOf 两支：一支只有 {@code $ref} 指向目标，一支类型只有 null。 */
+  private static void assertAnyOfRef(Schema<?> schema, String refTarget, String where) {
+    assertThat(schema.get$ref()).as("%s：本节点上不再有 $ref", where).isNull();
+    assertThat(schema.getAnyOf()).as("%s：anyOf 有两支", where).hasSize(2);
+    assertThat(schema.getAnyOf().get(0).get$ref()).as("%s：$ref 一支", where).isEqualTo(refTarget);
+    assertThat(schema.getAnyOf().get(0).getTypes()).as("%s：$ref 一支不带类型", where).isNull();
+    assertThat(schema.getAnyOf().get(1).get$ref()).as("%s：null 一支不带 $ref", where).isNull();
+    assertThat(schema.getAnyOf().get(1).getTypes())
+        .as("%s：null 一支的类型", where)
+        .containsExactly("null");
   }
 
   /** 组一份只有 components.schemas 的文档。 */

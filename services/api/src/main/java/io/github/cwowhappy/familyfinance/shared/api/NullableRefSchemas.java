@@ -81,16 +81,18 @@ public final class NullableRefSchemas {
   }
 
   /**
-   * 是不是「{@code $ref} 旁边声明了 null 类型」：springdoc 交来的 {@code type="null"} 和 {@code types=[null]} 都算。
+   * 是不是「{@code $ref} 旁边只声明了 null 类型」：springdoc 交来的 {@code type="null"} 和 {@code types=[null]} 都算。
+   * 只认这一种形态（springdoc 实际产出的就是它）：引用旁边还挂着别的类型的（{@code types=[string, null]} 之类）不动，那种形态现在不会出现，真出现了由
+   * {@code OpenApiContractTest} 的整树遍历报出来再定怎么写。
    */
   private static boolean isNullableRef(Schema<?> schema) {
     if (schema.get$ref() == null) {
       return false;
     }
-    if ("null".equals(schema.getType())) {
-      return true;
+    if (schema.getTypes() != null) {
+      return schema.getTypes().equals(Set.of("null"));
     }
-    return schema.getTypes() != null && schema.getTypes().contains("null");
+    return "null".equals(schema.getType());
   }
 
   /** 换成 anyOf 两支：一支 $ref、一支 type 是 null；{@code description} 这类兄弟说明留在 anyOf 上。 */

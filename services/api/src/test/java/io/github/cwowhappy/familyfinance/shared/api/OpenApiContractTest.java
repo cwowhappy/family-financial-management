@@ -270,8 +270,15 @@ class OpenApiContractTest extends AbstractIntegrationTest {
     @SuppressWarnings("unchecked")
     List<Map<String, Object>> anyOf = (List<Map<String, Object>>) property.get("anyOf");
     assertThat(anyOf).as("%s.%s 是 anyOf 两支", schemaName, propertyName).hasSize(2);
-    assertThat(anyOf.get(0)).containsEntry("$ref", "#/components/schemas/" + refTarget);
-    assertThat(anyOf.get(1)).containsEntry("type", "null");
+    // 两支各自只有一个键：一支只有 $ref（指向目标 schema），一支只有 type 是 null
+    assertThat(anyOf.get(0))
+        .as("%s.%s 的 $ref 一支", schemaName, propertyName)
+        .hasSize(1)
+        .containsEntry("$ref", "#/components/schemas/" + refTarget);
+    assertThat(anyOf.get(1))
+        .as("%s.%s 的 null 一支", schemaName, propertyName)
+        .hasSize(1)
+        .containsEntry("type", "null");
   }
 
   /** 带一个不必先改密码的会话取文档，返回响应的 JSON。 */
