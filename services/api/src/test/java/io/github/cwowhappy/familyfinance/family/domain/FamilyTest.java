@@ -238,6 +238,56 @@ class FamilyTest {
   }
 
   @Test
+  @DisplayName("生成邀请分两步的第一步：核对管理员和人数、作废现有的有效邀请，还没有加新的（两步保存，设计 1.2 节）")
+  void beginInvitationIssueChecksAndInvalidatesOnly() {
+    // 两步保存的第一半（设计 1.2 节末段）：作废在先，应用服务在它之后 saveAndFlush，再加新的
+    Family family = create();
+    family.issueInvitation(ZHANG, "AAAAAAAA", T0);
+
+    family.beginInvitationIssue(ZHANG, T1);
+
+    assertThat(invitationWithCode(family, "AAAAAAAA").getStatus())
+        .isEqualTo(InvitationStatus.INVALID);
+    assertThat(invitationWithCode(family, "AAAAAAAA").getUpdatedAt()).isEqualTo(T1);
+    assertThat(family.activeInvitation(T1)).as("还没有加新的").isEmpty();
+
+    // 权限和人数的核对在第一步：成员调抛 ACC_ADMIN_REQUIRED，满 10 人抛 ACC_MEMBER_LIMIT_EXCEEDED
+    join(family, LI, "AAA00001", T1);
+    assertThatThrownBy(() -> family.beginInvitationIssue(LI, T2))
+        .isInstanceOfSatisfying(
+            FamilyException.class,
+            thrown ->
+                assertThat(thrown.getErrorCode()).isEqualTo(FamilyErrorCode.ACC_ADMIN_REQUIRED));
+    Family full = create();
+    for (int i = 1; i <= 9; i++) {
+      join(full, UUID.randomUUID(), "BBB%05d".formatted(i), T0.plusSeconds(i));
+    }
+    assertThatThrownBy(() -> full.beginInvitationIssue(ZHANG, T2))
+        .isInstanceOfSatisfying(
+            FamilyException.class,
+            thrown ->
+                assertThat(thrown.getErrorCode())
+                    .isEqualTo(FamilyErrorCode.ACC_MEMBER_LIMIT_EXCEEDED));
+    assertThat(full.activeInvitation(T2)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("生成邀请分两步的第二步：挂上一条有效的邀请，有效期 7 天（两步保存，设计 1.2 节）")
+  void completeInvitationIssueAddsOneActiveInvitation() {
+    // 两步保存的第二半（设计 1.2 节末段）：第一步把作废刷出去之后再调它加新的
+    Family family = create();
+    family.beginInvitationIssue(ZHANG, T0);
+    family.completeInvitationIssue(ZHANG, "ABCDEFGH", T0);
+
+    Invitation issued = family.activeInvitation(T0).orElseThrow();
+    assertThat(issued.getCode()).isEqualTo("ABCDEFGH");
+    assertThat(issued.getStatus()).isEqualTo(InvitationStatus.ACTIVE);
+    assertThat(issued.getCreatedBy()).isEqualTo(ZHANG);
+    assertThat(issued.getExpiresAt()).isEqualTo(T0.plusSeconds(7 * 24 * 3600));
+    assertThat(family.invitations()).hasSize(1);
+  }
+
+  @Test
   @DisplayName("接受邀请：邀请变为已使用、记下使用人，多一条成员关系（成员、正常、接受邀请）（FAM-U07）")
   void acceptInvitationMarksUsedAndAddsMembership() {
     // FAM-U07（FS-ACC-04 处理逻辑第 7 步；输出结果；验收 19）

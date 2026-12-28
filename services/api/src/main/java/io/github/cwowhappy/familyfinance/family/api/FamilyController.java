@@ -1,10 +1,12 @@
 package io.github.cwowhappy.familyfinance.family.api;
 
 import io.github.cwowhappy.familyfinance.family.application.FamilyService;
+import io.github.cwowhappy.familyfinance.family.application.InvitationService;
 import io.github.cwowhappy.familyfinance.family.application.dto.CreateFamilyRequest;
 import io.github.cwowhappy.familyfinance.family.application.dto.DissolveFamilyRequest;
 import io.github.cwowhappy.familyfinance.family.application.dto.DissolveFamilyResponse;
 import io.github.cwowhappy.familyfinance.family.application.dto.FamilyResponse;
+import io.github.cwowhappy.familyfinance.family.application.dto.InvitationResponse;
 import io.github.cwowhappy.familyfinance.family.application.dto.MembershipListResponse;
 import io.github.cwowhappy.familyfinance.family.application.dto.TransferAdminRequest;
 import io.github.cwowhappy.familyfinance.family.application.dto.UpdateFamilyRequest;
@@ -27,7 +29,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 家庭的接口（FS-ACC-03、FS-ACC-05、FS-ACC-08，设计 2.1 节）：创建、当前、修改、成员列表、移除成员、退出、 转让管理员和解散。邀请的生成和查看在后面任务。
+ * 家庭的接口（FS-ACC-03、FS-ACC-05、FS-ACC-08，设计 2.1 节）：创建、当前、修改、成员列表、移除成员、退出、 转让管理员、解散，以及邀请的生成和查看有效（编排经
+ * {@code InvitationService}）。
  *
  * <p>路径里没有家庭的标识（决策 04）：家庭用“当前用户的家庭”指代——一个用户同时最多在一个家庭里（BR-01）， 服务端按当前的用户找（权限的校验在应用服务里判，设计 2.7
  * 节）。没有状态正常的成员关系是 404， 响应里没有任何数据；成员（不是管理员）调只有管理员能做的操作是 403；路径里的成员关系标识不在本家庭时是 404， 不区分“不存在”和“在别的家庭”。
@@ -60,10 +63,19 @@ public class FamilyController {
   /** 解散家庭的入口（设计 2.1 节）。 */
   public static final String PATH_DISSOLVE = PATH_CURRENT + "/dissolve";
 
+  /** 当前家庭的邀请（生成、查看有效，设计 2.1 节；编排经 {@code InvitationService}）。 */
+  public static final String PATH_INVITATIONS = PATH_CURRENT + "/invitations";
+
+  /** 当前家庭的有效邀请。 */
+  public static final String PATH_ACTIVE_INVITATION = PATH_INVITATIONS + "/active";
+
   private final FamilyService familyService;
 
-  public FamilyController(FamilyService familyService) {
+  private final InvitationService invitationService;
+
+  public FamilyController(FamilyService familyService, InvitationService invitationService) {
     this.familyService = familyService;
+    this.invitationService = invitationService;
   }
 
   /**
@@ -192,5 +204,35 @@ public class FamilyController {
       HttpServletRequest servletRequest) {
     familyService.dissolve(current.userId(), request, ClientRequests.of(servletRequest));
     return new DissolveFamilyResponse();
+  }
+
+  /**
+   * 生成邀请（FS-ACC-04 处理逻辑第 1、2 步，INV-I03 到 I06）：只有管理员能生成（GR-05）； 家庭满 10 人是 {@code
+   * ACC_MEMBER_LIMIT_EXCEEDED}。重新生成会作废旧的邀请（两步保存，设计 1.2 节）、审计。
+   *
+   * @param current 当前的用户（操作人）
+   * @param servletRequest 客户端的信息从这里读（审计用）
+   * @return 201，生成的邀请
+   */
+  // springdoc 从 ResponseEntity.status(CREATED) 推断不出状态码，默认写成 200，这里显式声明（API-C01）
+  @ApiResponse(responseCode = "201", description = "生成的邀请")
+  @Operation(operationId = "issueFamilyInvitation")
+  @PostMapping(PATH_INVITATIONS)
+  public ResponseEntity<InvitationResponse> issueInvitation(
+      CurrentUser current, HttpServletRequest servletRequest) {
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .body(invitationService.issue(current.userId(), ClientRequests.of(servletRequest)));
+  }
+
+  /**
+   * 查看当前有效的邀请（设计 2.1 节，INV-I07、I10 到 I12）：只有管理员能看（GR-05）； 没有有效邀请（包括过期的——按无效处理、不改状态）是 404。
+   *
+   * @param current 当前的用户
+   * @return 有效的邀请
+   */
+  @Operation(operationId = "getActiveFamilyInvitation")
+  @GetMapping(PATH_ACTIVE_INVITATION)
+  public InvitationResponse activeInvitation(CurrentUser current) {
+    return invitationService.active(current.userId());
   }
 }

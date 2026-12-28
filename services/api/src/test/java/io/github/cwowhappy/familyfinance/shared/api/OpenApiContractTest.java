@@ -40,7 +40,8 @@ class OpenApiContractTest extends AbstractIntegrationTest {
 
   /**
    * F-001 的 10 个接口、F-002 资金账户的 6 个、交易的 5 个、分类和默认值的 2 个， F-003 分类的 7 个（列表加了参数和字段，加六个写接口）、 标签的 4 个，
-   * F-004 家庭的 8 个（创建、当前、修改、成员列表、移除、退出、转让管理员、解散；设计 2.1 节）、 成员档案的 6 个（设计 2.3 节）：路径和 OpenAPI 的方法键。
+   * F-004 家庭的 10 个（创建、当前、修改、成员列表、移除、退出、转让管理员、解散、生成邀请、查看有效邀请；设计 2.1 节）、 成员档案的 6 个（设计 2.3 节）、 邀请的 2
+   * 个（校验、接受；设计 2.2 节）：路径和 OpenAPI 的方法键。
    */
   private static final List<Endpoint> FEATURE_ENDPOINTS =
       List.of(
@@ -90,7 +91,11 @@ class OpenApiContractTest extends AbstractIntegrationTest {
           new Endpoint("/api/v1/families/current/member-profiles/{profileId}", "put"),
           new Endpoint("/api/v1/families/current/member-profiles/{profileId}", "delete"),
           new Endpoint("/api/v1/families/current/member-profiles/{profileId}/archive", "post"),
-          new Endpoint("/api/v1/families/current/member-profiles/{profileId}/unarchive", "post"));
+          new Endpoint("/api/v1/families/current/member-profiles/{profileId}/unarchive", "post"),
+          new Endpoint("/api/v1/families/current/invitations", "post"),
+          new Endpoint("/api/v1/families/current/invitations/active", "get"),
+          new Endpoint("/api/v1/invitations/check", "post"),
+          new Endpoint("/api/v1/invitations/accept", "post"));
 
   @Value("${local.server.port}")
   private int port;
@@ -133,7 +138,7 @@ class OpenApiContractTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("文档里有这个 feature 的 47 个接口，路径和方法都在（API-C01）")
+  @DisplayName("文档里有这个 feature 的 51 个接口，路径和方法都在（API-C01）")
   void documentsFeatureEndpoints() throws Exception {
     Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
     @SuppressWarnings("unchecked")

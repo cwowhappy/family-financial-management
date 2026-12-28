@@ -383,6 +383,108 @@
         "required" : [ "service", "status", "version" ],
         "type" : "object"
       },
+      "InvitationAcceptRequest" : {
+        "properties" : {
+          "code" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "newProfile" : {
+            "$ref" : "#/components/schemas/NewMemberProfileRequest"
+          },
+          "profileId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "code" ],
+        "type" : "object"
+      },
+      "InvitationAcceptResponse" : {
+        "properties" : {
+          "familyId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "ledgerId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "familyId", "ledgerId" ],
+        "type" : "object"
+      },
+      "InvitationCheckResponse" : {
+        "properties" : {
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "familyName" : {
+            "type" : "string"
+          },
+          "unboundProfiles" : {
+            "items" : {
+              "$ref" : "#/components/schemas/InvitationProfileResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "expiresAt", "familyName", "unboundProfiles" ],
+        "type" : "object"
+      },
+      "InvitationCodeRequest" : {
+        "properties" : {
+          "code" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "code" ],
+        "type" : "object"
+      },
+      "InvitationProfileResponse" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name", "relationship" ],
+        "type" : "object"
+      },
+      "InvitationResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "USED", "INVALID" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "createdAt", "expiresAt", "id", "status" ],
+        "type" : "object"
+      },
       "LedgerListResponse" : {
         "properties" : {
           "currentLedgerId" : {
@@ -611,6 +713,21 @@
           }
         },
         "required" : [ "targetId" ],
+        "type" : "object"
+      },
+      "NewMemberProfileRequest" : {
+        "properties" : {
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
         "type" : "object"
       },
       "RecordTransactionRequest" : {
@@ -1280,6 +1397,42 @@
         "tags" : [ "family-controller" ]
       }
     },
+    "/api/v1/families/current/invitations" : {
+      "post" : {
+        "operationId" : "issueFamilyInvitation",
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description" : "生成的邀请"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/invitations/active" : {
+      "get" : {
+        "operationId" : "getActiveFamilyInvitation",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
     "/api/v1/families/current/member-profiles" : {
       "get" : {
         "operationId" : "listMemberProfiles",
@@ -1507,6 +1660,62 @@
           }
         },
         "tags" : [ "health-controller" ]
+      }
+    },
+    "/api/v1/invitations/accept" : {
+      "post" : {
+        "operationId" : "acceptInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationAcceptRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationAcceptResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "invitation-controller" ]
+      }
+    },
+    "/api/v1/invitations/check" : {
+      "post" : {
+        "operationId" : "checkInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationCheckResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "invitation-controller" ]
       }
     },
     "/api/v1/ledgers" : {

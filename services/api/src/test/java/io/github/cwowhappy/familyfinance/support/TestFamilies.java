@@ -75,7 +75,8 @@ public class TestFamilies {
   }
 
   /**
-   * 给家庭加一个成员（FS-ACC-04，不经接口）：管理员生成一条邀请（码 8 位、每次不同、全局没用过）， 新成员接受它。
+   * 给家庭加一个成员（FS-ACC-04，不经接口）：管理员生成一条邀请（码 8 位、每次不同、全局没用过）， 新成员接受它。 生成邀请按两步保存（设计 1.2
+   * 节末段：先作废旧邀请并刷出去，再加新的）。
    *
    * @return 新成员关系的标识
    */
@@ -89,8 +90,11 @@ public class TestFamilies {
               .orElseThrow()
               .getUserId();
       String code = nextInvitationCode();
-      family.issueInvitation(adminId, code, Instant.now(clock));
-      family.acceptInvitation(newMemberUserId, code, Instant.now(clock));
+      Instant now = Instant.now(clock);
+      family.beginInvitationIssue(adminId, now);
+      families.saveAndFlush(family);
+      family.completeInvitationIssue(adminId, code, now);
+      family.acceptInvitation(newMemberUserId, code, now);
       families.save(family);
       return family.activeMemberships().stream()
           .filter(membership -> membership.getUserId().equals(newMemberUserId))
@@ -139,8 +143,8 @@ public class TestFamilies {
   }
 
   /**
-   * 生成一条邀请（FS-ACC-04 处理逻辑第 1、2 步，不经接口）：只生成、不接受，家庭里留下一条状态有效的邀请。 邀请的生成、查看接口在 F-004 的 Task 8
-   * 才有，那之前的前置状态靠这里造（FAM-I23、FAM-I29）。码 8 位、每次不同、全局没用过。
+   * 生成一条邀请（FS-ACC-04 处理逻辑第 1、2 步，不经接口）：只生成、不接受，家庭里留下一条状态有效的邀请。 邀请的生成接口在 F-004 的 Task 8
+   * 已有，但夹具不走接口，前置状态靠这里造（如 PER-I15）。 码 8 位、每次不同、全局没用过；生成按两步保存（设计 1.2 节末段：先作废旧邀请并刷出去，再加新的）。
    *
    * @param familyId 归属的家庭
    * @param actorUserId 生成邀请的管理员
@@ -150,7 +154,9 @@ public class TestFamilies {
     return transactions.execute(status -> {
       Instant now = Instant.now(clock);
       Family family = families.findById(familyId).orElseThrow();
-      family.issueInvitation(actorUserId, nextInvitationCode(), now);
+      family.beginInvitationIssue(actorUserId, now);
+      families.saveAndFlush(family);
+      family.completeInvitationIssue(actorUserId, nextInvitationCode(), now);
       families.save(family);
       return family.activeInvitation(now).orElseThrow().getId();
     });

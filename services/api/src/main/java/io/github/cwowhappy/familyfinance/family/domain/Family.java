@@ -154,14 +154,33 @@ public class Family {
    * 生成一条邀请（FS-ACC-04 处理逻辑第 1、2 步）：作废现有的有效邀请（不管过没过期——数据库的带条件的唯一索引
    * 只认状态，过期但状态还有效的邀请也占着唯一的名额），再加一条新的（有效期 7 天）。 邀请码由应用服务生成并查重（决策 12）。
    *
-   * <p>重新生成要分两步保存：先作废旧邀请并 {@code saveAndFlush}，再加新的（设计 1.2 节末段：Hibernate 刷出去的次序
-   * 是先插入、后更新，同一步里新邀请的插入会先于旧邀请的更新发出去，撞 {@code ux_invitations_family_active}）。
+   * <p>重新生成要分两步保存：先 {@link #beginInvitationIssue} 并 {@code saveAndFlush}，再 {@link
+   * #completeInvitationIssue} （设计 1.2 节末段：Hibernate 刷出去的次序是先插入、后更新，作废旧邀请和加入新邀请放在同一步里，
+   * 新邀请的插入会先于旧邀请的更新发出去，撞 {@code ux_invitations_family_active}——INV-I05 验过）。
+   * 这个方法把两步合在一起，给内存里的聚合用（领域单元测试、{@code TestFamilies} 的造数要经 {@code saveAndFlush} 分开调两步）；应用服务分两步调。
    */
   public void issueInvitation(UUID actor, String code, Instant now) {
-    Objects.requireNonNull(code, "邀请码不能为空");
+    beginInvitationIssue(actor, now);
+    completeInvitationIssue(actor, code, now);
+  }
+
+  /**
+   * 生成邀请的第一步（两步保存的前半）：核对操作人是管理员（{@code ACC_ADMIN_REQUIRED}）、 状态正常的成员少于 10 个（{@code
+   * ACC_MEMBER_LIMIT_EXCEEDED}），作废现有的有效邀请。 应用服务在它之后 {@code saveAndFlush}（把作废刷出去），再调 {@link
+   * #completeInvitationIssue} 加新的—— 所以人数的核对和作废都在生成码之前，满员的家庭不再白白生成（INV-I06 的编排）。
+   */
+  public void beginInvitationIssue(UUID actor, Instant now) {
     requireAdmin(actor);
     requireMemberLimitNotReached();
     invalidateActiveInvitations(now);
+  }
+
+  /**
+   * 生成邀请的第二步（两步保存的后半）：加一条新的邀请（有效期 7 天，创建人就是生成邀请的管理员）。 在第一步把作废刷出去之后再调，否则新邀请的插入会先于旧邀请的更新发出去， 撞 {@code
+   * ux_invitations_family_active}（设计 1.2 节末段）。
+   */
+  public void completeInvitationIssue(UUID actor, String code, Instant now) {
+    Objects.requireNonNull(code, "邀请码不能为空");
     addInvitation(new Invitation(UuidV7Generator.next(now), code, actor, now));
   }
 

@@ -84,7 +84,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   /**
    * FAM-I14 的第一段：没有家庭的用户请求 {@code /families/current/**} 的接口都是 404。
-   * 转让、解散的两个（用例的第二段）和成员档案的六个（用例的第三段）已在清单里； 邀请的两个在 Task 8 落地时往这张清单里加行（用例的第四段）。
+   * 转让、解散的两个（用例的第二段）、成员档案的六个（用例的第三段）和邀请的两个（用例的第四段，Task 8 加）都在清单里。
    */
   private static final List<String[]> CURRENT_ENDPOINTS_WITHOUT_FAMILY =
       List.of(
@@ -100,7 +100,9 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
           new String[] {"PUT", ANY_PROFILE_PATH, "{\"name\":\"小张\"}"},
           new String[] {"POST", ANY_PROFILE_PATH + "/archive", null},
           new String[] {"POST", ANY_PROFILE_PATH + "/unarchive", null},
-          new String[] {"DELETE", ANY_PROFILE_PATH, null});
+          new String[] {"DELETE", ANY_PROFILE_PATH, null},
+          new String[] {"POST", "/api/v1/families/current/invitations", null},
+          new String[] {"GET", "/api/v1/families/current/invitations/active", null});
 
   @Value("${local.server.port}")
   private int port;
@@ -161,7 +163,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("带外站 Origin、没有 Sec-Fetch-Site 的写请求都是 403，数据没有变化（FAM-I03）")
   void crossSiteWritesAreRejected() throws Exception {
     TestAccounts.TestAccount zhang = testAccounts.create("fams" + suffix());
-    // 转让、解散的两个（用例的第二段）和成员档案的五个写接口（用例的第三段）已在清单里；Task 8 的写接口落地时往这张清单里加自己的行（用例的第四段）
+    // 转让、解散的两个（用例的第二段）、成员档案的五个写接口（用例的第三段）和邀请的三个写接口（用例的第四段，Task 8 加）都在清单里
     String membershipPath = "/api/v1/families/current/memberships/" + UUID.randomUUID();
     String profilePath = "/api/v1/families/current/member-profiles/" + UUID.randomUUID();
     String adminBody = "{\"membershipId\":\"" + UUID.randomUUID() + "\"}";
@@ -177,7 +179,14 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
             new String[] {"PUT", profilePath, "{\"name\":\"小张\"}"},
             new String[] {"POST", profilePath + "/archive", null},
             new String[] {"POST", profilePath + "/unarchive", null},
-            new String[] {"DELETE", profilePath, null});
+            new String[] {"DELETE", profilePath, null},
+            new String[] {"POST", "/api/v1/families/current/invitations", null},
+            new String[] {"POST", "/api/v1/invitations/check", "{\"code\":\"AAAAAAAA\"}"},
+            new String[] {
+              "POST",
+              "/api/v1/invitations/accept",
+              "{\"code\":\"AAAAAAAA\",\"newProfile\":{\"name\":\"小张\"}}",
+            });
 
     List<HttpResponse<String>> responses = new ArrayList<>();
     for (String[] request : writeRequests) {

@@ -46,8 +46,8 @@ import tools.jackson.databind.ObjectMapper;
  * FAM-I01、I02 里这两个接口的两条、FAM-I33 到 I37、I39 到 I45 和 PER-I11， 见 test-cases/家庭.md 第 3.1、3.7、3.8 节和
  * test-cases/账本与权限.md 第 2.3 节。响应按 {@code Map} 逐字段断言，写法照 {@code FamilyEndpointsIntegrationTest}。
  *
- * <p>FAM-I38（并发转让）在 {@code FamilyTransferConcurrencyIntegrationTest}。 Task 8 落地邀请接口时补各用例里涉及 {@code
- * /invitations} 的那几段：FAM-I33 末尾（zhang 发邀请 403、li 是 201）和 PER-I11 清单里的一行。 用例之间互不依赖，各自造数据（用户名加随机后缀）。
+ * <p>FAM-I38（并发转让）在 {@code FamilyTransferConcurrencyIntegrationTest}。 各用例里涉及 {@code /invitations}
+ * 的那几段（FAM-I33 末尾、 PER-I11 清单里的一行、FAM-I43 里 wang 接受邀请）已由 Task 8 的邀请接口补齐。 用例之间互不依赖，各自造数据（用户名加随机后缀）。
  */
 @IntegrationTest
 @Import(TestClockConfig.class)
@@ -179,7 +179,13 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
                 String.class,
                 membershipIdOf(zhang.userId(), familyId).toString()))
         .isEqualTo("MEMBER");
-    // FAM-I33 末尾（zhang 调 POST …/invitations 是 403、li 调是 201）由 Task 8 的邀请接口落地时补
+    // FAM-I33 末尾：zhang 调 POST …/invitations 是 403，li 调是 201
+    HttpResponse<String> formerAdminIssues =
+        http.postNoBody("/api/v1/families/current/invitations", zhang.token(), Map.of());
+    http.assertError(formerAdminIssues, 403, "FORBIDDEN");
+    HttpResponse<String> newAdminIssues =
+        http.postNoBody("/api/v1/families/current/invitations", li.token(), Map.of());
+    assertThat(newAdminIssues.statusCode()).as("新管理员能生成邀请").isEqualTo(201);
   }
 
   @Test
@@ -527,13 +533,24 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
     assertThat(dissolved.statusCode()).isEqualTo(200);
     TestAccounts.TestAccount zhao = testAccounts.create("famdjz" + suffix());
     UUID otherFamilyId = testFamilies.createFamily(zhao.userId(), "李家");
+    // 接受邀请的编排最后要装家庭账本的标识，李家得有一本（接受用例的隐含前置）
+    testFamilies.createFamilyLedger(otherFamilyId, "李家", zhao.userId());
 
     HttpResponse<String> created =
         http.postJson("/api/v1/families", scene.li().token(), Map.of("name", "新家"));
-    // wang 接受邀请的接口在 Task 8，这里用夹具走聚合造“加入”的事实（接口那一段由 Task 8 的 INV 用例验）
-    UUID wangMembershipId = testFamilies.addMember(otherFamilyId, scene.wang().userId());
+    // wang 接受别的家庭的邀请走接口（FAM-I43）：李家的管理员生成邀请，wang 凭码新建档案加入
+    HttpResponse<String> issued =
+        http.postNoBody("/api/v1/families/current/invitations", zhao.token(), Map.of());
+    assertThat(issued.statusCode()).as("前置：李家的邀请已生成").isEqualTo(201);
+    String code = (String) readMap(issued).get("code");
+    HttpResponse<String> joined =
+        http.postJson(
+            "/api/v1/invitations/accept",
+            scene.wang().token(),
+            Map.of("code", code, "newProfile", Map.of("name", "小王")));
 
     assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    assertThat(joined.statusCode()).as("wang 凭邀请加入，响应正文：%s", joined.body()).isEqualTo(200);
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM family_memberships WHERE user_id = ?::uuid"
@@ -545,9 +562,11 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
         .isEqualTo(1);
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM family_memberships WHERE id = ?::uuid AND status = 'ACTIVE'",
+                "SELECT count(*) FROM family_memberships WHERE user_id = ?::uuid"
+                    + " AND family_id = ?::uuid AND status = 'ACTIVE'",
                 Integer.class,
-                wangMembershipId.toString()))
+                scene.wang().userId().toString(),
+                otherFamilyId.toString()))
         .as("wang 在李家有状态正常的成员关系")
         .isEqualTo(1);
   }
@@ -604,7 +623,7 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
   // ---------------------------------------------------------------- PER-I11：转让之后权限互换
 
   @Test
-  @DisplayName("转让之后权限互换：原管理员对四个管理接口都是 403，新管理员改家庭是 200（PER-I11；邀请的接口 Task 8 补）")
+  @DisplayName("转让之后权限互换：原管理员对五个管理接口都是 403，新管理员生成邀请是 201、改家庭是 200（PER-I11）")
   void rolesSwapAfterAdminTransfer() throws Exception {
     TestAccounts.TestAccount zhang = testAccounts.create("famsw" + suffix());
     UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
@@ -617,7 +636,7 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
             zhang.token(),
             Map.of("membershipId", liMembershipId));
     assertThat(transferred.statusCode()).as("前置：转让成功").isEqualTo(200);
-    // PER-I11 的清单：原管理员重放管理接口（Task 8 落地生成邀请的接口时往这里补 POST /families/current/invitations 一行）
+    // PER-I11 的清单：原管理员重放管理接口（生成邀请的那一行是 Task 8 加的）
     String liMembershipPath = "/api/v1/families/current/memberships/" + liMembershipId;
     String adminBody = "{\"membershipId\":\"" + liMembershipId + "\"}";
     List<String[]> formerAdminRequests =
@@ -625,7 +644,8 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
             new String[] {"DELETE", liMembershipPath, null},
             new String[] {"PUT", "/api/v1/families/current/admin", adminBody},
             new String[] {"PUT", "/api/v1/families/current", "{\"name\":\"张家\"}"},
-            new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"});
+            new String[] {"POST", "/api/v1/families/current/dissolve", "{\"name\":\"张家\"}"},
+            new String[] {"POST", "/api/v1/families/current/invitations", null});
 
     List<HttpResponse<String>> responses = new ArrayList<>();
     for (String[] request : formerAdminRequests) {
@@ -635,6 +655,9 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
     for (HttpResponse<String> response : responses) {
       http.assertError(response, 403, "FORBIDDEN");
     }
+    HttpResponse<String> newAdminIssues =
+        http.postNoBody("/api/v1/families/current/invitations", li.token(), Map.of());
+    assertThat(newAdminIssues.statusCode()).as("新管理员能生成邀请").isEqualTo(201);
     HttpResponse<String> byNewAdmin =
         http.putJson("/api/v1/families/current", li.token(), Map.of("name", "张家"));
     assertThat(byNewAdmin.statusCode()).as("新管理员能改家庭").isEqualTo(200);
@@ -744,7 +767,7 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
 
   // ---------------------------------------------------------------- 造数和断言的辅助
 
-  /** 发一个按方法分派的请求（GET、带 JSON 正文的 PUT、带 JSON 正文的 POST、没有正文的 DELETE）。 */
+  /** 发一个按方法分派的请求（GET、带 JSON 正文的 PUT、带或不带正文的 POST、没有正文的 DELETE）。 */
   private HttpResponse<String> send(String method, String path, String token, String body)
       throws Exception {
     return switch (method) {
@@ -752,7 +775,10 @@ class FamilyTransferAndDissolveEndpointsIntegrationTest extends AbstractIntegrat
       case "PUT" ->
           http.putRaw(path, token, body, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
       case "POST" ->
-          http.postRaw(path, token, body, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+          body == null
+              ? http.postNoBody(path, token, Map.of())
+              : http.postRaw(
+                  path, token, body, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
       default -> throw new IllegalArgumentException("不支持的方法：" + method);
     };
   }

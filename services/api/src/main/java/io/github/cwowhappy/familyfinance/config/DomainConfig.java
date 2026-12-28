@@ -4,6 +4,7 @@ import io.github.cwowhappy.familyfinance.account.domain.service.PasswordPolicyDo
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.AccountBalanceDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
+import io.github.cwowhappy.familyfinance.family.domain.service.InvitationCodeGenerator;
 import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
 import io.github.cwowhappy.familyfinance.shared.domain.MicrosecondClock;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
@@ -31,6 +32,12 @@ public class DomainConfig {
   @Bean
   UuidV7Generator uuidV7Generator(Clock clock) {
     return new UuidV7Generator(clock);
+  }
+
+  /** 邀请码的生成器（决策 12：SecureRandom 逐位取）。领域层不加 Spring 的注解，在这里装配（全局约束的分层一节）。 */
+  @Bean
+  InvitationCodeGenerator invitationCodeGenerator() {
+    return new InvitationCodeGenerator();
   }
 
   /** 口令规则的领域服务。领域层不加 Spring 的注解，在这里装配（全局约束的分层一节）。 */

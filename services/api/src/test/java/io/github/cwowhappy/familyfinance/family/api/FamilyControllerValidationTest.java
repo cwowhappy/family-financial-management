@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.cwowhappy.familyfinance.family.application.FamilyService;
+import io.github.cwowhappy.familyfinance.family.application.InvitationService;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUserArgumentResolver;
 import io.github.cwowhappy.familyfinance.shared.api.GlobalExceptionHandler;
@@ -45,12 +46,14 @@ class FamilyControllerValidationTest {
 
   private final FamilyService familyService = mock(FamilyService.class);
 
+  private final InvitationService invitationService = mock(InvitationService.class);
+
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
     mockMvc =
-        MockMvcBuilders.standaloneSetup(new FamilyController(familyService))
+        MockMvcBuilders.standaloneSetup(new FamilyController(familyService, invitationService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
             .build();
