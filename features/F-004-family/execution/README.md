@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 3 个，共 19 个 |
+| 整体进度 | 已完成 4 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -110,3 +110,18 @@
   4. 夹具 `TestFamilies` 的“加成员”原计划在 Task 5 补，本任务就写了（PER-I05 到 PER-I08 的前置要成员）。三个方法：`UUID createFamily(UUID creatorUserId, String name)`、`UUID addMember(UUID familyId, UUID newMemberUserId)`、`UUID createFamilyLedger(UUID familyId, String name, UUID createdBy)`，都返回标识；造数包在事务里，时间从 `Clock` 取。
   5. PER-U06 的用例表写的是替身 `findFamilyLedger(F1)` 返回 `P`；它是单元测试，替身打在仓储的 `findByFamilyId` 上（`findFamilyLedger` 查的就是它），行为等价。
 - **遗留的问题**：无。
+
+### Task 4：`bookkeeping`：交易的成员档案列和按账本清数据
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-28。
+- **提交**：`0fe8911` `feat(api): 加上交易的成员档案列和按账本清数据的服务`。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew test --tests '…bookkeeping.*' --tests '…family.*' --tests '…account.*'` 921 条通过、`./gradlew spotlessApply check` 通过（实现者）。控制者在最终的提交上独立跑 `./gradlew cleanTest spotlessCheck check` 通过：107 个测试类、1196 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`TransactionTest` 加 FAM-U26、`TransactionsMigrationTest` 的迁移计数改成按目录核对并加 FAM-D11、FAM-D13、`FamiliesMigrationTest` 的 FAM-D01 收口、新建 `LedgerDataPurgeIntegrationTest`（FAM-D16、TXM-I21）；先拿到编译红（11 处“找不到符号”，都是本任务要产出的方法）。迁移的用例在这一步执行不到，它们的红由事实兜着：起点提交里没有 `V0014`，`transactions` 没有 `member_profile_id` 列。
+- **评审结果**：通过，没有修复轮。符合要求，严重 0、重要 0、轻微 1：报告里文件数的笔误（已更正）。
+- **和计划不一致的地方及原因**：
+  1. 计划“产出的接口”的代码块把 `LedgerDataPurgeService` 写成 `interface`：实现是 `@Service` 的类，和应用层其他服务一致（设计 1.5 节只给了两个方法的签名）。计划的文字更正。
+  2. `CategorySetupServiceTest` 跟着改（计划没列）：它的替身实现了 `CategoryRepository` 接口，接口加了 `deleteAllByLedgerId` 之后替身必须跟着补。计划列的 `CategoryTest`、`CategoryServiceTest` 不用改，它们调的是 `Category.change`。
+  3. `getMemberProfileId()` 返回 `Optional<UUID>`（可空引用的现有写法）；`existsByMemberProfile` 照 `existsByCategory` 的代码现状实现（JPQL 里 `count`，`> 0` 的比较在实现类里），语义一致。
+  4. FAM-D01 收口不写死“15 条”，核对“正式目录的版本从 `0001` 起连续、没有空洞”，另加“版本清单不为空”的断言：实现者首跑时发现 `classpath:` 不带星号查到 0 个文件，空对空会假通过。
+  5. 夹具 `TestFamilies` 加 `UUID addMemberProfile(UUID familyId, UUID membershipId, String name)`（`membershipId` 可空；状态正常、关系“其他”、没有出生日期，创建人是家庭的创建人）。
+- **遗留的问题**：无。提醒 Task 9：`TransactionService.copyWithBefore` 的“改动前副本”里成员档案现在留空（本任务新参数一律传空），要比对改动前的档案时要把原值带上（TXM-I09）。

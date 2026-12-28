@@ -194,8 +194,8 @@ Optional<UUID> remembered(UUID userId);
 - **产出的接口**：
 
 ```java
-// bookkeeping.application
-public interface LedgerDataPurgeService {
+// bookkeeping.application（应用服务的类，和应用层其他服务一样，不拆接口和实现）
+public class LedgerDataPurgeService {
   /** 删除一个账本下的全部数据：交易（含已删除还没清除的）、账户、分类、标签。按外键要求的次序。返回删除的交易数。 */
   int purge(UUID ledgerId);
   /** 名下有没有交易引用这个成员档案，含已删除还没清除的。 */
