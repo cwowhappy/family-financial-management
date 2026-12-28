@@ -97,8 +97,8 @@ class FamilyAuthIntegrationTest extends AbstractIntegrationTest {
       responses.add(send(endpoint, null, false));
     }
 
-    for (HttpResponse<String> response : responses) {
-      http.assertError(response, 401, "UNAUTHORIZED");
+    for (int i = 0; i < ENDPOINTS.size(); i++) {
+      assertErrorOf(ENDPOINTS.get(i), responses.get(i), 401, "UNAUTHORIZED");
     }
   }
 
@@ -112,8 +112,8 @@ class FamilyAuthIntegrationTest extends AbstractIntegrationTest {
       responses.add(send(endpoint, account.token(), false));
     }
 
-    for (HttpResponse<String> response : responses) {
-      http.assertError(response, 403, "ACC_PASSWORD_CHANGE_REQUIRED");
+    for (int i = 0; i < ENDPOINTS.size(); i++) {
+      assertErrorOf(ENDPOINTS.get(i), responses.get(i), 403, "ACC_PASSWORD_CHANGE_REQUIRED");
     }
   }
 
@@ -126,17 +126,22 @@ class FamilyAuthIntegrationTest extends AbstractIntegrationTest {
     int profilesBefore = countOf("member_profiles");
     int invitationsBefore = countOf("invitations");
 
+    // 写接口是清单里不是 GET 的那 14 个（用例的数）
+    List<Endpoint> writes =
+        ENDPOINTS.stream().filter(endpoint -> !endpoint.method().equals("GET")).toList();
+    assertThat(writes).as("写接口的个数").hasSize(14);
+
     List<HttpResponse<String>> responses = new ArrayList<>();
-    for (Endpoint endpoint : ENDPOINTS) {
-      if (!endpoint.method().equals("GET")) {
-        responses.add(send(endpoint, account.token(), true));
-      }
+    for (Endpoint endpoint : writes) {
+      responses.add(send(endpoint, account.token(), true));
     }
 
-    for (HttpResponse<String> response : responses) {
-      http.assertError(response, 403, "FORBIDDEN");
+    for (int i = 0; i < writes.size(); i++) {
+      HttpResponse<String> response = responses.get(i);
+      assertErrorOf(writes.get(i), response, 403, "FORBIDDEN");
       // 过滤器自己写的响应：正文里没有任何数据，只有错误的四个键
       assertThat(http.bodyKeys(response))
+          .as("%s %s 的响应正文", writes.get(i).method(), resolve(writes.get(i).path()))
           .containsExactlyInAnyOrder("code", "message", "details", "requestId");
     }
     assertThat(countOf("families")).as("families 的行数没有变化").isEqualTo(familiesBefore);
@@ -150,8 +155,8 @@ class FamilyAuthIntegrationTest extends AbstractIntegrationTest {
   // ---------------------------------------------------------------- 发请求的辅助
 
   /**
-   * 发一个按方法分派的请求：{@code crossSite} 为真时带外站 Origin 和 Sec-Fetch-Site: cross-site（PER-I03），否则不带；写的带 JSON
-   * 的 Content-Type。
+   * 发一个按方法分派的请求：{@code crossSite} 为真时带外站 Origin 和 Sec-Fetch-Site: cross-site（PER-I03），否则不带；带正文的写请求照
+   * 浏览器发 JSON 的样子带 JSON 的 Content-Type（同源过滤器对不带内容类型的请求本来就放行，加这个头不是为了过检查）。
    */
   private HttpResponse<String> send(Endpoint endpoint, String token, boolean crossSite)
       throws Exception {
@@ -176,11 +181,22 @@ class FamilyAuthIntegrationTest extends AbstractIntegrationTest {
     };
   }
 
-  /** 在请求头里加上 JSON 的 Content-Type（带正文的写请求要过同源过滤器的内容类型检查）。 */
+  /** 在请求头里加上 JSON 的 Content-Type（照浏览器发 JSON 的写请求的样子；`java.net.http` 的客户端不会自己补这个头）。 */
   private static Map<String, String> withJsonContentType(Map<String, String> headers) {
     Map<String, String> merged = new LinkedHashMap<>(headers);
     merged.put(HttpHeaders.CONTENT_TYPE, JSON_CONTENT_TYPE);
     return Map.copyOf(merged);
+  }
+
+  /** 断言错误的响应，失败时带上接口的方法和路径：错误的正文里没有路径，不带的话分不清 18 个里失败的是哪一个。 */
+  private void assertErrorOf(
+      Endpoint endpoint, HttpResponse<String> response, int status, String code) {
+    try {
+      http.assertError(response, status, code);
+    } catch (AssertionError e) {
+      throw new AssertionError(
+          "%s %s：%s".formatted(endpoint.method(), resolve(endpoint.path()), e.getMessage()), e);
+    }
   }
 
   /** 路径和正文里的标识占位换成随机 UUID（用例：路径里的标识用随机 UUID）。 */
