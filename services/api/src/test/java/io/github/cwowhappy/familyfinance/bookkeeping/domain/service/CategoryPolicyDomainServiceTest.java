@@ -130,6 +130,26 @@ class CategoryPolicyDomainServiceTest {
   }
 
   @Test
+  @DisplayName("挂父分类：父分类已隐藏时拦下（CAT_PARENT_NOT_USABLE），状态正常的通过（F3-U02）")
+  void checkParentRejectsHiddenParentAndAllowsActiveOne() {
+    // F3-U02（决策 17；F-003 测试与验收遗留第 4 条）：父分类除了在同一个账本里、类型一致之外，
+    // 还要状态是正常的。已隐藏的 咖啡 不满足，和“不在账本里、类型不一致”同一个码，靠消息区分（决策 11）；正常的 早茶 通过
+    Category coffee = customExpense("咖啡", null);
+    coffee.hide(NOW);
+    Category morningTea = customExpense("早茶", null);
+    List<Category> ledger = List.of(coffee, morningTea);
+
+    assertThatThrownBy(() -> SERVICE.checkParent(newExpenseDraft(), coffee.getId(), ledger))
+        .isInstanceOfSatisfying(
+            CategoryException.class,
+            thrown ->
+                assertThat(thrown.getErrorCode())
+                    .isEqualTo(CategoryErrorCode.CAT_PARENT_NOT_USABLE));
+    assertThatCode(() -> SERVICE.checkParent(newExpenseDraft(), morningTea.getId(), ledger))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   @DisplayName("父链成环的造数（写路径造不出，防御）：层级、子树高度和下级的检查都停得住，不死循环")
   void traversalsStopOnCyclicParentChain() {
     // 防御性的保护（评审修复提出）：depthOf、isDescendantOf 和子树高度都带着“访问过的标识”集合，

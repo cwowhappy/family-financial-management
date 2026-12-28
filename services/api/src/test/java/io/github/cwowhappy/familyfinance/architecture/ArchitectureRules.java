@@ -50,8 +50,8 @@ final class ArchitectureRules {
    * {@code type} 上的 {@code TransactionType}）是接口上的取值，不在名单里管（见 {@link
    * #apiDoesNotTouchTheDomainModel}）。要加就改这张名单。
    *
-   * <p>这句口径是执行 F-003 Task 8 时的暂定做法，等用户确认；确认之后 {@code standards/代码规范.md} 3.6 要不要补一句由 Task 16
-   * 的文档同步处理。
+   * <p>口径已随技术设计确认（2026-12-28）：按《代码规范》3.5 第 5 条、3.6 第 2 条——接口层的入参是 {@code
+   * XxxRequest}、不碰领域模型，例外是领域里的枚举和这张名单上的 值对象；《代码规范》文档本身的补句在设计第 6 章的清单里（Task 18 的文档同步）。
    */
   static final Set<String> API_VISIBLE_VALUE_OBJECTS =
       Set.of("io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter");

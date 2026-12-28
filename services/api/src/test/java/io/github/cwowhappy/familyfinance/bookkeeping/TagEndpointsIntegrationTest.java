@@ -29,8 +29,8 @@ import tools.jackson.databind.ObjectMapper;
  * 标签的四个接口（列表、新增、改名、删除）在整条主过滤链上的行为： 401、必须先改密码、跨账本的 403 由过滤器和权限判定给出（设计 2.5 节）， 业务规则对着真实的库核对。 见
  * test-cases/分类与标签.md 第 2.9 节。
  *
- * <p>参数校验（TAG-I06）在独立环境的切片测试里。用例之间互不依赖，各自造数据（用户名加随机后缀）。 列表的顺序是 Java 字符串的自然序（按 Unicode 码点，中文不是拼音序； 出
- * 51FA 在可 53EF 之前），TAG-I04 的断言照此写。
+ * <p>参数校验（TAG-I06）在独立环境的切片测试里。用例之间互不依赖，各自造数据（用户名加随机后缀）。 列表按名称的拼音序排（决策 17：应用层用 {@code Collator}
+ * （{@code Locale.CHINA}）排；F3-U01 的样本 菠菜、苹果、香蕉 分得出拼音序和码点序），TAG-I04 的断言照此写。
  */
 @IntegrationTest
 class TagEndpointsIntegrationTest extends AbstractIntegrationTest {
@@ -164,8 +164,23 @@ class TagEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(secondBody.updatedAt()).isNotNull();
 
     TagListResponse list = listTags(account);
-    // 按名称排：出（51FA）在可（53EF）之前
+    // 按拼音序排：出（chū）在可（kě）之前（这个样本两种排法的次序一样）
     assertThat(list.items()).extracting(TagResponse::name).containsExactly("出差", "可报销");
+  }
+
+  // ---------------------------------------------------------------- F3-U01：列表按拼音序
+
+  @Test
+  @DisplayName("三个标签 香蕉、苹果、菠菜：列表依次是 菠菜、苹果、香蕉（拼音序；码点序是 苹果、菠菜、香蕉）（F3-U01）")
+  void tagsAreListedInPinyinOrder() throws Exception {
+    TestAccounts.TestAccount account = testAccounts.create("tag" + suffix());
+
+    createTag(account, "香蕉");
+    createTag(account, "苹果");
+    createTag(account, "菠菜");
+
+    TagListResponse list = listTags(account);
+    assertThat(list.items()).extracting(TagResponse::name).containsExactly("菠菜", "苹果", "香蕉");
   }
 
   @Test
