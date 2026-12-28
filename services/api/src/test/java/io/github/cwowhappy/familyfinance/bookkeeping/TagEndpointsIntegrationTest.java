@@ -141,7 +141,7 @@ class TagEndpointsIntegrationTest extends AbstractIntegrationTest {
   // ---------------------------------------------------------------- TAG-I04、I05、I07：新增
 
   @Test
-  @DisplayName("新增两个标签再列表：都是 201，正文含四个字段；列表按名称排（TAG-I04）")
+  @DisplayName("新增两个标签再列表：都是 201，正文含四个字段；列表按名称的拼音序排（TAG-I04）")
   void createTagsAndListSortedByName() throws Exception {
     TestAccounts.TestAccount account = testAccounts.create("tag" + suffix());
 
