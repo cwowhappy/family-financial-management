@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 5 个，共 19 个 |
+| 整体进度 | 已完成 6 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -141,4 +141,19 @@
   5. 冻结的测试时钟下，同一用例里建的两本账本创建时间相同，列表的次序落到标识比较，而 UUIDv7 在冻结时钟下的次序是随机的，FAM-I04 闪失败过；造数之间用 `TestClock.advance` 把时间分开，后面的任务照此。
   6. `FamilyService` 里“成员关系指向的用户不存在”“成员关系指向的家庭不存在”两个防御分支被外键挡住、经接口走不到，不补用例。
 - **留给后面的任务**：`MembershipResponse.profile` 是这个项目第一个可空的对象引用，契约里渲染成 `$ref` 加 `type: null`，Task 12 生成前端类型后核一下。
+- **遗留的问题**：无。
+
+### Task 6：家庭的应用服务和接口（下）：转让、解散
+
+- **执行人**：实现它的子代理；另两个子代理评审（一路看主代码和契约，一路把用例逐格对着测试核）。
+- **时间**：2026-12-28。
+- **提交**：`ba84ea5` `feat(api): 加上家庭的转让管理员和解散接口`；评审后控制者顺手改两处轻微 `0e0c73c` `refactor(api): 转让后复用操作人的成员关系装响应，更正两条用例名里的段落说法`。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew cleanTest test --tests '…family.*' --tests '…ledger.*' --tests '…shared.api.*'` 320 条通过、`./gradlew exportOpenApi`、`./gradlew spotlessApply check` 通过（实现者）。先拿到红：两个新测试类和两张清单写完、实现还没写时，15 条失败都是 404（端点不存在）。控制者在最终的提交上独立跑 `./gradlew spotlessApply cleanTest spotlessCheck check` 通过：113 个测试类、1265 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`FamilyTransferAndDissolveEndpointsIntegrationTest` 18 条（FAM-I33 到 I37、I39 到 I45、PER-I11 里本任务的部分、两个新端点的 FAM-I01、I02 各两条，另有一条“转让时没有 `membershipId`”的边缘用例）、`FamilyTransferConcurrencyIntegrationTest` 1 条（FAM-I38）；`FamilyEndpointsIntegrationTest` 的两张清单各加两行。
+- **评审结果**：通过，没有修复轮。主代码那一路符合要求，严重 0、重要 0、轻微 2：转让之后为了装响应又取了一次操作人的成员关系（控制者改成复用已有的变量）；FAM-I03 的用例名还写着“第一段”而清单已经两段（控制者把 FAM-I03、FAM-I14 两条用例名里的段落说法去掉）。测试那一路通过，严重 0、重要 0、轻微 3：`membershipId` 缺失的明细码测试断言 `NOT_NULL`，和任务说明写的 `REQUIRED` 不同（见下面第 1 条）；同上第二条；新文件和 Task 5 的文件重复了几个常量和小工具（任务说明允许照抄）。所有用例都有落点；FAM-I39 调整了步骤的次序后三格预期仍逐格验到。
+- **和计划不一致的地方及原因**：
+  1. 控制者的任务说明把请求体里缺 `membershipId` 的明细码写成 `REQUIRED`，是错的：边缘的 Bean Validation 按约束的名字翻成 `NOT_NULL`（接口设计 5.1 节，和 `transactionDate` 的先例一致），`REQUIRED` 只用于缺查询参数、请求头和应用服务里的条件必填。实现者按先例做，评审者对着标准核过。
+  2. 用例 FAM-I39 的步骤把成功的那次写在前面，预期又要求后两种失败时“家庭、账本都没有变化”——解散成功之后再调解散得到的不是用例预期的码。测试按“两次失败在前、成功在后”写，三格预期都验到；用例的步骤列在文档同步时更正。
+  3. 用例放进新文件 `FamilyTransferAndDissolveEndpointsIntegrationTest`（计划写的是往 `FamilyEndpointsIntegrationTest` 里补）：Task 5 的评审指出那个文件已有 1200 行，续行时按主题拆。原文件只往 FAM-I03、FAM-I14 两张可扩展的清单各加两行。
+  4. 多了 `DissolveFamilyResponse`（没有字段的记录，承载 `{}` 的响应）：`ResponseEntity<Void>` 的正文是空的，不是 `{}`。
+  5. 留给 Task 8 的三段：FAM-I33 末尾（转让之后生成邀请的 403 和 201）、PER-I11 里涉及生成邀请的两行、FAM-I43 里“接受别的家庭的邀请”的接口那一段（这里用夹具走聚合验）。FAM-I01、I02 的汇总表（PER-I01、I02）在 Task 11。
 - **遗留的问题**：无。
