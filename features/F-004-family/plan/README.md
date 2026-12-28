@@ -13,7 +13,7 @@
 
 **目标**：用户创建家庭、用邀请码把家人拉进来；家庭有一本全体成员共享的账本，成员在页头切换个人账本和家庭账本；家庭账本里记的流水带成员档案，可以按成员筛选；成员档案、成员角色（管理员和成员）、退出、移除和解散家庭都走通。
 
-**做法**：接口服务先打底子（公共的小工具、审计的五个动作、限流的新阈值），再按依赖的方向从里往外做：`family` 的领域模型和三张表 → `ledger` 的角色解析和家庭账本 → `bookkeeping` 的成员档案列和清数据 → 家庭、成员档案、邀请的应用服务和接口 → 交易带成员档案 → F-003 留下的两个服务端改动。前端先改外壳（导航、账本的切换器、回退的提示、地址栏的参数、首页的类型），再做家庭页、加入页、交易页面的成员。最后端到端、文档和收尾。每个任务结束时两个代码库的检查都是通过的。
+**做法**：接口服务先打底子（公共的小工具、审计的五个动作、限流的新阈值），再按依赖的方向从里往外做：`family` 的领域模型和四张表 → `ledger` 的角色解析和家庭账本 → `bookkeeping` 的成员档案列和清数据 → 家庭、成员档案、邀请的应用服务和接口 → 交易带成员档案 → F-003 留下的两个服务端改动。前端先改外壳（导航、账本的切换器、回退的提示、地址栏的参数、首页的类型），再做家庭页、加入页、交易页面的成员。最后端到端、文档和收尾。每个任务结束时两个代码库的检查都是通过的。
 
 **技术栈**：不变（Java 21、Spring Boot 4.1.4、JPA、Flyway、PostgreSQL 18、JUnit 5、Testcontainers；Next.js 16.5.3、React 19.3.1、Ant Design 6.7.5、Vitest、Playwright）。前端新增一个依赖：`qrcode.react` 4.2.0（邀请的二维码在前端生成，ISC 许可，支持 React 19；决策 14）。服务端不引新的依赖。
 
@@ -84,7 +84,7 @@
 | 编号 | 任务 | 代码库 | 分支 | 负责人 | 进度 |
 |---|---|---|---|---|---|
 | 1 | 底子：公共的小工具、审计的五个动作、限流的阈值、按标识读用户 | `services/api` | `feature/f-004-family` | 助手 | 未开始 |
-| 2 | `family` 的领域模型、仓储和三张表 | `services/api` | 同上 | 助手 | 未开始 |
+| 2 | `family` 的领域模型、仓储和四张表 | `services/api` | 同上 | 助手 | 未开始 |
 | 3 | `ledger`：家庭账本的角色、创建、列表和回退 | `services/api` | 同上 | 助手 | 未开始 |
 | 4 | `bookkeeping`：交易的成员档案列和按账本清数据 | `services/api` | 同上 | 助手 | 未开始 |
 | 5 | 家庭的应用服务和接口（上）：创建、当前、修改、成员列表、移除、退出 | `services/api` | 同上 | 助手 | 未开始 |
@@ -126,7 +126,7 @@
   - [ ] 跑同一个命令，确认通过
   - [ ] 提交：`feat(api): 加上家庭功能要用的审计动作、限流阈值和公共小工具`
 
-### Task 2：`family` 的领域模型、仓储和三张表
+### Task 2：`family` 的领域模型、仓储和四张表
 
 - **改哪些文件**：
   - 新建 `family/domain/` 下的 `Family.java`、`FamilyMembership.java`、`Invitation.java`、`MemberProfile.java`，枚举 `FamilyStatus`、`FamilyRole`、`MembershipStatus`、`JoinMethod`、`LeaveReason`、`InvitationStatus`、`Relationship`、`ProfileStatus`，只读视图 `ActiveMembershipView`，仓储接口 `FamilyRepository.java`、`MemberProfileRepository.java`，`exception/FamilyErrorCode.java`、`exception/FamilyException.java`
@@ -143,7 +143,7 @@
   - [ ] 写迁移；写聚合、枚举、仓储接口和实现
   - [ ] 更新写死清单的测试
   - [ ] 跑同一个命令，确认通过
-  - [ ] 提交：`feat(api): 新增家庭的领域模型、三张表和仓储`
+  - [ ] 提交：`feat(api): 新增家庭的领域模型、四张表和仓储`
 
 ### Task 3：`ledger`：家庭账本的角色、创建、列表和回退
 
