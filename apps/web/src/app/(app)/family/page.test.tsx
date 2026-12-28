@@ -1,11 +1,16 @@
-import { render, screen } from "@testing-library/react";
-import { ConfigProvider } from "antd";
+import { render, screen, within } from "@testing-library/react";
+import { App as AntdApp, ConfigProvider } from "antd";
 import { aUser } from "@/features/app-shell/test-fixtures";
-import { aFamily } from "@/features/family/test-fixtures";
+import type { LedgerListResponse } from "@/lib/api/types.gen";
+import {
+  aFamily,
+  aMemberProfile,
+  aMembership,
+} from "@/features/family/test-fixtures";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import FamilyPage from "./page";
 
-// 表单的跳转换成替身（这里不测跳转）
+// 表单和动作的跳转换成替身（这里不测跳转）
 const push = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
@@ -15,8 +20,98 @@ vi.mock("next/navigation", () => ({
 // 登录态和服务端取数换成替身，不隔着调用链去 mock fetch（测试规范第 3 章第 7 条）
 const requireUser = vi.hoisted(() => vi.fn());
 const getCurrentFamily = vi.hoisted(() => vi.fn());
+const listMemberships = vi.hoisted(() => vi.fn());
+const listMemberProfiles = vi.hoisted(() => vi.fn());
+const getActiveInvitation = vi.hoisted(() => vi.fn());
+const getCurrentLedgers = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth", () => ({ requireUser }));
-vi.mock("@/features/family/server-api", () => ({ getCurrentFamily }));
+vi.mock("@/features/family/server-api", () => ({
+  getCurrentFamily,
+  listMemberships,
+  listMemberProfiles,
+  getActiveInvitation,
+}));
+vi.mock("@/features/ledger/server-api", () => ({ getCurrentLedgers }));
+
+const PERSONAL_LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4d";
+const FAMILY_LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4f";
+
+const theLedgers = (): LedgerListResponse => ({
+  currentLedgerId: FAMILY_LEDGER_ID,
+  fellBackToPersonal: false,
+  items: [
+    {
+      id: PERSONAL_LEDGER_ID,
+      name: "我的账本",
+      type: "PERSONAL",
+      status: "ACTIVE",
+      icon: "wallet",
+      baseCurrency: "CNY",
+      enabledCurrencies: ["CNY"],
+      familyId: null,
+      createdAt: "2026-12-27T08:00:00Z",
+    },
+    {
+      id: FAMILY_LEDGER_ID,
+      name: "张家",
+      type: "FAMILY",
+      status: "ACTIVE",
+      icon: "default",
+      baseCurrency: "CNY",
+      enabledCurrencies: ["CNY"],
+      familyId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c60",
+      createdAt: "2026-12-27T08:00:00Z",
+    },
+  ],
+});
+
+/** WEB-U08、WEB-U09 的两份成员：管理员本人（张三）和成员 李四。 */
+function theMemberships() {
+  return [
+    aMembership(),
+    aMembership({
+      id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c72",
+      userId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
+      username: "li",
+      nickname: "小李",
+      profile: { id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c73", name: "李四" },
+      role: "MEMBER",
+      joinMethod: "INVITED",
+    }),
+  ];
+}
+
+/** WEB-U08 的三份档案：张三（正常）、小张（正常）、老张（已归档）。 */
+function theProfiles() {
+  return [
+    aMemberProfile({ name: "张三" }),
+    aMemberProfile({
+      id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c74",
+      name: "小张",
+      relationship: "CHILD",
+    }),
+    aMemberProfile({
+      id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c75",
+      name: "老张",
+      relationship: "PARENT",
+      status: "ARCHIVED",
+    }),
+  ];
+}
+
+/** “成员”那一张卡片（成员的姓名和档案的姓名可能同名，断言要圈在成员卡里）。 */
+function memberCard(): HTMLElement {
+  const title = screen.getByText("成员", { selector: ".ant-card-head-title" });
+  return title.closest(".ant-card") as HTMLElement;
+}
+
+/** “家庭信息”那一张卡片（成员档案的行上也有“编辑”，断言要圈在信息卡里）。 */
+function infoCard(): HTMLElement {
+  const title = screen.getByText("家庭信息", {
+    selector: ".ant-card-head-title",
+  });
+  return title.closest(".ant-card") as HTMLElement;
+}
 
 /** 家庭页是服务端的异步组件：先取回它渲染的结果再渲染。 */
 async function renderPage() {
@@ -26,7 +121,7 @@ async function renderPage() {
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      {ui}
+      <AntdApp>{ui}</AntdApp>
     </ConfigProvider>,
   );
 }
@@ -35,6 +130,10 @@ describe("家庭页", () => {
   beforeEach(() => {
     requireUser.mockReset();
     getCurrentFamily.mockReset();
+    listMemberships.mockReset();
+    listMemberProfiles.mockReset();
+    getActiveInvitation.mockReset();
+    getCurrentLedgers.mockReset();
     push.mockClear();
     refresh.mockClear();
   });
@@ -56,17 +155,108 @@ describe("家庭页", () => {
     // 没有家庭信息、成员、邀请、成员档案、退出这些块
     expect(screen.queryByText("张家")).not.toBeInTheDocument();
     expect(screen.queryByText(/我是(管理员|成员)/)).not.toBeInTheDocument();
+    // 没有家庭的形态不取成员、档案、邀请和账本列表之外的东西
+    expect(listMemberships).not.toHaveBeenCalled();
+    expect(listMemberProfiles).not.toHaveBeenCalled();
+    expect(getActiveInvitation).not.toHaveBeenCalled();
   });
 
-  it("有家庭的用户看到家庭信息，管理员有“编辑”（WEB-U09 的家庭信息块）", async () => {
+  it("有家庭的成员看到四块：家庭信息（没有“编辑”）、成员（没有“移除”）、成员档案（含已归档一栏）、退出家庭；没有“邀请”（WEB-U08）", async () => {
     requireUser.mockResolvedValue(aUser());
-    getCurrentFamily.mockResolvedValue(aFamily());
+    getCurrentFamily.mockResolvedValue(
+      aFamily({ myRole: "MEMBER", memberCount: 2, profileCount: 3 }),
+    );
+    listMemberships.mockResolvedValue(theMemberships());
+    listMemberProfiles.mockResolvedValue(theProfiles());
+    getCurrentLedgers.mockResolvedValue(theLedgers());
     await renderPage();
 
+    // 家庭信息：头像、名称、“我是成员”、计数，没有“编辑”
+    expect(screen.getByRole("img", { name: "team" })).toBeInTheDocument();
     expect(screen.getByText("张家")).toBeInTheDocument();
+    expect(screen.getByText("我是成员")).toBeInTheDocument();
+    expect(screen.getByText("成员 2 / 10")).toBeInTheDocument();
+    expect(screen.getByText("档案 3 / 20")).toBeInTheDocument();
+    expect(
+      within(infoCard()).queryByRole("button", { name: "编辑" }),
+    ).not.toBeInTheDocument();
+    // 成员：两行（张三 和档案同名，断言圈在成员卡里），没有“移除”
+    expect(within(memberCard()).getByText("张三")).toBeInTheDocument();
+    expect(within(memberCard()).getByText("李四")).toBeInTheDocument();
+    expect(
+      within(memberCard()).queryByRole("button", { name: "移除" }),
+    ).not.toBeInTheDocument();
+    // 没有邀请这一块；成员的取数里也没有邀请
+    expect(
+      screen.queryByText("邀请", { selector: ".ant-card-head-title" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "生成邀请" }),
+    ).not.toBeInTheDocument();
+    expect(getActiveInvitation).not.toHaveBeenCalled();
+    // 成员档案：正常的两行有“归档”，已归档一栏折着；上方有“新增档案”
+    expect(screen.getAllByRole("button", { name: "归档" })).toHaveLength(2);
+    expect(screen.getByText(/已归档（1）/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "新增档案" }),
+    ).toBeInTheDocument();
+    // 最下面是“退出家庭”，没有管理员的东西
+    expect(
+      screen.getByRole("button", { name: "退出家庭" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "确认解散" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "确认转让" }),
+    ).not.toBeInTheDocument();
+    // 档案列表带 includeArchived=true 取（含已归档的）
+    expect(listMemberProfiles).toHaveBeenCalledWith(true);
+  });
+
+  it("有家庭的管理员看到五块：家庭信息（有“编辑”）、成员（成员行上有“移除”）、邀请（没有邀请码）、成员档案、转让与解散；没有“退出家庭”（WEB-U09）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    getCurrentFamily.mockResolvedValue(
+      aFamily({ memberCount: 2, profileCount: 3 }),
+    );
+    listMemberships.mockResolvedValue(theMemberships());
+    listMemberProfiles.mockResolvedValue(theProfiles());
+    getCurrentLedgers.mockResolvedValue(theLedgers());
+    // GET …/invitations/active 是 404：当作没有邀请（页面按 myRole 是 ADMIN 另取）
+    getActiveInvitation.mockResolvedValue(null);
+    await renderPage();
+
+    // 家庭信息：管理员有“编辑”
     expect(screen.getByText("我是管理员")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "编辑" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("邀请码")).not.toBeInTheDocument();
+    expect(
+      within(infoCard()).getByRole("button", { name: "编辑" }),
+    ).toBeInTheDocument();
+    // 成员：李四 那一行有“移除”，管理员那一行没有
+    expect(screen.getAllByRole("button", { name: "移除" })).toHaveLength(1);
+    // 邀请：说明文字和“生成邀请”，没有邀请码
+    expect(
+      screen.getByText("邀请", { selector: ".ant-card-head-title" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "生成邀请" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("ABCD-EFGH")).not.toBeInTheDocument();
+    expect(getActiveInvitation).toHaveBeenCalledTimes(1);
+    // 成员档案照常
+    expect(
+      screen.getByRole("button", { name: "新增档案" }),
+    ).toBeInTheDocument();
+    // 没有“退出家庭”；有转让和解散
+    expect(
+      screen.queryByRole("button", { name: "退出家庭" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/管理员要先转让/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "确认转让" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "确认解散" }),
+    ).toBeInTheDocument();
   });
 
   it("没登录时登录检查把人转走，取数不会先于它发出（WEB-U43：转到 /login?next=/family 由 lib/auth 的用例锁着）", async () => {

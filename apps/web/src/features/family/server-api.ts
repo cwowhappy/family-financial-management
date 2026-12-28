@@ -4,8 +4,11 @@ import { ApiError } from "@/lib/api-client";
 import { serverRequest } from "@/lib/server-request";
 import type {
   FamilyResponse,
+  InvitationResponse,
   MemberProfileListResponse,
   MemberProfileResponse,
+  MembershipListResponse,
+  MembershipResponse,
 } from "@/lib/api/types.gen";
 
 /**
@@ -54,6 +57,47 @@ export const listMemberProfiles = cache(
     } catch (error) {
       if (error instanceof ApiError && error.code === "NOT_FOUND") {
         return [];
+      }
+      throw error;
+    }
+  },
+);
+
+/**
+ * 当前家庭的成员列表，只含状态正常的（按请求缓存）：家庭页的“成员”块和
+ * “转让管理员”的选项用它。还没有家庭时接口是 404，返回空列表、不抛
+ * （口径同 `getCurrentFamily`）。
+ */
+export const listMemberships = cache(
+  async (): Promise<MembershipResponse[]> => {
+    try {
+      const response = await serverRequest<MembershipListResponse>(
+        "/families/current/memberships",
+      );
+      return response.items;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "NOT_FOUND") {
+        return [];
+      }
+      throw error;
+    }
+  },
+);
+
+/**
+ * 当前的有效邀请（按请求缓存）：家庭页的“邀请”块用它。没有有效邀请时接口
+ * 是 404，返回空、不抛——404 当作没有邀请（设计 4.3），不是错误；其它的
+ * 错误照旧抛给 Next 的错误边界。
+ */
+export const getActiveInvitation = cache(
+  async (): Promise<InvitationResponse | null> => {
+    try {
+      return await serverRequest<InvitationResponse>(
+        "/families/current/invitations/active",
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "NOT_FOUND") {
+        return null;
       }
       throw error;
     }
