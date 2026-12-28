@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 10 个，共 19 个 |
+| 整体进度 | 已完成 11 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -220,4 +220,18 @@
   1. TAG-I04 的样本两种排法结果一样，只改了断言的注释；拼音序由 F3-U01 的新用例钉住。
   2. F3-U02 写成独立的测试方法，没有并入 `CategoryPolicyDomainServiceTest` 里现有的表驱动用例（那一组的用例名只覆盖其余的错因）。
 - **留给后面的任务**：F3-U01 的前端部分（页面上的标签一栏也是这个次序）在 Task 16 收尾的真实应用核对里看；《代码规范》3.6 要不要补一句在文档同步（Task 18）。
+- **遗留的问题**：无。
+
+### Task 11：接口服务的收尾：登录状态、跨站、契约清单、全量检查
+
+- **执行人**：实现它的子代理；另一个子代理评审。
+- **时间**：2026-12-29。
+- **提交**：`81097e8` `test(api): 覆盖家庭接口的登录状态、跨站和契约清单`；评审后控制者补三处轻微 `a575610` `test(api): 家庭接口汇总用例的断言带上接口的位置`。
+- **测试的命令和结果**：三条汇总用例第一次运行就是绿的（前面各任务的单条用例已经在了，这个任务是汇总，如实记录）：`./gradlew test --tests '…family.FamilyAuthIntegrationTest'` 3 条通过；`./gradlew cleanTest spotlessCheck check jacocoTestReport` 通过，121 个测试类、1401 条用例（实现者）。控制者在 `81097e8` 上独立跑同样的命令通过：121 个测试类、1401 条用例，0 失败，结果文件的时间戳是重跑时的；领域层有分支的 23 个类最低 92.9%（`Transaction`），`family.domain` 的四个是 `Family` 98.1%、`MemberProfile` 95.8%、`Invitation` 和 `InvitationCodeGenerator` 100%；整体行 98.2%、分支 94.8%。控制者补轻微之后又跑了一遍 `./gradlew spotlessApply cleanTest spotlessCheck check jacocoTestReport`：同样 121 个测试类、1401 条通过。新写的用例都在新建的 `family/FamilyAuthIntegrationTest.java`：一张 18 个接口的表（方法、路径、写的合法正文），PER-I01 没有登录都是 401、PER-I02 必须先改密码都是 403 `ACC_PASSWORD_CHANGE_REQUIRED`、PER-I03 14 个写接口带外站 `Origin` 和 `Sec-Fetch-Site: cross-site` 都是 403 `FORBIDDEN`、正文只有错误的四个键、四张家庭表的行数前后不变。
+- **评审结果**：通过，没有修复轮。严重 0、重要 0、轻微 3：① `Content-Type` 的注释把“带 JSON 的内容类型”说成过同源过滤器的前提，其实过滤器对不带内容类型的请求本来就放行（`java.net.http` 的客户端也不自动补这个头），三条用例的行为不受影响，注释改成真实的原因（控制者改）；② 三条用例先收齐响应再循环断言，失败时分不清 18 个里是哪一个，断言带上方法和路径，并把写接口的个数钉成 14（控制者改）；③ 实现者报告里限流的账把另一个 Spring 上下文里的 2 次算了进来，本类所在的上下文里实际是 6 次、低于 10，结论不变，只关乎报告，代码不动。
+- **和计划不一致的地方及原因**：
+  1. 任务原文把 `OpenApiContractTest.java` 和 `openapi.json` 列在要改的文件里：核对后契约清单已经是 51 个（Task 5 到 8 依次加到 39、41、47、51），`./gradlew exportOpenApi` 重导出后工作区没有变化，两者都没有改。
+  2. FAM-I03 这个任务没有重写：不带 `Sec-Fetch-Site` 的那一半由 Task 5 到 8 在 `FamilyEndpointsIntegrationTest.crossSiteWritesAreRejected` 里分四段写全，评审者数过恰好是 14 个写接口，和设计 2.1 到 2.3 节逐个对得上。
+  3. PER-I01、PER-I02 和前面任务里各接口自己的 401、必须先改密码的用例（FAM-I01、FAM-I02、FAM-I13、PROF-I01 等）重复：这是用例入口第 5 节的设计（全部接口共用的汇总加各接口自己的单条），不是问题。
+- **留给后面的任务**：接口服务的 144 条接口用例（FAM-I 45、INV-I 36、PROF-I 23、TXM-I 21、PER-I 16、F3 的 3 条）在测试源码里都有落点；`git diff main` 列出的测试文件里没有直接取系统时间的写法。前端任务（Task 12 起）在本机的整套环境里核对：接口服务的 jar 起在 8080（`local` 配置，5433 的开发库，注册限流调到每分钟 30），Flyway V0001 到 V0015 已经应用。
 - **遗留的问题**：无。
