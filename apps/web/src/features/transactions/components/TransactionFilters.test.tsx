@@ -19,10 +19,11 @@ const CATEGORY_FOOD_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
 const CATEGORY_PET_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c76";
 const ACCOUNT_CASH_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
 const ACCOUNT_SAVINGS_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51";
-/** F-004 WEB-U40 的成员档案：张三、李四（正常），老张（已归档）。 */
+/** F-004 WEB-U40 的成员档案：张三、李四（正常），老张、老王（已归档）。 */
 const PROFILE_ZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c90";
 const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
 const PROFILE_LAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93";
+const PROFILE_LAOWANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c94";
 
 /** 渲染筛选栏并拿到渲染结果（结构性的断言要看容器）。 */
 function renderBareFilters() {
@@ -81,7 +82,7 @@ describe("流水筛选栏（WEB-U21）", () => {
     push.mockClear();
   });
 
-  it("地址栏不带条件进来：日期范围显示本月 2027-01-01 到 2027-01-31（跨年那一刻），七项都在（WEB-U21）", () => {
+  it("地址栏不带条件进来：日期范围显示本月 2027-01-01 到 2027-01-31（跨年那一刻），七项都在（WEB-U21；含 F-004 WEB-U35：没有成员档案时没有“成员”）", () => {
     // “今天”按用例表固定在 2026-12-31T16:30:00Z——上海已是 2027-01-01
     renderFilters(
       <TransactionFilters
@@ -484,7 +485,11 @@ describe("流水筛选栏的成员多选（F-004 WEB-U40）", () => {
     push.mockClear();
   });
 
-  /** WEB-U40 的档案：接口按创建时间给的顺序（老张在前），老张已归档。 */
+  /**
+   * WEB-U40 的档案：接口按创建时间给的顺序（老张、老王、张三、李四），老张、
+   * 老王已归档。两个已归档的按拼音是 老王 在 老张 前，和接口给的顺序相反，
+   * 能分出“已归档的一组排没排”。
+   */
   function theMemberProfiles() {
     return [
       aMemberProfile({
@@ -492,12 +497,17 @@ describe("流水筛选栏的成员多选（F-004 WEB-U40）", () => {
         name: "老张",
         status: "ARCHIVED",
       }),
+      aMemberProfile({
+        id: PROFILE_LAOWANG_ID,
+        name: "老王",
+        status: "ARCHIVED",
+      }),
       aMemberProfile({ id: PROFILE_ZHANG_ID, name: "张三" }),
       aMemberProfile({ id: PROFILE_LI_ID, name: "李四" }),
     ];
   }
 
-  it("有成员档案时“资金账户”之后显示成员多选；选项正常的在前按拼音排、已归档的在后注明（WEB-U40）", async () => {
+  it("有成员档案时“资金账户”之后显示成员多选；选项正常的在前、已归档的在后注明，两组各自按拼音排（WEB-U40）", async () => {
     const user = userEvent.setup();
     renderFilters(
       <TransactionFilters
@@ -508,11 +518,21 @@ describe("流水筛选栏的成员多选（F-004 WEB-U40）", () => {
       />,
     );
 
+    // “成员”在“资金账户”之后（表单项的次序，按 label 元素的先后）
+    const labelTexts = [
+      ...screen
+        .getByLabelText("成员")
+        .closest("form")!
+        .querySelectorAll("label"),
+    ].map((label) => label.textContent);
+    expect(labelTexts.indexOf("成员")).toBe(labelTexts.indexOf("资金账户") + 1);
+
     await user.click(screen.getByRole("combobox", { name: "成员" }));
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual([
       "李四",
       "张三",
+      "老王（已归档）",
       "老张（已归档）",
     ]);
   });

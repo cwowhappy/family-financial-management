@@ -659,12 +659,27 @@ describe("记一笔表单的成员（F-004 WEB-U34）", () => {
       "张三",
     ]);
     await user.keyboard("{Escape}");
+    // “成员”在“资金账户”之后（表单项的次序，按 label 元素的先后）
+    const labelTexts = [
+      ...screen
+        .getByLabelText("成员")
+        .closest("form")!
+        .querySelectorAll("label"),
+    ].map((label) => label.textContent);
+    expect(labelTexts.indexOf("成员")).toBe(labelTexts.indexOf("资金账户") + 1);
 
     await fillValidExpenseAndSubmit(user);
 
     await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
-    const body = vi.mocked(recordTransaction).mock.calls[0][1];
-    expect(body.memberProfileId).toBe(PROFILE_ZHANG_ID);
+    // 整正文比较：接口对不认识的键是拒（TXM-I06），逐字段断言抓不到多带的键
+    expect(vi.mocked(recordTransaction).mock.calls[0][1]).toEqual({
+      type: "EXPENSE",
+      amount: "12.50",
+      accountId: ACCOUNT_A_ID,
+      categoryId: CATEGORY_FOOD_ID,
+      transactionDate: "2026-12-28",
+      memberProfileId: PROFILE_ZHANG_ID,
+    });
   });
 
   it("默认成员不在选项里（已归档）时不预选，空着提交提示“请选择成员”，不调接口（WEB-U34）", async () => {

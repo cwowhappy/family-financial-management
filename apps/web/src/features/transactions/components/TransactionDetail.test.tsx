@@ -602,6 +602,7 @@ describe("详情和编辑表单的成员（F-004 WEB-U36、U37）", () => {
           id: TXN_ID,
           memberProfileId: PROFILE_LAOZHANG_ID,
           memberProfileName: "老张",
+          note: "午饭",
         })}
         accounts={cashAccounts()}
         categories={expenseCategories()}
@@ -612,8 +613,16 @@ describe("详情和编辑表单的成员（F-004 WEB-U36、U37）", () => {
     await changeAmountAndSave(user, "40");
 
     await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
-    const body = vi.mocked(updateTransaction).mock.calls[0][2];
-    expect(body.memberProfileId).toBe(PROFILE_LAOZHANG_ID);
+    // 整正文比较：没改的成员原样带回，别的键也没有多带（接口对不认识的键是拒）
+    expect(vi.mocked(updateTransaction).mock.calls[0][2]).toEqual({
+      type: "EXPENSE",
+      amount: "40",
+      accountId: ACCOUNT_A_ID,
+      categoryId: CATEGORY_DINING_ID,
+      transactionDate: "2026-12-20",
+      note: "午饭",
+      memberProfileId: PROFILE_LAOZHANG_ID,
+    });
   });
 
   it("编辑转账时没有“成员”这一项，正文里也没有 memberProfileId 键（WEB-U38：转账的成员由接口定）", async () => {

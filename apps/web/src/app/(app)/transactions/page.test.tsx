@@ -131,7 +131,7 @@ describe("流水列表页", () => {
     redirect.mockClear();
   });
 
-  it("先要求登录；三个请求并行发：流水带默认的本月日期，分类带 includeHidden、账户带 includeArchived（WEB-U21 的页面部分）", async () => {
+  it("先要求登录；三个请求并行发：流水带默认的本月日期，分类带 includeHidden、账户带 includeArchived（WEB-U21 的页面部分；含 F-004 WEB-U35：个人账本不取成员档案、筛选栏没有“成员”）", async () => {
     requireUser.mockResolvedValue(aUser());
     stubThreeRequests(
       `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-12-01&dateTo=2026-12-31&page=1&pageSize=50`,

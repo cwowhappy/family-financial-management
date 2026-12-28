@@ -45,7 +45,7 @@ export default async function NewTransactionPage({
     ),
     ledger.type === "FAMILY"
       ? listMemberProfiles(false)
-      : Promise.resolve(undefined as MemberProfileResponse[] | undefined),
+      : Promise.resolve<MemberProfileResponse[] | undefined>(undefined),
   ]);
   return (
     <RecordTransactionForm

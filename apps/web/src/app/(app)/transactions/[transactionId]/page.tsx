@@ -49,7 +49,7 @@ export default async function TransactionDetailPage({
       serverRequest<CategoryListResponse>(`/ledgers/${ledger.id}/categories`),
       ledger.type === "FAMILY"
         ? listMemberProfiles(true)
-        : Promise.resolve(undefined as MemberProfileResponse[] | undefined),
+        : Promise.resolve<MemberProfileResponse[] | undefined>(undefined),
     ],
   );
   return (

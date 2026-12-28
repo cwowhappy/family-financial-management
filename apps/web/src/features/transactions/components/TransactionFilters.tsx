@@ -97,18 +97,15 @@ function accountFilterOptions(accounts: AccountResponse[]): SelectOption[] {
 
 /**
  * 成员的选项（设计 4.7、WEB-U40）：已归档的档案也在里面（已归档档案的历史
- * 流水照常可查）——状态正常的在前（按姓名的拼音排）、已归档的排在后面并
- * 注明“已归档”。
+ * 流水照常可查）——状态正常的在前、已归档的排在后面并注明“已归档”，两组
+ * 各自按姓名的拼音排。
  */
 function memberFilterOptions(
   profiles: MemberProfileResponse[],
 ): SelectOption[] {
-  return [
-    ...sortProfilesByName(
-      profiles.filter((profile) => profile.status === "ACTIVE"),
-    ),
-    ...profiles.filter((profile) => profile.status === "ARCHIVED"),
-  ].map((profile) => ({
+  const byName = (status: MemberProfileResponse["status"]) =>
+    sortProfilesByName(profiles.filter((profile) => profile.status === status));
+  return [...byName("ACTIVE"), ...byName("ARCHIVED")].map((profile) => ({
     value: profile.id,
     label:
       profile.status === "ARCHIVED"

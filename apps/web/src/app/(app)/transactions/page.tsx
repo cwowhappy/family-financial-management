@@ -62,7 +62,7 @@ export default async function TransactionsPage({
     ),
     ledger.type === "FAMILY"
       ? listMemberProfiles(true)
-      : Promise.resolve(undefined as MemberProfileResponse[] | undefined),
+      : Promise.resolve<MemberProfileResponse[] | undefined>(undefined),
   ]);
   const lastPage = Math.max(Math.ceil(list.total / list.pageSize), 1);
   if (list.total > 0 && search.page > lastPage) {
