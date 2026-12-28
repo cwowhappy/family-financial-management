@@ -22,9 +22,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 十三张业务表的结构和索引对照技术设计（F-001 design/README.md、F-002 design/README.md 和 F-003 design/README.md）3.2
- * 节。用例是 ACC-D11、 ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1 条）和 CAT-D01（F-003 的 {@code tags} 表，见
- * test-cases/分类与标签.md）。
+ * 十七张业务表的结构和索引对照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md 和 F-004
+ * design/README.md）3.2 节。用例是 ACC-D11、 ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1 条）、CAT-D01（F-003 的 {@code
+ * tags} 表，见 test-cases/分类与标签.md）和 FAM-D01 的结构核对（F-004 的四张家庭相关的表，见 test-cases/家庭.md）。
  *
  * <p>期望值在测试资源里照设计 3.2 节逐列抄写（{@code expected-columns.csv}、{@code expected-indexes.csv}），
  * 独立于迁移和数据库的现状，互为核对。
@@ -32,7 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @IntegrationTest
 class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
 
-  /** 十三张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
+  /** 十七张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
   private static final List<String> BUSINESS_TABLES =
       List.of(
           "users",
@@ -47,13 +47,18 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "accounts",
           "transactions",
           "idempotency_keys",
-          "tags");
+          "tags",
+          "families",
+          "family_memberships",
+          "invitations",
+          "member_profiles");
 
-  /** 查询里十三张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
+  /** 查询里十七张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
   private static final String TABLE_LIST =
       "'users', 'sessions', 'audit_logs', 'currencies', 'ledgers', 'ledger_currencies',"
           + " 'ledger_selections', 'category_templates', 'categories', 'accounts', 'transactions',"
-          + " 'idempotency_keys', 'tags'";
+          + " 'idempotency_keys', 'tags', 'families', 'family_memberships', 'invitations',"
+          + " 'member_profiles'";
 
   /** 外键约束的名字：照设计 3.2 节的外键声明和数据库规范 2.4 的命名规则，ACC-D11 的核对对象。 */
   private static final Set<String> EXPECTED_FOREIGN_KEYS =
@@ -82,15 +87,26 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "fk_transactions_deleted_by",
           "fk_idempotency_keys_user_id",
           "fk_tags_ledger_id",
-          "fk_tags_created_by");
+          "fk_tags_created_by",
+          "fk_families_created_by",
+          "fk_family_memberships_family_id",
+          "fk_family_memberships_user_id",
+          "fk_invitations_family_id",
+          "fk_invitations_created_by",
+          "fk_invitations_used_by",
+          "fk_member_profiles_family_id",
+          "fk_member_profiles_membership_id",
+          "fk_member_profiles_created_by",
+          "fk_ledgers_family_id");
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
   @Test
   @DisplayName("每张表的列、类型、可空性和技术设计一致")
   void columnsMatchDesign() {
-    // ACC-D12（数据模型 3.7 第 1 条；设计 3.2 节）；对 tags 表的核对是 CAT-D01（F-003 设计 3.2 节）
-    // 业务表恰好是这十三张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
+    // ACC-D12（数据模型 3.7 第 1 条；设计 3.2 节）；对 tags 表的核对是 CAT-D01（F-003 设计 3.2 节）；
+    // 对家庭相关的四张表的核对是 FAM-D01（F-004 设计 3.2 节）
+    // 业务表恰好是这十七张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
     List<String> tables =
         jdbcTemplate.queryForList(
             "SELECT table_name FROM information_schema.tables"
@@ -148,7 +164,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   @DisplayName("每个外键列都有索引")
   void foreignKeyColumnsAreIndexed() {
     // ACC-D11（数据库规范 6.1 第 1 条）：外键的列要有索引，主键和唯一约束自带的索引算在内。
-    // 外键照设计 3.2 节是这 25 个；每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
+    // 外键照设计 3.2 节是这 35 个；每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
     List<Map<String, Object>> foreignKeys =
         jdbcTemplate.queryForList(
             "SELECT con.conrelid::regclass::text AS table_name, con.conname,"
