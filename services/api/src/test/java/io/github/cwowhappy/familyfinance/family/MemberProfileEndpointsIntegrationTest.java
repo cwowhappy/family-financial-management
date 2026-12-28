@@ -699,9 +699,14 @@ class MemberProfileEndpointsIntegrationTest extends AbstractIntegrationTest {
 
     HttpResponse<String> unarchivedBack = http.postNoBody(unarchivePath, zhang.token(), Map.of());
     assertThat(unarchivedBack.statusCode()).isEqualTo(200);
+    Instant updatedAtAfterUnarchive =
+        Instant.parse((String) readMap(unarchivedBack).get("updatedAt"));
     HttpResponse<String> unarchivedAgain = http.postNoBody(unarchivePath, zhang.token(), Map.of());
     assertThat(unarchivedAgain.statusCode()).as("对正常的再取消归档：200").isEqualTo(200);
     assertThat(readMap(unarchivedAgain).get("status")).isEqualTo("ACTIVE");
+    assertThat(Instant.parse((String) readMap(unarchivedAgain).get("updatedAt")))
+        .as("已经是目标状态时不做任何事，修改时间不变")
+        .isEqualTo(updatedAtAfterUnarchive);
   }
 
   // ---------------------------------------------------------------- PROF-I17 到 I19：删除
