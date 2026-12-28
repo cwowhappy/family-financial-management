@@ -198,6 +198,20 @@ class LedgerAccessServiceTest {
   }
 
   @Test
+  @DisplayName("家庭角色视图和账本角色的取值同名（OWNER 只在账本这一边）")
+  void familyRoleViewsAndLedgerRolesShareNames() {
+    // roleIn 靠取值的名字把 FamilyRoleView 换成 LedgerRole，名字对不上会抛异常；新增角色时两边同步
+    for (FamilyRoleView view : FamilyRoleView.values()) {
+      assertThat(LedgerRole.valueOf(view.name())).as(view.name()).isNotNull();
+    }
+    for (LedgerRole role : LedgerRole.values()) {
+      if (role != LedgerRole.OWNER) {
+        assertThat(FamilyRoleView.valueOf(role.name())).as(role.name()).isNotNull();
+      }
+    }
+  }
+
+  @Test
   @DisplayName("个人账本的两种结果不变：所有者不能管成员档案、能改账本设置（PER-U04）")
   void personalLedgerRulesAreUnchanged() {
     // PER-U04（决策 02）：个人账本的角色照旧是 OWNER，矩阵的“个人账本”一列不动

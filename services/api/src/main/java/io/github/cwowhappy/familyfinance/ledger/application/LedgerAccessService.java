@@ -176,6 +176,9 @@ public class LedgerAccessService {
    * （决策 02：OWNER 不用于家庭账本）；不在这个家庭、或者没有家庭，就没有角色。
    *
    * <p>包内可见：单元测试直接调它核对角色的解析（PER-U07）。
+   *
+   * <p>两个枚举靠取值的名字对应（{@code LedgerRole.valueOf}），{@link FamilyRoleView} 新增取值时 {@link LedgerRole}
+   * 要同步， 否则这里会抛异常；{@code LedgerAccessServiceTest} 有一条用例守着两边一致。
    */
   Optional<LedgerRole> roleIn(Ledger ledger, UUID userId) {
     if (ledger.getType() == LedgerType.FAMILY) {

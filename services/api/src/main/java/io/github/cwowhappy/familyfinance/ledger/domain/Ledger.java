@@ -60,7 +60,7 @@ public class Ledger {
   @Column(name = "status", nullable = false)
   private LedgerStatus status;
 
-  /** 归属的家庭，个人账本为空。families 表到 F-004 才建，现在没有外键（设计 3.2 节）。 */
+  /** 归属的家庭，个人账本为空；外键 {@code fk_ledgers_family_id} 建于 V0013（设计 3.2 节）。 */
   @Column(name = "family_id")
   private UUID familyId;
 
