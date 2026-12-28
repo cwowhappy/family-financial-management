@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 4 个，共 19 个 |
+| 整体进度 | 已完成 5 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
 | PR | 还没有 |
 
@@ -124,4 +124,21 @@
   3. `getMemberProfileId()` 返回 `Optional<UUID>`（可空引用的现有写法）；`existsByMemberProfile` 照 `existsByCategory` 的代码现状实现（JPQL 里 `count`，`> 0` 的比较在实现类里），语义一致。
   4. FAM-D01 收口不写死“15 条”，核对“正式目录的版本从 `0001` 起连续、没有空洞”，另加“版本清单不为空”的断言：实现者首跑时发现 `classpath:` 不带星号查到 0 个文件，空对空会假通过。
   5. 夹具 `TestFamilies` 加 `UUID addMemberProfile(UUID familyId, UUID membershipId, String name)`（`membershipId` 可空；状态正常、关系“其他”、没有出生日期，创建人是家庭的创建人）。
-- **遗留的问题**：无。提醒 Task 9：`TransactionService.copyWithBefore` 的“改动前副本”里成员档案现在留空（本任务新参数一律传空），要比对改动前的档案时要把原值带上（TXM-I09）。
+- **遗留的问题**：无。提醒 Task 9：`TransactionService.copyOfBefore` 的“改动前副本”里成员档案现在留空（本任务新参数一律传空），要比对改动前的档案时要把原值带上（TXM-I09）。
+
+### Task 5：家庭的应用服务和接口（上）：创建、当前、修改、成员列表、移除、退出
+
+- **执行人**：实现它的子代理；另两个子代理评审（一路看主代码、契约和夹具，一路把用例逐格对着测试核）。
+- **时间**：2026-12-28。
+- **提交**：`ce0b7a9` `feat(api): 加上家庭的创建、修改、成员列表、移除和退出接口`；评审后补一条用例和一行断言 `444c21b` `test(api): 补上家庭没有账本时的错误口径和成员列表里另一人的账本断言`。
+- **测试的命令和结果**：在 `services/api` 里 `./gradlew test --tests '…family.*' --tests '…ledger.*' --tests '…shared.api.*'` 300 条通过、`./gradlew spotlessApply check` 通过（实现者）。先拿到红：集成用例和并发用例写完、实现还没写时，30 条失败都是 404（端点不存在）。控制者在最终的提交上独立跑 `./gradlew cleanTest spotlessCheck check` 通过：111 个测试类、1246 条用例，0 失败，结果文件的时间戳是重跑时的。新写的用例：`FamilyEndpointsIntegrationTest` 34 条（FAM-I01 到 I32 里本任务的部分、PER-I15、PER-I16 的第一段和一条“家庭没有账本”的）、`FamilyCreateConcurrencyIntegrationTest` 1 条（FAM-I11）、`FamilyLedgerAccessIntegrationTest` 4 条（PER-I10、PER-I12 到 PER-I14）、`FamilyControllerValidationTest` 9 条（FAM-I07、I08、I19 的边缘部分）、`LedgerEndpointsIntegrationTest` 加 2 条（PER-I04、PER-I09）。
+- **评审结果**：一轮修复后通过。主代码那一路符合要求，严重 0、重要 1、轻微 2：`FamilyService` 里“家庭没有账本”抛 `IllegalStateException` 的分支没有用例走到（补一条：夹具建家庭、不建账本，`GET /families/current` 是 500 `INTERNAL_ERROR`，`444c21b`）；`FamilyEndpointsIntegrationTest` 已有 1200 行，后面的任务往里续行时考虑按主题拆文件；集成测试的响应按 `Map` 逐字段断言而不是类型化的对象（可以接受）。测试那一路通过，严重 0、重要 0、轻微 4：FAM-I15 只断言了一侧的 `ledgerId`（补上，`444c21b`）；PER-I12、I14 里“那一笔”用了随机的标识；PER-I14 没有断言正文里没有数据；FAM-I26 把已退出的记录造在第三个家庭——后三条检出力不受影响，不改。40 条用例都有落点。
+- **和计划不一致的地方及原因**：
+  1. 多了两个响应对象 `MembershipProfileResponse`（`profile` 的 `{ id, name }`）和 `MembershipListResponse`（`{ items }`）：计划只列了四个 DTO，这两个是实现必须的。
+  2. 夹具 `TestFamilies` 加了 `issueInvitation`（只生成、不接受，返回邀请的标识）和 `transferAdmin`：FAM-I21、I23、I29 的前置要“已转让”“一条有效邀请”，而转让和邀请的接口到 Task 6、Task 8 才有。计划里写的“加成员、加档案”在 Task 3、Task 4 已经加了。
+  3. 几条用例在这个任务里只验一部分，其余留给后面的任务：FAM-I03、FAM-I14 写成可扩展的清单，各任务补自己那段；FAM-I32 用夹具走聚合验库里的事实，接口那一段由 Task 8 的 PROF-I22 验；FAM-I33 末尾、PER-I11 里涉及邀请的两行、FAM-I43 的接口段留给 Task 8。PER-I04 的前置“刚接受邀请”用 `PUT /users/me/current-ledger` 造（夹具的“加成员”不切当前账本）。
+  4. FAM-I09 里“所在的家庭已解散”用两条 `UPDATE` 造（解散的接口在 Task 6）。
+  5. 冻结的测试时钟下，同一用例里建的两本账本创建时间相同，列表的次序落到标识比较，而 UUIDv7 在冻结时钟下的次序是随机的，FAM-I04 闪失败过；造数之间用 `TestClock.advance` 把时间分开，后面的任务照此。
+  6. `FamilyService` 里“成员关系指向的用户不存在”“成员关系指向的家庭不存在”两个防御分支被外键挡住、经接口走不到，不补用例。
+- **留给后面的任务**：`MembershipResponse.profile` 是这个项目第一个可空的对象引用，契约里渲染成 `$ref` 加 `type: null`，Task 12 生成前端类型后核一下。
+- **遗留的问题**：无。
