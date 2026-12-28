@@ -183,6 +183,29 @@ describe("流水筛选栏（WEB-U21）", () => {
     expect(screen.getByLabelText("全部日期")).toBeChecked();
   });
 
+  it("两个日期都清空、还有别的条件时：地址是关键词和 range=all 的组合，没有 from、to（F3-U03）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("关键词"), "午饭");
+    await user.clear(screen.getByLabelText("开始日期"));
+    await user.clear(screen.getByLabelText("结束日期"));
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    // 用例预期格里的组合形态（顺序也钉住：q 在 range=all 之前）
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(push.mock.calls[0][0])).toBe(
+      "/transactions?q=午饭&range=all",
+    );
+    expect(screen.getByLabelText("全部日期")).toBeChecked();
+  });
+
   it("只清了一个日期、没勾“全部日期”：不带清空的那个照常提交，不视同全部日期", async () => {
     const user = userEvent.setup();
     renderFilters(

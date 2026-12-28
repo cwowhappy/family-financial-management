@@ -93,6 +93,18 @@ describe("登录态（WEB-U14）", () => {
     expect(redirect).not.toHaveBeenCalled();
   });
 
+  it("改密码页带着查询串时也不重定向（x-pathname 带查询串之后，守卫只看路径）", async () => {
+    const alice = aUser({ mustChangePassword: true });
+    serverRequest.mockResolvedValue(alice);
+    // 登录表单和改密码的兜底都把用户送到 /change-password?next=… 上：
+    // 整串和 /change-password 精确比较会把这页当成别的页，每次都再转到
+    // next 更长的改密码页，循环下去改不了密码
+    pathnameHeader("/change-password?next=%2F");
+
+    await expect(requireUser()).resolves.toEqual(alice);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it("已登录的正常用户直接返回", async () => {
     const alice = aUser();
     serverRequest.mockResolvedValue(alice);

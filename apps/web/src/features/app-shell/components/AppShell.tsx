@@ -71,9 +71,15 @@ export function AppShell({
         </Flex>
         <Flex align="center" gap={16}>
           {/* 账本只有一项时只显示名称（WEB-U31）；个人账本和家庭账本两项时
-              换成切换器（设计 4.5，WEB-U30） */}
+              换成切换器（设计 4.5，WEB-U30）。key 是当前的账本：它在别处
+              （另一个标签、另一台设备）被切换后，本页刷新时重挂载切换器，
+              下拉显示的选中项回到权威的当前账本 */}
           {ledgers.length > 1 ? (
-            <LedgerSwitcher ledgers={ledgers} currentLedgerId={ledger.id} />
+            <LedgerSwitcher
+              key={ledger.id}
+              ledgers={ledgers}
+              currentLedgerId={ledger.id}
+            />
           ) : (
             <span>{ledger.name}</span>
           )}

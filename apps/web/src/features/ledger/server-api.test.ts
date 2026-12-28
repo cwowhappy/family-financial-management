@@ -99,4 +99,21 @@ describe("服务端取当前账本的标识", () => {
     expect(ledger.type).toBe("PERSONAL");
     expect(sentRequest(fetchMock)).toBe("http://api:8080/api/v1/ledgers");
   });
+
+  it("currentLedger 在列表里没有当前账本时抛错，不回退到列表的第一项", async () => {
+    vi.stubEnv("API_INTERNAL_URL", "http://api:8080");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify(
+          aLedgerList({
+            currentLedgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c99",
+          }),
+        ),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(currentLedger()).rejects.toThrow("当前账本");
+  });
 });

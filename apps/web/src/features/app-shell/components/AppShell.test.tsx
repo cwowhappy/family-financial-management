@@ -91,7 +91,7 @@ describe("应用外壳", () => {
     vi.mocked(selectCurrentLedger).mockReset();
   });
 
-  it("页头有产品名、六个导航项和账本的名称（WEB-U01）", () => {
+  it("页头有产品名、六个导航项和账本的名称（F-004 WEB-U01）", () => {
     const { ui } = singleLedgerShell();
     renderShell(ui);
 
@@ -178,13 +178,13 @@ describe("应用外壳", () => {
   });
 });
 
-describe("页头的账本切换器（WEB-U30 到 WEB-U32）", () => {
+describe("页头的账本切换器（F-004 WEB-U30 到 WEB-U32）", () => {
   beforeEach(() => {
     refresh.mockClear();
     vi.mocked(selectCurrentLedger).mockReset();
   });
 
-  it("账本列表两项时是下拉切换器，家庭账本带“家庭”的标记，选中项是当前账本（WEB-U30）", async () => {
+  it("账本列表两项时是下拉切换器，家庭账本带“家庭”的标记，选中项是当前账本（F-004 WEB-U30）", async () => {
     const user = userEvent.setup();
     const { ui } = familySwitcherShell();
     renderShell(ui);
@@ -199,7 +199,7 @@ describe("页头的账本切换器（WEB-U30 到 WEB-U32）", () => {
     ]);
   });
 
-  it("只有一项时不渲染切换器，和现在一样只显示名称（WEB-U31）", () => {
+  it("只有一项时不渲染切换器，和现在一样只显示名称（F-004 WEB-U31）", () => {
     const { ui } = singleLedgerShell();
     renderShell(ui);
 
@@ -207,7 +207,7 @@ describe("页头的账本切换器（WEB-U30 到 WEB-U32）", () => {
     expect(screen.getByText("我的账本")).toBeInTheDocument();
   });
 
-  it("选中另一个账本：调切换接口一次，成功后刷新页面（WEB-U32）", async () => {
+  it("选中另一个账本：调切换接口一次，成功后刷新页面（F-004 WEB-U32）", async () => {
     const user = userEvent.setup();
     vi.mocked(selectCurrentLedger).mockResolvedValue({
       currentLedgerId: aLedger().id,
@@ -223,7 +223,7 @@ describe("页头的账本切换器（WEB-U30 到 WEB-U32）", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
 
-  it("切换失败时提示，选中项退回当前的“张家”（WEB-U32）", async () => {
+  it("切换失败时提示，选中项退回当前的“张家”（F-004 WEB-U32）", async () => {
     const user = userEvent.setup();
     vi.mocked(selectCurrentLedger).mockRejectedValue(new Error("连接不上服务"));
     const { ui } = familySwitcherShell();
@@ -244,9 +244,44 @@ describe("页头的账本切换器（WEB-U30 到 WEB-U32）", () => {
       expect(selectRoot?.textContent).toBe("张家（家庭）");
     });
   });
+
+  it("当前账本变了（多标签、另一台设备上切过）：本页刷新后下拉显示新的当前账本", async () => {
+    const personal = aLedger();
+    const family = aFamilyLedger();
+    const items = [personal, family].map(aLedgerItem);
+    const { rerender } = renderShell(
+      <AppShell
+        user={aUser()}
+        ledger={family}
+        ledgers={items}
+        fellBackToPersonal={false}
+      >
+        <p>页面内容</p>
+      </AppShell>,
+    );
+    expect(screen.getByText("张家（家庭）")).toBeInTheDocument();
+
+    // 外壳不重新挂载（同一次 render 的 rerender），布局交来的当前账本变了：
+    // 切换器跟着换成新的当前账本，不能再显示留在本地状态里的旧选中项
+    rerender(
+      wrapShell(
+        <AppShell
+          user={aUser()}
+          ledger={personal}
+          ledgers={items}
+          fellBackToPersonal={false}
+        >
+          <p>页面内容</p>
+        </AppShell>,
+      ),
+    );
+
+    expect(screen.getByText("我的账本")).toBeInTheDocument();
+    expect(screen.queryByText("张家（家庭）")).not.toBeInTheDocument();
+  });
 });
 
-describe("回退到个人账本时的提示（WEB-U33）", () => {
+describe("回退到个人账本时的提示（F-004 WEB-U33）", () => {
   beforeEach(() => {
     refresh.mockClear();
     vi.mocked(selectCurrentLedger).mockReset();
@@ -271,7 +306,7 @@ describe("回退到个人账本时的提示（WEB-U33）", () => {
     );
   }
 
-  it("属性从假变成真时弹一次提示，并把记住的账本改成个人账本；之后不再是真就不弹", async () => {
+  it("属性从假变成真时弹一次提示，并把记住的账本改成个人账本；之后不再是真就不弹（F-004 WEB-U33）", async () => {
     const { rerender } = renderShell(fallbackShell(false));
 
     // 第一次（假）没有提示
@@ -285,15 +320,36 @@ describe("回退到个人账本时的提示（WEB-U33）", () => {
     await waitFor(() => expect(selectCurrentLedger).toHaveBeenCalledTimes(1));
     expect(selectCurrentLedger).toHaveBeenCalledWith(aLedger().id);
 
-    // 最后带着假再渲染一次：不再提示
+    // 最后带着假再渲染一次：不再提示（对比渲染前后的提示条数——antd 的
+    // message 几秒后会自己关掉，数“恰好一条”会依赖那个时长）
+    const noticesBefore = screen.getAllByText(NOTICE_TEXT).length;
     rerender(wrapShell(fallbackShell(false)));
     await waitFor(() =>
-      expect(screen.getAllByText(NOTICE_TEXT)).toHaveLength(1),
+      expect(screen.getAllByText(NOTICE_TEXT).length).toBe(noticesBefore),
     );
     expect(selectCurrentLedger).toHaveBeenCalledTimes(1);
   });
 
-  it("第一次渲染时就是真（用户直接刷新被移除后）也提示一次", async () => {
+  it("把记住的账本改回个人账本失败时不重试、不提示错误，提示还是只有一次", async () => {
+    vi.mocked(selectCurrentLedger).mockRejectedValue(new Error("连接不上服务"));
+    const { rerender } = renderShell(fallbackShell(false));
+
+    // 提示照常弹一次；接口失败被吞掉，不重试
+    rerender(wrapShell(fallbackShell(true)));
+    expect(await screen.findByText(NOTICE_TEXT)).toBeInTheDocument();
+    await waitFor(() => expect(selectCurrentLedger).toHaveBeenCalledTimes(1));
+
+    // 还是真再渲染一次：不重新调接口，也不新增提示或错误
+    rerender(wrapShell(fallbackShell(true)));
+    const noticesBefore = screen.getAllByText(NOTICE_TEXT).length;
+    await waitFor(() => {
+      expect(selectCurrentLedger).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByText(NOTICE_TEXT).length).toBe(noticesBefore);
+    });
+    expect(screen.queryByText("连接不上服务")).not.toBeInTheDocument();
+  });
+
+  it("第一次渲染时就是真（用户直接刷新被移除后）也提示一次（F-004 WEB-U33）", async () => {
     renderShell(fallbackShell(true));
 
     expect(await screen.findByText(NOTICE_TEXT)).toBeInTheDocument();

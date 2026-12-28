@@ -67,7 +67,12 @@ export async function requireUser(): Promise<UserResponse> {
   if (user === null) {
     redirect(`${LOGIN_PATH}?next=${encodeURIComponent(path)}`);
   }
-  if (user.mustChangePassword && path !== CHANGE_PASSWORD_PATH) {
+  // `x-pathname` 从 F-004 起带上查询串（设计 4.1 的回跳要带邀请码）：
+  // 判断“是不是已经在改密码页”只看 `?` 之前的路径部分，拿整串精确比较会把
+  // /change-password?next=… 当成别的页，每次都再转到 next 更长的改密码页，
+  // 循环下去改不了密码也进不了应用；`next` 仍用完整的 path，查询串要带回去
+  const barePath = path.split("?")[0];
+  if (user.mustChangePassword && barePath !== CHANGE_PASSWORD_PATH) {
     await redirectTo(CHANGE_PASSWORD_PATH);
   }
   return user;

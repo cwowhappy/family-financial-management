@@ -35,10 +35,10 @@ export function LedgerSwitcher({
 }) {
   const router = useRouter();
   const { message } = App.useApp();
-  // 选中项先乐观地跟着点选走，接口成功、刷新之后布局交来的当前账本就是它；
-  // 失败时退回布局交来的当前账本（WEB-U32）。切换器只在账本列表两项时挂在
-  // 外壳上，布局交来的当前账本和这里的选中项只会因为切换本身而不一致，
-  // 刷新之后就是一致的，不需要再跟着属性同步
+  // 选中项先乐观地跟着点选走，请求进行中的那一段显示新选的账本；失败时退回
+  // 布局交来的当前账本（WEB-U32）。乐观值只服务这一次在途的请求：权威的当前
+  // 账本在别处被改（另一个标签、另一台设备）时，AppShell 挂载处的
+  // key={ledger.id} 会重挂载本组件，本地状态回到新的初始值
   const [selectedId, setSelectedId] = useState(currentLedgerId);
   const [switching, setSwitching] = useState(false);
 
