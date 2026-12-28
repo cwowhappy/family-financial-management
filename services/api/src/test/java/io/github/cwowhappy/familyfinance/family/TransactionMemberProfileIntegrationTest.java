@@ -95,9 +95,11 @@ class TransactionMemberProfileIntegrationTest extends AbstractIntegrationTest {
 
   @AfterEach
   void resetClockAndCleanUp() {
-    // 记一笔的幂等键的行落在共享的测试库里，用完清掉自己的行（照 TransactionEndpointsIntegrationTest 的做法）
+    // 记一笔的幂等键的行落在共享的测试库里，用完清掉自己的行（照 TransactionEndpointsIntegrationTest 的做法；
+    // 这个类造账号用了三个前缀：zhang 是 txmz、li 是 tml、别的家庭是 tmo）
     jdbcTemplate.update(
-        "DELETE FROM idempotency_keys WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'txm%')");
+        "DELETE FROM idempotency_keys WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'txm%'"
+            + " OR username LIKE 'tml%' OR username LIKE 'tmo%')");
     TestClock.reset();
   }
 
@@ -427,6 +429,82 @@ class TransactionMemberProfileIntegrationTest extends AbstractIntegrationTest {
     assertThat(listTransactions(f.li(), f.familyLedgerId(), "").get("total")).isEqualTo(0);
   }
 
+  @Test
+  @DisplayName("家庭账本里编辑转账：成员取编辑人绑定的档案（设计 1.5 节）")
+  void transferEditTakesEditorBoundProfile() throws Exception {
+    // 控制者的裁决（Task 9 评审，2026-12-29）：转账的成员请求里带不了（新建和编辑都经 checkConditionalRequired
+    // 拦下），设计 1.5 节“转账固定是本人绑定的档案”对编辑同样成立——取的是操作人（编辑人）绑定的档案。
+    FamilyFixture f = fixture();
+    Account savings =
+        testAccounts.createAccount(
+            f.familyLedgerId(),
+            f.zhang().userId(),
+            "储蓄卡B",
+            AccountType.CASH,
+            null,
+            "500",
+            OPENING_DEC_1);
+    UUID first =
+        UUID.fromString(
+            readMap(
+                    postTransfer(
+                        f.zhang(),
+                        f.familyLedgerId(),
+                        f.cash().getId(),
+                        savings.getId(),
+                        "60",
+                        null))
+                .get("id")
+                .toString());
+    TestClock.advance(Duration.ofMillis(10));
+    UUID second =
+        UUID.fromString(
+            readMap(
+                    postTransfer(
+                        f.zhang(),
+                        f.familyLedgerId(),
+                        f.cash().getId(),
+                        savings.getId(),
+                        "30",
+                        null))
+                .get("id")
+                .toString());
+
+    // li（绑定 李四）编辑 zhang 记的转账，只改备注：成员变成李四
+    Map<String, Object> edited =
+        readMap(
+            putTransaction(
+                f.li(),
+                f.familyLedgerId(),
+                first,
+                transferBody(f.cash().getId(), savings.getId(), "60", DEC_26, "搬家", null)));
+
+    assertThat(edited.get("type")).isEqualTo("TRANSFER");
+    assertThat(edited.get("note")).isEqualTo("搬家");
+    assertThat(edited.get("memberProfileId")).as("成员取编辑人绑定的李四").isEqualTo(f.liSiId().toString());
+    assertThat(edited.get("memberProfileName")).isEqualTo("李四");
+    assertThat(memberProfileIdInDb(first.toString())).isEqualTo(f.liSiId().toString());
+
+    // 编辑人没有绑定的档案（模拟数据异常，照 TXM-I07 的办法清掉李四的绑定）：REQUIRED
+    jdbcTemplate.update(
+        "UPDATE member_profiles SET membership_id = NULL WHERE id = ?::uuid",
+        f.liSiId().toString());
+    HttpResponse<String> withoutBound =
+        putTransaction(
+            f.li(),
+            f.familyLedgerId(),
+            second,
+            transferBody(f.cash().getId(), savings.getId(), "30", DEC_26, null, null));
+
+    ErrorResponse error = http.assertError(withoutBound, 422, "VALIDATION_FAILED");
+    assertThat(error.details())
+        .extracting(ErrorDetail::field, ErrorDetail::code)
+        .containsExactly(tuple("memberProfileId", "REQUIRED"));
+    assertThat(memberProfileIdInDb(second.toString()))
+        .as("被拒的编辑没有改到这一笔")
+        .isEqualTo(f.zhangSanId().toString());
+  }
+
   // ---------------------------------------------------------------- 1.2 默认值、列表、详情、查找
 
   @Test
@@ -567,11 +645,9 @@ class TransactionMemberProfileIntegrationTest extends AbstractIntegrationTest {
         .containsExactlyInAnyOrder(byZhangSan, byLiSi);
     assertThat(unknownMember.get("total")).as("不存在的成员筛不出任何一笔").isEqualTo(0);
     assertThat(idsOf(unknownMember)).isEmpty();
-    assertThat(new BigDecimal(unknownMember.get("incomeTotal").toString()))
-        .as("合计 0.00")
-        .isEqualByComparingTo("0");
-    assertThat(new BigDecimal(unknownMember.get("expenseTotal").toString()))
-        .isEqualByComparingTo("0");
+    // 合计是两位小数（决策 02）：照 TransactionSearchIntegrationTest 的口径断言字符串本身
+    assertThat(unknownMember.get("incomeTotal").toString()).isEqualTo("0.00");
+    assertThat(unknownMember.get("expenseTotal").toString()).isEqualTo("0.00");
   }
 
   @Test
@@ -790,15 +866,23 @@ class TransactionMemberProfileIntegrationTest extends AbstractIntegrationTest {
     return json(body);
   }
 
-  /** 转账的请求体；memberProfileId 为空时不带这个键。 */
+  /** 转账的请求体；note、memberProfileId 为空时不带对应的键。 */
   private String transferBody(
-      UUID fromAccountId, UUID toAccountId, String amount, LocalDate date, UUID memberProfileId) {
+      UUID fromAccountId,
+      UUID toAccountId,
+      String amount,
+      LocalDate date,
+      String note,
+      UUID memberProfileId) {
     LinkedHashMap<String, Object> body = new LinkedHashMap<>();
     body.put("type", "TRANSFER");
     body.put("amount", amount);
     body.put("fromAccountId", fromAccountId.toString());
     body.put("toAccountId", toAccountId.toString());
     body.put("transactionDate", date.toString());
+    if (note != null) {
+      body.put("note", note);
+    }
     if (memberProfileId != null) {
       body.put("memberProfileId", memberProfileId.toString());
     }
@@ -829,7 +913,9 @@ class TransactionMemberProfileIntegrationTest extends AbstractIntegrationTest {
       UUID memberProfileId)
       throws Exception {
     return postRawTransaction(
-        owner, ledgerId, transferBody(fromAccountId, toAccountId, amount, DEC_26, memberProfileId));
+        owner,
+        ledgerId,
+        transferBody(fromAccountId, toAccountId, amount, DEC_26, null, memberProfileId));
   }
 
   /** 记一笔（POST /ledgers/{ledgerId}/transactions），幂等键每个请求一个。 */
