@@ -328,6 +328,53 @@ class InvitationEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("生成器换成替身：第一次给一个库里已有的码，第二次给新码，201 的 code 是新码（INV-I08）")
+  void reissuesWhenGeneratedCodeAlreadyExists() throws Exception {
+    // INV-I08（设计 1.2 节；决策 12）：替身的队列里先放库里已有的码甲、再放新码乙——
+    // 服务的查重（invitationCodeExists）发现码甲用过，重新生成，用例钉的就是这一步重试
+    TestAccounts.TestAccount zhang = testAccounts.create("inv8z" + suffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+    testFamilies.issueInvitation(familyId, zhang.userId());
+    String codeA = activeInvitationCode(familyId);
+    String codeB = anUnusedCode();
+    FixedInvitationCodes.CODES.add(codeA);
+    FixedInvitationCodes.CODES.add(codeB);
+
+    HttpResponse<String> response =
+        http.postNoBody("/api/v1/families/current/invitations", zhang.token(), Map.of());
+
+    assertThat(response.statusCode()).as("响应正文：%s", response.body()).isEqualTo(201);
+    assertThat(readMap(response).get("code")).as("查重之后重新生成，回的是新码").isEqualTo(codeB);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT status FROM invitations WHERE code = ?", String.class, codeA))
+        .as("码甲已失效")
+        .isEqualTo("INVALID");
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT status FROM invitations WHERE code = ?", String.class, codeB))
+        .as("码乙有效")
+        .isEqualTo("ACTIVE");
+    assertThat(activeInvitationCount(familyId)).as("有效的恰好一条").isEqualTo(1);
+    // 队列里的两个码在这一次 POST 里被消费掉，别漏到后面的用例
+    assertThat(FixedInvitationCodes.CODES).isEmpty();
+  }
+
+  /** 造一个格式合格、库里没有的码（INV-I08 的新码用）。 */
+  private String anUnusedCode() {
+    String code;
+    do {
+      StringBuilder builder = new StringBuilder(8);
+      for (int i = 0; i < 8; i++) {
+        builder.append(InvitationCodeGenerator.CODE_CHARACTERS.charAt(CODE_RANDOM.nextInt(32)));
+      }
+      code = builder.toString();
+    } while (invitationCodeExists(code));
+    return code;
+  }
+
+  @Test
   @DisplayName("两个家庭的管理员各生成 50 次：100 个码互不相同（INV-I09）")
   void hundredIssuedCodesAreAllDistinct() throws Exception {
     // INV-I09（验收 13）
@@ -572,6 +619,35 @@ class InvitationEndpointsIntegrationTest extends AbstractIntegrationTest {
         postAs("/api/v1/invitations/check", li.token(), IntegrationHttp.json(Map.of("code", code)));
 
     http.assertError(response, 422, "ACC_ALREADY_MEMBER");
+  }
+
+  @Test
+  @DisplayName("本家庭的成员接受自家的邀请是 422 ACC_ALREADY_MEMBER（设计 1.2 节）")
+  void acceptByMemberOfSameFamilyIsAlreadyMember() throws Exception {
+    // 不带编号（设计 1.2 节 accept 编排里锁下重判的第二项，本家庭的成员；聚合的分支在 FAM-U08 的单元用例里，
+    // 服务在锁下重判的这一支接口上没有用例走到，补在这里）：码不变、也没有多出成员关系
+    TestAccounts.TestAccount zhang = testAccounts.create("inaz2" + suffix());
+    UUID f1 = testFamilies.createFamily(zhang.userId(), "张家");
+    testFamilies.createFamilyLedger(f1, "张家", zhang.userId());
+    TestAccounts.TestAccount li = testAccounts.create("inal2" + suffix());
+    testFamilies.addMember(f1, li.userId());
+    testFamilies.issueInvitation(f1, zhang.userId());
+    String code = activeInvitationCode(f1);
+    int membershipsBefore = membershipCount(li.userId(), "ACTIVE");
+
+    HttpResponse<String> response =
+        postAs(
+            "/api/v1/invitations/accept",
+            li.token(),
+            IntegrationHttp.json(Map.of("code", code, "newProfile", Map.of("name", "李四"))));
+
+    http.assertError(response, 422, "ACC_ALREADY_MEMBER");
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT status FROM invitations WHERE code = ?", String.class, code))
+        .as("码甲还是有效的")
+        .isEqualTo("ACTIVE");
+    assertThat(membershipCount(li.userId(), "ACTIVE")).as("没有多出成员关系").isEqualTo(membershipsBefore);
   }
 
   @Test
@@ -1111,6 +1187,21 @@ class InvitationEndpointsIntegrationTest extends AbstractIntegrationTest {
             li.token(),
             IntegrationHttp.json(Map.of("code", code, "profileId", profileId.toString())));
     assertThat(accepted.statusCode()).as("响应正文：%s", accepted.body()).isEqualTo(200);
+
+    // 步骤格“接受之后取列表”：经接口取档案列表，李四那项的 member 是 li
+    HttpResponse<String> profiles =
+        http.get("/api/v1/families/current/member-profiles", zhang.token());
+    assertThat(profiles.statusCode()).as("响应正文：%s", profiles.body()).isEqualTo(200);
+    Map<String, Object> profileBody = readMap(profiles);
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> items = (List<Map<String, Object>>) profileBody.get("items");
+    assertThat(items).hasSize(1);
+    assertThat(items.get(0).get("id")).isEqualTo(profileId.toString());
+    assertThat(items.get(0).get("name")).isEqualTo("李四");
+    @SuppressWarnings("unchecked")
+    Map<String, Object> member = (Map<String, Object>) items.get(0).get("member");
+    assertThat(member).as("李四绑定的成员").isNotNull();
+    assertThat(member.get("userId")).isEqualTo(li.userId().toString());
 
     Map<String, Object> profile =
         jdbcTemplate.queryForMap(

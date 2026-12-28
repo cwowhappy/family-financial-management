@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.family.domain.service;
 
 import java.security.SecureRandom;
+import java.util.Locale;
 
 /**
  * 邀请码的生成和规范化（设计 1.2 节、2.2 节末段；决策 12）：8 位，数字和大写字母，不含 0、O、1、I—— 用户抄写和辨认时不混淆，码的空间约 1.1 万亿、 {@code
@@ -34,13 +35,14 @@ public class InvitationCodeGenerator {
 
   /**
    * 规范化（设计 2.2 节末段）：去掉首尾空白、转成大写、去掉中间的连字符和空格—— 邀请链接把码按 4 位一组写（{@code ABCD-EFGH}），用户抄写时也可能带空格。
-   * 只管形状，格式合不合规是 {@link #hasValidFormat} 的事。
+   * 只管形状，格式合不合规是 {@link #hasValidFormat} 的事。 转大写用 {@code Locale.ROOT}：默认的区域设置在别的语言下（土耳其语等）小写字母的大写不是
+   * {@code ASCII} 的那个，规范化的结果会跟着机器的区域设置变。
    */
   public static String normalize(String raw) {
     if (raw == null) {
       return "";
     }
-    return raw.trim().toUpperCase().replace("-", "").replace(" ", "");
+    return raw.trim().toUpperCase(Locale.ROOT).replace("-", "").replace(" ", "");
   }
 
   /**
