@@ -9,12 +9,14 @@ import {
   toApiQuery,
   toHref,
 } from "@/features/transactions/search-params";
-import { currentLedgerId } from "@/features/ledger/server-api";
+import { currentLedger } from "@/features/ledger/server-api";
+import { listMemberProfiles } from "@/features/family/server-api";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import { requireUser } from "@/lib/auth";
 import type {
   AccountListResponse,
   CategoryListResponse,
+  MemberProfileResponse,
   TransactionListResponse,
 } from "@/lib/api/types.gen";
 import { serverRequest } from "@/lib/server-request";
@@ -33,6 +35,13 @@ const PAGE_SIZE = 50;
  * 页码越界（还有数据）时重定向到最后一页（WEB-U28）；一条都没有时留在原地
  * 显示空态。筛选栏、合计和列表由客户端组件渲染；页面自己再要求一次登录
  * （页面要能独立于布局成立）；取数失败交给 Next 的错误边界。
+ *
+ * 当前账本是家庭账本时多取一个成员档案的列表（`listMemberProfiles(true)`，
+ * 带已归档的：已归档档案的历史流水照常可查，设计 4.7），交给筛选栏的
+ * “成员”多选；个人账本不取、筛选栏没有“成员”（WEB-U35）。流水行上的成员
+ * 姓名在接口的响应里（`memberProfileName`），不用另外取。
+ * `currentLedger()` 和 `currentLedgerId()` 读的是同一个按请求缓存的账本列表
+ * （取 `ledger.id` 当标识，不多发请求）。
  */
 export default async function TransactionsPage({
   searchParams,
@@ -40,17 +49,20 @@ export default async function TransactionsPage({
   await requireUser();
   const params = await searchParams;
   const search = readSearch(params, todayInLedgerZone());
-  const ledgerId = await currentLedgerId();
-  const [list, categories, accounts] = await Promise.all([
+  const ledger = await currentLedger();
+  const [list, categories, accounts, memberProfiles] = await Promise.all([
     serverRequest<TransactionListResponse>(
-      `/ledgers/${ledgerId}/transactions?${toApiQuery(search, PAGE_SIZE).toString()}`,
+      `/ledgers/${ledger.id}/transactions?${toApiQuery(search, PAGE_SIZE).toString()}`,
     ),
     serverRequest<CategoryListResponse>(
-      `/ledgers/${ledgerId}/categories?includeHidden=true`,
+      `/ledgers/${ledger.id}/categories?includeHidden=true`,
     ),
     serverRequest<AccountListResponse>(
-      `/ledgers/${ledgerId}/accounts?includeArchived=true`,
+      `/ledgers/${ledger.id}/accounts?includeArchived=true`,
     ),
+    ledger.type === "FAMILY"
+      ? listMemberProfiles(true)
+      : Promise.resolve<MemberProfileResponse[] | undefined>(undefined),
   ]);
   const lastPage = Math.max(Math.ceil(list.total / list.pageSize), 1);
   if (list.total > 0 && search.page > lastPage) {
@@ -63,6 +75,7 @@ export default async function TransactionsPage({
         search={search}
         categories={categories.items}
         accounts={accounts.items}
+        memberProfiles={memberProfiles}
       />
       {list.total > 0 && (
         <TransactionTotals

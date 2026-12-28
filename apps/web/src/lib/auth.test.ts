@@ -57,6 +57,18 @@ describe("登录态（WEB-U14）", () => {
     expect(serverRequest).toHaveBeenCalledWith("/users/me");
   });
 
+  it("x-pathname 带查询串时，转登录的 next 是路径加查询串（F-004 WEB-U29：没登录打开 /join?code=… 登录后要把邀请码带回去）", async () => {
+    serverRequest.mockRejectedValue(new ApiError("UNAUTHORIZED", "请先登录"));
+    pathnameHeader("/join?code=ABCDEFGH");
+
+    await expect(requireUser()).rejects.toThrow(
+      "NEXT_REDIRECT:/login?next=%2Fjoin%3Fcode%3DABCDEFGH",
+    );
+    expect(redirect).toHaveBeenCalledWith(
+      "/login?next=%2Fjoin%3Fcode%3DABCDEFGH",
+    );
+  });
+
   it("401 时 getCurrentUser 返回 null，不重定向", async () => {
     serverRequest.mockRejectedValue(new ApiError("UNAUTHORIZED", "请先登录"));
 
@@ -88,6 +100,18 @@ describe("登录态（WEB-U14）", () => {
     const alice = aUser({ mustChangePassword: true });
     serverRequest.mockResolvedValue(alice);
     pathnameHeader("/change-password");
+
+    await expect(requireUser()).resolves.toEqual(alice);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("改密码页带着查询串时也不重定向（x-pathname 带查询串之后，守卫只看路径）", async () => {
+    const alice = aUser({ mustChangePassword: true });
+    serverRequest.mockResolvedValue(alice);
+    // 登录表单和改密码的兜底都把用户送到 /change-password?next=… 上：
+    // 整串和 /change-password 精确比较会把这页当成别的页，每次都再转到
+    // next 更长的改密码页，循环下去改不了密码
+    pathnameHeader("/change-password?next=%2F");
 
     await expect(requireUser()).resolves.toEqual(alice);
     expect(redirect).not.toHaveBeenCalled();

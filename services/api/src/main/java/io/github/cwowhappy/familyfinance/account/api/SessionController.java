@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.account.api;
 import io.github.cwowhappy.familyfinance.account.application.AuthService;
 import io.github.cwowhappy.familyfinance.account.application.SessionService;
 import io.github.cwowhappy.familyfinance.account.application.dto.SessionListResponse;
+import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;

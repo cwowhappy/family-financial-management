@@ -18,6 +18,7 @@ import io.github.cwowhappy.familyfinance.support.TestClock;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -135,6 +136,11 @@ class SessionAuthenticationFilterTest {
 
     @Override
     public Optional<User> findByUsername(Username username) {
+      throw new UnsupportedOperationException("这条用例走不到");
+    }
+
+    @Override
+    public List<User> findByIds(Collection<UUID> ids) {
       throw new UnsupportedOperationException("这条用例走不到");
     }
   }

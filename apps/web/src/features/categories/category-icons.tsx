@@ -84,7 +84,8 @@ export const CATEGORY_ICONS: Record<CategoryIconKey, ReactNode> = ICONS;
  * （调用方不显示，不需要默认图标）。
  */
 export function categoryIcon(key: string | null): ReactNode | undefined {
-  return key !== null && key in ICONS
+  // Object.hasOwn 而不是 in：键来自接口，存成 "toString" 这类原型上的名字时 in 会命中继承属性
+  return key !== null && Object.hasOwn(ICONS, key)
     ? CATEGORY_ICONS[key as CategoryIconKey]
     : undefined;
 }

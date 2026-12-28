@@ -14,11 +14,13 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.shared.domain.model.Money;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,6 +31,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -56,26 +60,104 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
   private static final Instant T2 = Instant.parse("2026-06-03T00:00:00Z");
 
   @Test
-  @DisplayName("迁移按顺序全部成功：flyway_schema_history 里 1 到 10 都成功")
-  void allMigrationsApplyInOrder() {
-    // TXN-D01 的 transactions 部分（数据库规范第 5 章）：V0010 建表成功，没有失败的迁移；
-    // idempotency_keys 的部分（V0011）归计划 Task 4
-    List<Map<String, Object>> rows =
+  @DisplayName("迁移按顺序全部成功：正式目录里的每个版本在 flyway_schema_history 里都有、都成功")
+  void allMigrationsApplyInOrder() throws IOException {
+    // TXN-D01 的 transactions 部分（数据库规范第 5 章）：按正式目录（db/migration）里的迁移文件核对，
+    // 不写死版本清单（F-002 遗留的“迁移 1 到 10”这次改掉）；不含 db/migration/test 里的 V9001
+    // （Ant 的 * 不跨目录段），flyway_schema_history 里记的其余版本不在这里管
+    PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+    Resource[] migrations = resolver.getResources("classpath*:db/migration/V*.sql");
+    List<String> expectedVersions =
+        Arrays.stream(migrations)
+            .map(Resource::getFilename)
+            .map(name -> name.substring(1, name.indexOf('_')))
+            .sorted()
+            .toList();
+    List<String> historyVersions =
         jdbcTemplate.queryForList(
-            "SELECT version, success FROM flyway_schema_history WHERE version IN"
-                + " ('0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009',"
-                + " '0010')"
-                + " ORDER BY installed_rank");
+            "SELECT version FROM flyway_schema_history ORDER BY installed_rank", String.class);
 
-    assertThat(rows).hasSize(10);
-    assertThat(rows.stream().map(row -> String.valueOf(row.get("version"))))
-        .containsExactly(
-            "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010");
-    assertThat(rows).allSatisfy(row -> assertThat(row.get("success")).isEqualTo(Boolean.TRUE));
+    assertThat(expectedVersions).as("正式目录里的迁移文件一个都没有，是查错了目录").isNotEmpty();
+    assertThat(historyVersions).as("每个正式迁移都执行过").containsAll(expectedVersions);
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE success = false", Integer.class))
         .isZero();
+  }
+
+  @Test
+  @DisplayName("交易的成员档案列可空、在最后一列，外键和索引都在（FAM-D11）")
+  void memberProfileColumnForeignKeyAndIndexExist() {
+    // FAM-D11（设计 3.2 节）：member_profile_id 可空、列序在最后（ALTER TABLE 加列加在末尾）；
+    // 外键 fk_transactions_member_profile 和索引 ix_transactions_member_profile_id 都在；
+    // 个人账本的流水这一列永远是空（Task 9 起家庭账本的流水带成员档案，这条断言按账本的类型收窄到个人账本）
+    Map<String, Object> column =
+        jdbcTemplate.queryForMap(
+            "SELECT data_type, is_nullable, ordinal_position FROM information_schema.columns"
+                + " WHERE table_schema = current_schema() AND table_name = 'transactions'"
+                + " AND column_name = 'member_profile_id'");
+    assertThat(column.get("data_type")).isEqualTo("uuid");
+    assertThat(column.get("is_nullable")).isEqualTo("YES");
+    Integer lastOrdinal =
+        jdbcTemplate.queryForObject(
+            "SELECT max(ordinal_position) FROM information_schema.columns"
+                + " WHERE table_schema = current_schema() AND table_name = 'transactions'",
+            Integer.class);
+    assertThat(((Number) column.get("ordinal_position")).intValue())
+        .as("member_profile_id 是最后一列")
+        .isEqualTo(lastOrdinal.intValue());
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM transactions t JOIN ledgers l ON l.id = t.ledger_id"
+                    + " WHERE l.type = 'PERSONAL' AND t.member_profile_id IS NOT NULL",
+                Integer.class))
+        .as("个人账本的行都是空")
+        .isZero();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pg_constraint"
+                    + " WHERE conname = 'fk_transactions_member_profile'"
+                    + " AND conrelid = 'transactions'::regclass AND contype = 'f'",
+                Integer.class))
+        .as("外键 fk_transactions_member_profile 在")
+        .isEqualTo(1);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema()"
+                    + " AND tablename = 'transactions'"
+                    + " AND indexname = 'ix_transactions_member_profile_id'",
+                Integer.class))
+        .as("索引 ix_transactions_member_profile_id 在")
+        .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("引用不存在的成员档案的交易插不进去：违反 fk_transactions_member_profile（FAM-D13）")
+  void transactionReferencingMissingMemberProfileIsRejected() {
+    // FAM-D13（设计 3.2 节）：member_profile_id 是随机的、不存在的标识，外键拒绝；
+    // 其余的引用（用户、账本、账户、分类）都是真实的，失败要落在这条外键上
+    UUID ledgerId = newLedger();
+    UUID accountId = UUID.randomUUID();
+    UUID categoryId = UUID.randomUUID();
+    insertAccount(accountId, ledgerId);
+    insertCategory(categoryId, ledgerId);
+
+    assertThatThrownBy(() ->
+            insertTransaction(
+                ledgerId,
+                "EXPENSE",
+                new BigDecimal("10"),
+                BigDecimal.ONE,
+                new BigDecimal("10.00"),
+                null,
+                LocalDate.of(2026, 12, 20),
+                categoryId,
+                accountId,
+                null,
+                UUID.randomUUID(),
+                false))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("fk_transactions_member_profile");
   }
 
   @Test
@@ -108,6 +190,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
                 categoryInQ,
                 accountInP,
                 null,
+                null,
                 false))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("fk_transactions_account_ledger");
@@ -123,6 +206,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
                 LocalDate.of(2026, 12, 20),
                 categoryInP,
                 accountInQ,
+                null,
                 null,
                 false))
         .isInstanceOf(DataIntegrityViolationException.class)
@@ -140,6 +224,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
                 null,
                 accountInQ,
                 accountInP,
+                null,
                 false))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("fk_transactions_to_account_ledger");
@@ -156,6 +241,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
                 categoryInQ,
                 accountInP,
                 null,
+                null,
                 false))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("fk_transactions_category_ledger");
@@ -171,6 +257,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
                 LocalDate.of(2026, 12, 20),
                 categoryInP,
                 accountInP,
+                null,
                 null,
                 false))
         .doesNotThrowAnyException();
@@ -206,6 +293,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
                     row.withCategory() ? categoryId : null,
                     accountId,
                     row.toOtherAccount() ? otherAccountId : null,
+                    null,
                     row.deletedAtOnly()));
     assertThat(thrown).as("这一行应当被拒绝：%s", description).isNotNull();
     assertThat(thrown.getMessage()).containsAnyOf(row.expectedConstraint().split("\\|"));
@@ -380,6 +468,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
         categoryId,
         accountId,
         null,
+        null,
         false);
     assertThatThrownBy(() ->
             jdbcTemplate.update("DELETE FROM accounts WHERE id = ?::uuid", accountId.toString()))
@@ -398,6 +487,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
         LocalDate.of(2026, 12, 20),
         categoryId,
         accountId,
+        null,
         null,
         false);
     jdbcTemplate.update(
@@ -446,6 +536,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
             incomeCategory,
             false,
             null,
+            null,
             recorder,
             T0);
     Transaction transferTx =
@@ -457,6 +548,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
             LocalDate.of(2026, 12, 15),
             accountA,
             accountB,
+            null,
             "搬家",
             recorder,
             T0);
@@ -471,6 +563,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
             accountA,
             expenseCategory,
             false,
+            null,
             "午饭",
             recorder,
             T0);
@@ -509,6 +602,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
         null,
         expenseCategory,
         false,
+        null,
         "晚饭",
         T1);
     transactionRepository.save(expense);
@@ -615,7 +709,8 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
 
   /**
    * 直接插一行交易：币种人民币、来源 MANUAL、创建人为空、created_at/updated_at 是当前时刻； 其余的列照参数传入，让每行只违反要测的那一条约束。 {@code
-   * deletedAtOnly} 为真时只填 deleted_at（违反 ck_transactions_deleted）。
+   * deletedAtOnly} 为真时只填 deleted_at（违反 ck_transactions_deleted）。 {@code memberProfileId}
+   * 是成员档案的标识（FAM-D13 传不存在的标识）。
    */
   private void insertTransaction(
       UUID ledgerId,
@@ -628,13 +723,15 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
       UUID categoryId,
       UUID accountId,
       UUID toAccountId,
+      UUID memberProfileId,
       boolean deletedAtOnly) {
     jdbcTemplate.update(
         """
         INSERT INTO transactions (id, ledger_id, type, amount, currency_code, exchange_rate,
             base_amount, principal_amount, transaction_date, category_id, account_id,
-            to_account_id, note, source, created_by, deleted_at, deleted_by, created_at, updated_at)
-        VALUES (?::uuid, ?::uuid, ?, ?, 'CNY', ?, ?, ?, ?, ?::uuid, ?::uuid, ?::uuid, NULL,
+            to_account_id, member_profile_id, note, source, created_by, deleted_at, deleted_by,
+            created_at, updated_at)
+        VALUES (?::uuid, ?::uuid, ?, ?, 'CNY', ?, ?, ?, ?, ?::uuid, ?::uuid, ?::uuid, ?::uuid, NULL,
             'MANUAL', NULL, ?, NULL, ?, ?)
         """,
         UUID.randomUUID().toString(),
@@ -648,6 +745,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
         categoryId == null ? null : categoryId.toString(),
         accountId.toString(),
         toAccountId == null ? null : toAccountId.toString(),
+        memberProfileId == null ? null : memberProfileId.toString(),
         deletedAtOnly ? OffsetDateTime.now(ZoneOffset.UTC) : null,
         OffsetDateTime.now(ZoneOffset.UTC),
         OffsetDateTime.now(ZoneOffset.UTC));

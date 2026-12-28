@@ -71,17 +71,19 @@ class TagServiceTest {
   // ---------------------------------------------------------------- list
 
   @Test
-  @DisplayName("list 判读权限，列表按仓储排好的顺序映射出来（设计 2.2 节的 GET /tags）")
-  void listChecksReadPermissionAndMapsItemsInRepositoryOrder() {
-    Tag expense = Tag.create(UUID.randomUUID(), LEDGER, "可报销", USER, T0);
-    Tag trip = Tag.create(UUID.randomUUID(), LEDGER, "出差", USER, T0);
-    when(tags.findByLedgerId(LEDGER)).thenReturn(List.of(trip, expense));
+  @DisplayName("list 判读权限，列表在应用层按名称的拼音序排（决策 17；设计 2.2 节的 GET /tags）")
+  void listChecksReadPermissionAndSortsItemsByPinyin() {
+    Tag banana = Tag.create(UUID.randomUUID(), LEDGER, "香蕉", USER, T0);
+    Tag apple = Tag.create(UUID.randomUUID(), LEDGER, "苹果", USER, T0);
+    Tag spinach = Tag.create(UUID.randomUUID(), LEDGER, "菠菜", USER, T0);
+    // 仓储按 Java 字符串的自然序返回（码点序 苹果、菠菜、香蕉），拼音序由应用层排出来（F3-U01 的编排）
+    when(tags.findByLedgerId(LEDGER)).thenReturn(List.of(banana, apple, spinach));
 
     TagListResponse response = service.list(USER, LEDGER);
 
     verify(ledgerAccess).requireRead(USER, LEDGER);
-    assertThat(response.items()).extracting(TagResponse::name).containsExactly("出差", "可报销");
-    assertThat(response.items().getFirst().id()).isEqualTo(trip.getId());
+    assertThat(response.items()).extracting(TagResponse::name).containsExactly("菠菜", "苹果", "香蕉");
+    assertThat(response.items().getFirst().id()).isEqualTo(spinach.getId());
   }
 
   // ---------------------------------------------------------------- create

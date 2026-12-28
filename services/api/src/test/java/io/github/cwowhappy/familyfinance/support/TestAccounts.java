@@ -246,6 +246,8 @@ public class TestAccounts {
             date,
             fromAccountId,
             toAccountId,
+            // 成员档案的规则在 Task 9（决策 07），夹具里先传空
+            null,
             null,
             userId,
             Instant.now(clock));
@@ -285,6 +287,8 @@ public class TestAccounts {
             accountId,
             categoryId,
             category.isPrincipalFlow(),
+            // 成员档案的规则在 Task 9（决策 07），夹具里先传空
+            null,
             null,
             userId,
             Instant.now(clock));

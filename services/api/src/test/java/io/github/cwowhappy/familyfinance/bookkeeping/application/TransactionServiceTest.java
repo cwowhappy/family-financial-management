@@ -40,7 +40,12 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.Transactio
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
+import io.github.cwowhappy.familyfinance.family.application.MemberProfileAccess;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
+import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
+import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerResponse;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerStatus;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerType;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
@@ -52,6 +57,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -110,6 +116,12 @@ class TransactionServiceTest {
    */
   private final CategoryPolicyDomainService categoryPolicy = spy(new CategoryPolicyDomainService());
 
+  /** 账本的应用服务替身：成员档案的规则按账本的类型判（F-004 设计 1.5 节），用例里的账本是个人账本。 */
+  private final LedgerService ledgers = mock(LedgerService.class);
+
+  /** 家庭模块的成员档案查询替身：个人账本里不取绑定的档案，姓名映射给空。 */
+  private final MemberProfileAccess memberProfiles = mock(MemberProfileAccess.class);
+
   private TransactionService service;
 
   @BeforeEach
@@ -126,6 +138,8 @@ class TransactionServiceTest {
             categoryPolicy,
             currencies,
             ledgerAccess,
+            ledgers,
+            memberProfiles,
             new UuidV7Generator(clock),
             clock);
     when(accounts.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -133,6 +147,9 @@ class TransactionServiceTest {
     // 名称的查询：一次取全，按标识找
     when(accounts.findAllByLedgerId(LEDGER, true)).thenAnswer(invocation -> List.of());
     when(categories.findAllByLedgerId(LEDGER)).thenAnswer(invocation -> List.of());
+    // 成员档案的规则按账本的类型判：用例里的账本都是个人账本（成员为空，姓名映射空）
+    when(ledgers.getLedger(LEDGER)).thenReturn(personalLedger());
+    when(memberProfiles.namesOf(any())).thenReturn(Map.of());
   }
 
   private void stubIdempotencyNewKey(String key, String fingerprintValue) {
@@ -157,6 +174,7 @@ class TransactionServiceTest {
         null,
         null,
         categoryId,
+        null,
         date,
         note);
   }
@@ -426,6 +444,7 @@ class TransactionServiceTest {
             a.getId(),
             null,
             null,
+            null,
             LocalDate.of(2026, 12, 20),
             "搬家");
 
@@ -450,6 +469,7 @@ class TransactionServiceTest {
             TransactionType.EXPENSE,
             new BigDecimal("12.50"),
             a.getId(),
+            null,
             null,
             null,
             null,
@@ -478,6 +498,7 @@ class TransactionServiceTest {
                 from,
                 to,
                 null,
+                null,
                 LocalDate.of(2026, 12, 20),
                 "搬家"),
             "accountId",
@@ -491,6 +512,7 @@ class TransactionServiceTest {
                 from,
                 to,
                 category,
+                null,
                 LocalDate.of(2026, 12, 20),
                 "搬家"),
             "categoryId",
@@ -504,6 +526,7 @@ class TransactionServiceTest {
                 from,
                 null,
                 category,
+                null,
                 LocalDate.of(2026, 12, 20),
                 null),
             "fromAccountId",
@@ -517,6 +540,7 @@ class TransactionServiceTest {
                 null,
                 to,
                 category,
+                null,
                 LocalDate.of(2026, 12, 20),
                 null),
             "toAccountId",
@@ -559,6 +583,7 @@ class TransactionServiceTest {
                 from,
                 to,
                 null,
+                null,
                 LocalDate.of(2026, 12, 20),
                 "搬家"),
             TransactionType.TRANSFER,
@@ -573,6 +598,7 @@ class TransactionServiceTest {
                 from,
                 to,
                 category,
+                null,
                 LocalDate.of(2026, 12, 20),
                 "搬家"),
             TransactionType.TRANSFER,
@@ -587,6 +613,7 @@ class TransactionServiceTest {
                 from,
                 null,
                 category,
+                null,
                 LocalDate.of(2026, 12, 20),
                 null),
             TransactionType.EXPENSE,
@@ -601,6 +628,7 @@ class TransactionServiceTest {
                 null,
                 to,
                 category,
+                null,
                 LocalDate.of(2026, 12, 20),
                 null),
             TransactionType.EXPENSE,
@@ -702,6 +730,7 @@ class TransactionServiceTest {
             null,
             from.getId(),
             to.getId(),
+            null,
             null,
             LocalDate.of(2026, 12, 20),
             "搬家");
@@ -841,6 +870,7 @@ class TransactionServiceTest {
             new BigDecimal("12.50"),
             null,
             a.getId(),
+            null,
             null,
             null,
             LocalDate.of(2026, 12, 20),
@@ -1005,7 +1035,7 @@ class TransactionServiceTest {
   }
 
   @Test
-  @DisplayName("list 先展开分类（含下级）再查仓储，展开后的集合替换进条件、其余八项照抄（F-003 决策 03 的编排）")
+  @DisplayName("list 先展开分类（含下级）再查仓储，展开后的集合替换进条件、其余九项照抄（F-003 决策 03 的编排）")
   void listExpandsCategoriesBeforeSearching() {
     // 餐饮 挂着下级 早餐：选中的 餐饮 展开成 餐饮 + 早餐（withDescendants 的规则本身由
     // CategoryPolicyDomainServiceTest 覆盖，这里核对的是“被调了、展开后的集合传给了仓储”）
@@ -1040,7 +1070,8 @@ class TransactionServiceTest {
             LocalDate.of(2026, 12, 27),
             new BigDecimal("1"),
             new BigDecimal("300"),
-            Boolean.TRUE),
+            Boolean.TRUE,
+            Set.of()),
         1,
         20);
 
@@ -1061,6 +1092,7 @@ class TransactionServiceTest {
     assertThat(passed.getValue().amountMin()).isEqualByComparingTo("1");
     assertThat(passed.getValue().amountMax()).isEqualByComparingTo("300");
     assertThat(passed.getValue().principal()).isTrue();
+    assertThat(passed.getValue().memberProfileIds()).isEmpty();
   }
 
   @Test
@@ -1074,6 +1106,7 @@ class TransactionServiceTest {
             null,
             LocalDate.of(2026, 12, 27),
             LocalDate.of(2026, 12, 26),
+            null,
             null,
             null,
             null);
@@ -1103,6 +1136,7 @@ class TransactionServiceTest {
             null,
             new BigDecimal("300"),
             new BigDecimal("60"),
+            null,
             null);
 
     assertThatThrownBy(() -> service.list(USER, LEDGER, filter, 1, 20))
@@ -1149,18 +1183,32 @@ class TransactionServiceTest {
 
   /** 不筛任何条件的查找条件（全部为空）。 */
   private static TransactionFilter noFilter() {
-    return TransactionFilter.of(null, null, null, null, null, null, null, null, null);
+    return TransactionFilter.of(null, null, null, null, null, null, null, null, null, null);
   }
 
   /** 只按账户筛选的查找条件（其余为空）。 */
   private static TransactionFilter filterByAccounts(UUID... accountIds) {
     return TransactionFilter.of(
-        List.of(accountIds), List.of(), List.of(), null, null, null, null, null, null);
+        List.of(accountIds), List.of(), List.of(), null, null, null, null, null, null, null);
   }
 
   /** 仓储替身的一页：替身没有算合计，给两个 0.00 占住响应的字段。 */
   private static TransactionSearchPage searchPage(List<Transaction> items, long total) {
     return new TransactionSearchPage(items, total, new BigDecimal("0.00"), new BigDecimal("0.00"));
+  }
+
+  /** 用例里的个人账本（成员档案的规则按账本的类型判，F-004 设计 1.5 节）。 */
+  private static LedgerResponse personalLedger() {
+    return new LedgerResponse(
+        LEDGER,
+        "个人账本",
+        LedgerType.PERSONAL,
+        "default",
+        "CNY",
+        List.of("CNY"),
+        LedgerStatus.ACTIVE,
+        T0,
+        null);
   }
 
   /** 替身：锁回账户和分类（快照都从锁到的实例里取），名称的映射也照它们准备（响应的组装）。 */
@@ -1215,6 +1263,7 @@ class TransactionServiceTest {
         accountId,
         categoryId,
         false,
+        null,
         "午饭",
         USER,
         T0);
@@ -1230,6 +1279,7 @@ class TransactionServiceTest {
         date,
         fromAccountId,
         toAccountId,
+        null,
         "搬家",
         USER,
         T0);

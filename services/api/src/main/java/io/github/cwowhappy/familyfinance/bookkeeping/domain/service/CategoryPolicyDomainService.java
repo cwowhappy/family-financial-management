@@ -16,11 +16,11 @@ import java.util.UUID;
  * bean（全局约束的分层一节）。
  *
  * <p>账本的分类由调用方一次读出来整份传入（{@code List<Category>}），方法里面不查库——
- * 一本账本的分类最多几十个，内存里算足够快。哪些检查看状态，各自的方法注释写明：看状态的只有 {@link #checkNoActiveChildren}（只数状态正常的下级）、 {@link
- * #checkParentActive}（父分类要状态正常）和 {@link #checkMergeTarget}（目标要状态正常）；其余的不分状态——{@link #checkName}
- * 里已隐藏的也占用名称，{@link #checkNoChildren} 和 {@link #withDescendants} 里已隐藏的也算下级。
- * 沿父链、子树走的几处遍历都带着“访问过的标识”集合：有 {@link #checkParent} 把守的写路径造不出父链成环的数据，
- * 环只是防御性的缺口（评审修复时补的），走到访问过的地方就停，不死循环。
+ * 一本账本的分类最多几十个，内存里算足够快。哪些检查看状态，各自的方法注释写明：看状态的只有 {@link #checkParent}（父分类要状态正常，决策 17）、 {@link
+ * #checkNoActiveChildren}（只数状态正常的下级）、 {@link #checkParentActive}（取消隐藏时父分类要状态正常）和 {@link
+ * #checkMergeTarget}（目标要状态正常）；其余的不分状态——{@link #checkName} 里已隐藏的也占用名称，{@link #checkNoChildren} 和
+ * {@link #withDescendants} 里已隐藏的也算下级。 沿父链、子树走的几处遍历都带着“访问过的标识”集合：有 {@link #checkParent}
+ * 把守的写路径造不出父链成环的数据， 环只是防御性的缺口（评审修复时补的），走到访问过的地方就停，不死循环。
  */
 public final class CategoryPolicyDomainService {
 
@@ -28,8 +28,9 @@ public final class CategoryPolicyDomainService {
   private static final int MAX_DEPTH = 3;
 
   /**
-   * 挂父分类的检查（FS-TXN-02 处理逻辑第 3 步、异常第 1、2 条；验收 3、8）：父分类要在这个账本里、类型和本分类一致，
-   * 不能是本分类自己或它的下级，挂上去之后自己或自己的下级不超过三级 （需求 8：改父分类造成超过三级的都阻止保存）。 三种错因同一个码（设计 1.3 节的表），靠消息区分（决策 11）。
+   * 挂父分类的检查（FS-TXN-02 处理逻辑第 3 步、异常第 1、2 条；验收 3、8）：父分类要在这个账本里、类型和本分类一致、状态是正常的（决策 17；F3-U02：
+   * 前端的选择里没有已隐藏的分类，直接调接口才挂得上去，恢复的路径是先取消隐藏父分类）， 不能是本分类自己或它的下级，挂上去之后自己或自己的下级不超过三级 （需求
+   * 8：改父分类造成超过三级的都阻止保存）。 不在账本里、类型不一致、已隐藏三种错因同一个码（设计 1.3 节的表），靠消息区分（决策 11）。
    *
    * <p>“不超过三级”看的是挂上去之后最深的一层：新父分类的层数加上本分类自己子树的高度—— 本分类带着下级挪动时，下级跟着往下走，只看新父分类的层数会漏掉 （评审修复：餐饮→早餐→豆浆
    * 挪到二级分类下面，豆浆 就成了第四级）。 挂成一级（{@code newParentId} 为 {@code null}）时没有父分类可查，也不做深度的判断—— 下级跟着上移，不会超过三级。
@@ -49,6 +50,9 @@ public final class CategoryPolicyDomainService {
     if (parent == null || parent.getType() != category.getType()) {
       throw new CategoryException(
           CategoryErrorCode.CAT_PARENT_NOT_USABLE, "父分类要在同一个账本里，并且类型和本分类一致");
+    }
+    if (parent.getStatus() != CategoryStatus.ACTIVE) {
+      throw new CategoryException(CategoryErrorCode.CAT_PARENT_NOT_USABLE, "父分类已隐藏，要选状态正常的分类");
     }
     if (newParentId.equals(category.getId())
         || isDescendantOf(category.getId(), newParentId, ledgerCategories)) {

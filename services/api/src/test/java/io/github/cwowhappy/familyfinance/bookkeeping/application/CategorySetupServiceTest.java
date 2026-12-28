@@ -141,5 +141,10 @@ class CategorySetupServiceTest {
     public void delete(Category category) {
       throw new UnsupportedOperationException("这个用例用不到删除");
     }
+
+    @Override
+    public int deleteAllByLedgerId(UUID ledgerId) {
+      throw new UnsupportedOperationException("这个用例用不到按账本清数据");
+    }
   }
 }

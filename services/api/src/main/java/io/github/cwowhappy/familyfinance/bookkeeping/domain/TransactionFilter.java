@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
  * _}、{@code \} 前加转义字符，前后包上 {@code %}，只含空白等于没传），把集合里的空值剔掉。
  *
  * <p>{@code categoryIds} 是应用服务已经展开成含下级的集合（F-003 决策 03）；{@code principal} 是 {@code null} 全部、{@code
- * true} 只看本金往来、{@code false} 只看不是本金往来的。
+ * true} 只看本金往来、{@code false} 只看不是本金往来的。{@code memberProfileIds} 按成员档案筛（F-004 设计 1.5 节）， 之内也是“或者”。
  */
 public record TransactionFilter(
     Set<UUID> accountIds,
@@ -26,7 +26,8 @@ public record TransactionFilter(
     LocalDate dateTo,
     BigDecimal amountMin,
     BigDecimal amountMax,
-    Boolean principal) {
+    Boolean principal,
+    Set<UUID> memberProfileIds) {
 
   /** like 的转义字符：用户的 {@code %}、{@code _} 和它自己都按它转义（F-003 设计 1.4 节）。 */
   public static final char ESCAPE_CHAR = '\\';
@@ -35,6 +36,7 @@ public record TransactionFilter(
     accountIds = withoutNulls(accountIds);
     categoryIds = withoutNulls(categoryIds);
     types = withoutNulls(types);
+    memberProfileIds = withoutNulls(memberProfileIds);
   }
 
   /**
@@ -50,7 +52,8 @@ public record TransactionFilter(
       LocalDate dateTo,
       BigDecimal amountMin,
       BigDecimal amountMax,
-      Boolean principal) {
+      Boolean principal,
+      Collection<UUID> memberProfileIds) {
     return new TransactionFilter(
         withoutNulls(accountIds),
         withoutNulls(categoryIds),
@@ -60,7 +63,8 @@ public record TransactionFilter(
         dateTo,
         amountMin,
         amountMax,
-        principal);
+        principal,
+        withoutNulls(memberProfileIds));
   }
 
   /**

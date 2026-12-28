@@ -39,8 +39,12 @@ export function proxy(request: NextRequest): NextResponse {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("content-security-policy", policy);
   requestHeaders.set("x-nonce", nonce);
-  // 服务端组件从这里读当前路径（Task 16 的登录保护用）
-  requestHeaders.set("x-pathname", request.nextUrl.pathname);
+  // 服务端组件从这里读当前路径和查询串（设计 4.1）：没登录的人打开
+  // /join?code=… 转去登录之后，`next` 回跳不能把邀请码丢了
+  requestHeaders.set(
+    "x-pathname",
+    `${request.nextUrl.pathname}${request.nextUrl.search}`,
+  );
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("content-security-policy", policy);

@@ -1,4 +1,4 @@
-# 十三张业务表的索引名的期望：照技术设计（F-001 design/README.md、F-002 design/README.md 和 F-003 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
+# 十七张业务表的索引名的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md 和 F-004 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
 # 两列：table、index。
 # 设计只写了约束和索引、没写名字的，按数据库规范 2.4 的命名规则取：ux_currencies_code、
 # ux_category_templates_type_name、ux_categories_id_ledger_id、ux_categories_ledger_id_type_parent_id_name（带 COALESCE 的唯一索引）、
@@ -24,6 +24,7 @@ ledgers,ledgers_pkey
 ledgers,ix_ledgers_base_currency
 ledgers,ix_ledgers_owner_user_id
 ledgers,ix_ledgers_created_by
+ledgers,ix_ledgers_family_id
 ledgers,ux_ledgers_owner_user_id_active
 ledgers,ux_ledgers_family_id_active
 ledger_currencies,ledger_currencies_pkey
@@ -56,9 +57,26 @@ transactions,ix_transactions_to_account_id
 transactions,ix_transactions_category_id
 transactions,ix_transactions_created_by
 transactions,ix_transactions_deleted_by
+transactions,ix_transactions_member_profile_id
 idempotency_keys,idempotency_keys_pkey
 idempotency_keys,ux_idempotency_keys_user_id_key
 idempotency_keys,ix_idempotency_keys_created_at
 tags,tags_pkey
 tags,ux_tags_ledger_id_name
 tags,ix_tags_created_by
+families,families_pkey
+families,ix_families_created_by
+family_memberships,family_memberships_pkey
+family_memberships,ix_family_memberships_family_id
+family_memberships,ux_family_memberships_active_user
+family_memberships,ix_family_memberships_user_id
+invitations,invitations_pkey
+invitations,ux_invitations_code
+invitations,ix_invitations_family_id
+invitations,ux_invitations_family_active
+invitations,ix_invitations_created_by
+invitations,ix_invitations_used_by
+member_profiles,member_profiles_pkey
+member_profiles,ix_member_profiles_family_id
+member_profiles,ux_member_profiles_membership
+member_profiles,ix_member_profiles_created_by

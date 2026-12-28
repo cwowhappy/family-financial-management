@@ -1,4 +1,4 @@
-# 十三张业务表的列、类型和可空性的期望：照技术设计（F-001 design/README.md、F-002 design/README.md 和 F-003 design/README.md）3.2 节逐列抄写，独立于迁移和数据库的现状。
+# 十七张业务表的列、类型和可空性的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md 和 F-004 design/README.md）3.2 节逐列抄写，独立于迁移和数据库的现状。
 # 四列：table、column、type（PostgreSQL 的类型名，变长的带长度，数值的带精度，带逗号的精度用双引号包住）、nullable（YES/NO）。
 # 可空性按数据库规范 4 章第 2 条的口径：设计里没写“可空”的列一律非空。
 # sessions 没有 updated_at 列：设计写明 last_used_at 就是 updated_at（3.2 节）。
@@ -117,6 +117,7 @@ transactions,deleted_at,timestamptz,YES
 transactions,deleted_by,uuid,YES
 transactions,created_at,timestamptz,NO
 transactions,updated_at,timestamptz,NO
+transactions,member_profile_id,uuid,YES
 idempotency_keys,id,uuid,NO
 idempotency_keys,user_id,uuid,NO
 idempotency_keys,idempotency_key,varchar(64),NO
@@ -131,3 +132,41 @@ tags,name,varchar(20),NO
 tags,created_by,uuid,YES
 tags,created_at,timestamptz,NO
 tags,updated_at,timestamptz,NO
+families,id,uuid,NO
+families,name,varchar(20),NO
+families,avatar,varchar(64),NO
+families,status,text,NO
+families,created_by,uuid,NO
+families,created_at,timestamptz,NO
+families,updated_at,timestamptz,NO
+family_memberships,id,uuid,NO
+family_memberships,family_id,uuid,NO
+family_memberships,user_id,uuid,NO
+family_memberships,role,text,NO
+family_memberships,status,text,NO
+family_memberships,join_method,text,NO
+family_memberships,joined_at,timestamptz,NO
+family_memberships,left_at,timestamptz,YES
+family_memberships,left_reason,text,YES
+family_memberships,created_by,uuid,NO
+family_memberships,created_at,timestamptz,NO
+family_memberships,updated_at,timestamptz,NO
+invitations,id,uuid,NO
+invitations,family_id,uuid,NO
+invitations,code,varchar(8),NO
+invitations,status,text,NO
+invitations,created_by,uuid,NO
+invitations,expires_at,timestamptz,NO
+invitations,used_by,uuid,YES
+invitations,created_at,timestamptz,NO
+invitations,updated_at,timestamptz,NO
+member_profiles,id,uuid,NO
+member_profiles,family_id,uuid,NO
+member_profiles,name,varchar(20),NO
+member_profiles,relationship,text,NO
+member_profiles,birth_date,date,YES
+member_profiles,membership_id,uuid,YES
+member_profiles,status,text,NO
+member_profiles,created_by,uuid,NO
+member_profiles,created_at,timestamptz,NO
+member_profiles,updated_at,timestamptz,NO

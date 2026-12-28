@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
+import { aMemberProfile } from "@/features/family/test-fixtures";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { aCategory } from "../test-fixtures";
 import { readSearch } from "../search-params";
@@ -18,6 +19,11 @@ const CATEGORY_FOOD_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c70";
 const CATEGORY_PET_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c76";
 const ACCOUNT_CASH_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
 const ACCOUNT_SAVINGS_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51";
+/** F-004 WEB-U40 的成员档案：张三、李四（正常），老张、老王（已归档）。 */
+const PROFILE_ZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c90";
+const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
+const PROFILE_LAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93";
+const PROFILE_LAOWANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c94";
 
 /** 渲染筛选栏并拿到渲染结果（结构性的断言要看容器）。 */
 function renderBareFilters() {
@@ -76,7 +82,7 @@ describe("流水筛选栏（WEB-U21）", () => {
     push.mockClear();
   });
 
-  it("地址栏不带条件进来：日期范围显示本月 2027-01-01 到 2027-01-31（跨年那一刻），七项都在（WEB-U21）", () => {
+  it("地址栏不带条件进来：日期范围显示本月 2027-01-01 到 2027-01-31（跨年那一刻），七项都在（WEB-U21；含 F-004 WEB-U35：没有成员档案时没有“成员”）", () => {
     // “今天”按用例表固定在 2026-12-31T16:30:00Z——上海已是 2027-01-01
     renderFilters(
       <TransactionFilters
@@ -103,6 +109,8 @@ describe("流水筛选栏（WEB-U21）", () => {
     ]) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
+    // 没有 memberProfiles 属性（个人账本）时没有“成员”这一项（F-004 WEB-U35）
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
   });
 
   it("填关键词“午饭”、选类型“支出”，点“查询”：地址带上条件、没有 page、日期补本月（WEB-U21）", async () => {
@@ -160,6 +168,68 @@ describe("流水筛选栏（WEB-U21）", () => {
 
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/transactions?range=all");
+  });
+
+  it("两个日期都清空、没勾“全部日期”，点“查询”：视同勾了——把勾打上，地址是 /transactions?range=all（F3-U03）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText("开始日期"));
+    await user.clear(screen.getByLabelText("结束日期"));
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    // 不再变回本月：地址写 range=all，不带 from、to（没有别的条件时就是它）
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/transactions?range=all");
+    // 提交时把“全部日期”的勾打上（表单状态）
+    expect(screen.getByLabelText("全部日期")).toBeChecked();
+  });
+
+  it("两个日期都清空、还有别的条件时：地址是关键词和 range=all 的组合，没有 from、to（F3-U03）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("关键词"), "午饭");
+    await user.clear(screen.getByLabelText("开始日期"));
+    await user.clear(screen.getByLabelText("结束日期"));
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    // 用例预期格里的组合形态（顺序也钉住：q 在 range=all 之前）
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(push.mock.calls[0][0])).toBe(
+      "/transactions?q=午饭&range=all",
+    );
+    expect(screen.getByLabelText("全部日期")).toBeChecked();
+  });
+
+  it("只清了一个日期、没勾“全部日期”：不带清空的那个照常提交，不视同全部日期", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText("结束日期"));
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/transactions?from=2027-01-01");
+    expect(screen.getByLabelText("全部日期")).not.toBeChecked();
   });
 });
 
@@ -382,5 +452,128 @@ describe("流水筛选栏的初始值（评审 G）", () => {
     expect(screen.getByText("现金")).toBeInTheDocument();
     // 本金往来回填“否”
     expect(screen.getByText("否")).toBeInTheDocument();
+  });
+
+  it("地址栏的 member 条件回填进成员多选（F-004 WEB-U40 的初始值）", () => {
+    renderFilters(
+      <TransactionFilters
+        search={readSearch(
+          { from: "2027-01-01", to: "2027-01-31", member: PROFILE_ZHANG_ID },
+          "2027-01-01",
+        )}
+        categories={[]}
+        accounts={[]}
+        memberProfiles={[
+          aMemberProfile({ id: PROFILE_ZHANG_ID, name: "张三" }),
+          aMemberProfile({ id: PROFILE_LI_ID, name: "李四" }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByLabelText("成员")).toBeInTheDocument();
+    // 选中的成员按名称显示（下拉关着，只有选中项的标签）
+    expect(screen.getByText("张三")).toBeInTheDocument();
+  });
+});
+
+/**
+ * F-004 的成员筛选（设计 4.7、WEB-U40）：流水页在家庭账本下取了成员档案
+ * （带已归档的）交给筛选栏（`memberProfiles` 属性）。
+ */
+describe("流水筛选栏的成员多选（F-004 WEB-U40）", () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  /**
+   * WEB-U40 的档案：接口按创建时间给的顺序（老张、老王、张三、李四），老张、
+   * 老王已归档。两个已归档的按拼音是 老王 在 老张 前，和接口给的顺序相反，
+   * 能分出“已归档的一组排没排”。
+   */
+  function theMemberProfiles() {
+    return [
+      aMemberProfile({
+        id: PROFILE_LAOZHANG_ID,
+        name: "老张",
+        status: "ARCHIVED",
+      }),
+      aMemberProfile({
+        id: PROFILE_LAOWANG_ID,
+        name: "老王",
+        status: "ARCHIVED",
+      }),
+      aMemberProfile({ id: PROFILE_ZHANG_ID, name: "张三" }),
+      aMemberProfile({ id: PROFILE_LI_ID, name: "李四" }),
+    ];
+  }
+
+  it("有成员档案时“资金账户”之后显示成员多选；选项正常的在前、已归档的在后注明，两组各自按拼音排（WEB-U40）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+        memberProfiles={theMemberProfiles()}
+      />,
+    );
+
+    // “成员”在“资金账户”之后（表单项的次序，按 label 元素的先后）
+    const labelTexts = [
+      ...screen
+        .getByLabelText("成员")
+        .closest("form")!
+        .querySelectorAll("label"),
+    ].map((label) => label.textContent);
+    expect(labelTexts.indexOf("成员")).toBe(labelTexts.indexOf("资金账户") + 1);
+
+    await user.click(screen.getByRole("combobox", { name: "成员" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "李四",
+      "张三",
+      "老王（已归档）",
+      "老张（已归档）",
+    ]);
+  });
+
+  it("选张三和李四点“查询”：地址 from、to、member 可重复，没有 page（WEB-U40）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({}, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+        memberProfiles={theMemberProfiles()}
+      />,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "成员" }));
+    await user.click(await screen.findByRole("option", { name: "张三" }));
+    await user.click(await screen.findByRole("option", { name: "李四" }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(push.mock.calls[0][0])).toBe(
+      `/transactions?from=2027-01-01&to=2027-01-31&member=${PROFILE_ZHANG_ID}&member=${PROFILE_LI_ID}`,
+    );
+  });
+
+  it("选了成员点“重置”：地址回 /transactions（成员条件也清掉）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({ member: PROFILE_ZHANG_ID }, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+        memberProfiles={theMemberProfiles()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "重置" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/transactions");
   });
 });

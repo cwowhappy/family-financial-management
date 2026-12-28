@@ -492,6 +492,9 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(body.categoryId()).isEqualTo(dining);
     assertThat(body.categoryName()).isEqualTo("餐饮");
     assertThat(body.isPrincipalFlow()).isFalse();
+    // 个人账本的流水不记成员（F-004 设计 2.4 节；TXM-I04 的同一口径在家庭用例里）
+    assertThat(body.memberProfileId()).isNull();
+    assertThat(body.memberProfileName()).isNull();
     assertThat(body.source()).isEqualTo(TransactionSource.MANUAL);
     assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("87.50");
   }

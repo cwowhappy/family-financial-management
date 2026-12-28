@@ -15,7 +15,8 @@ import { TransactionPagination } from "./TransactionPagination";
 /**
  * 流水列表（设计 4.2）：纯展示——接口已经按交易日期倒序、记账时间倒序排好，
  * 前端不再排；每行是一个链接到 `/transactions/{id}` 的整行。转账在列表里是
- * 一行（TXN-I06）：分类的位置显示“转出账户 → 转入账户”。
+ * 一行（TXN-I06）：分类的位置显示“转出账户 → 转入账户”。家庭账本里每行在
+ * 账户之后多显示成员的姓名（WEB-U39），个人账本里姓名为空、不显示。
  *
  * 每行的金额符号由 `transferSign` 按所选账户（`accountIds`）定（决策 09）。
  * 空态有两种（WEB-U27）：没有条件时是“本月还没有流水”（默认日期不算条件，
@@ -76,6 +77,12 @@ function TransactionRow({
         <Typography.Text type="secondary">
           {transaction.accountName}
         </Typography.Text>
+        {/* 家庭账本的流水带成员档案：账户之后是成员的姓名（WEB-U39）；个人账本为空、不显示 */}
+        {transaction.memberProfileName && (
+          <Typography.Text type="secondary">
+            {transaction.memberProfileName}
+          </Typography.Text>
+        )}
         {transaction.note && (
           <Typography.Text type="secondary">{transaction.note}</Typography.Text>
         )}

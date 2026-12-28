@@ -6,6 +6,7 @@ import io.github.cwowhappy.familyfinance.account.application.dto.ChangePasswordR
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerSelectionService;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.CurrentLedgerResponse;
+import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -20,7 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 登录账号的接口（设计 2.2 节）：自己的资料、修改密码、记住当前选中的账本。
  *
- * <p>当前的用户由参数解析器按类型接进来，客户端的信息由 Controller 读出来包成 {@link ClientInfo} 交给应用服务； 应用服务不碰 {@code
+ * <p>当前的用户由参数解析器按类型接进来，客户端的信息由 Controller 读出来包成 {@link
+ * io.github.cwowhappy.familyfinance.shared.application.ClientInfo ClientInfo} 交给应用服务； 应用服务不碰 {@code
  * SecurityContextHolder} 和 {@code HttpServletRequest}（设计 2.4 节）。接口只读写当前用户自己的数据（设计 2.5 节）。
  *
  * <p>选中的账本归 {@code ledger} 模块管：这里只把当前用户的标识和请求体里的账本标识 交给那个模块的应用服务（模块之间只调用对方应用层，代码规范 3.4）。

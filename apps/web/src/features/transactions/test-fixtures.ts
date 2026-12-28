@@ -28,6 +28,8 @@ export function aTransaction(
     categoryName: "餐饮",
     toAccountId: null,
     toAccountName: null,
+    memberProfileId: null,
+    memberProfileName: null,
     principalAmount: null,
     isPrincipalFlow: false,
     note: null,

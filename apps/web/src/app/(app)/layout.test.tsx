@@ -17,13 +17,28 @@ const redirect = vi.hoisted(() =>
 const requireUser = vi.hoisted(() => vi.fn());
 const serverRequest = vi.hoisted(() => vi.fn());
 
-// redirect 供布局的兜底分支用；useRouter 供外壳里的用户菜单和 next/link 用（这里不测跳转）
+// redirect 供布局的兜底分支用；useRouter 供外壳里的用户菜单和 next/link 用（这里不测跳转）；
+// usePathname/useSearchParams 供外壳里导航后核对账本的组件用（外壳渲染它就要提供）
 vi.mock("next/navigation", () => ({
   redirect,
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth", () => ({ requireUser }));
 vi.mock("@/lib/server-request", () => ({ serverRequest }));
+// 外壳里站内导航后核对账本的组件会取一次账本列表：换成替身（取来的和布局交来的一致，
+// 不触发刷新），不隔着 apiClient 去 mock fetch
+vi.mock("@/features/ledger/api", () => ({
+  fetchLedgers: vi.fn(() =>
+    Promise.resolve({
+      currentLedgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
+      fellBackToPersonal: false,
+      items: [],
+    }),
+  ),
+  selectCurrentLedger: vi.fn(),
+}));
 // 公开外壳的页脚渲染成有内容的替身，才断言得出“这个状态不显示接口服务的状态”
 vi.mock("@/features/system-status/components/SystemStatus", () => ({
   SystemStatus: () => <p>接口服务的状态</p>,
@@ -45,6 +60,7 @@ function aUser(overrides: Partial<UserResponse> = {}): UserResponse {
 function aLedgerList(): LedgerListResponse {
   return {
     currentLedgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
+    fellBackToPersonal: false,
     items: [
       {
         id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
@@ -54,6 +70,29 @@ function aLedgerList(): LedgerListResponse {
         icon: "wallet",
         baseCurrency: "CNY",
         enabledCurrencies: ["CNY"],
+        familyId: null,
+        createdAt: "2026-12-27T08:00:00Z",
+      },
+    ],
+  };
+}
+
+/** 个人账本和家庭账本两项的账本列表，当前是个人账本。 */
+function aTwoLedgerList(): LedgerListResponse {
+  return {
+    currentLedgerId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
+    fellBackToPersonal: false,
+    items: [
+      ...aLedgerList().items,
+      {
+        id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4f",
+        name: "张家",
+        type: "FAMILY",
+        status: "ACTIVE",
+        icon: "team",
+        baseCurrency: "CNY",
+        enabledCurrencies: ["CNY"],
+        familyId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
         createdAt: "2026-12-27T08:00:00Z",
       },
     ],
@@ -143,5 +182,15 @@ describe("登录后的布局（WEB-U17、WEB-U18）", () => {
     expect(screen.getByRole("link", { name: "设置" })).toBeInTheDocument();
     expect(screen.getByText("我的账本")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "爱丽丝" })).toBeInTheDocument();
+  });
+
+  it("账本列表两项时布局把列表交给外壳，页头是切换器（设计 4.5）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    serverRequest.mockResolvedValue(aTwoLedgerList());
+    await renderLayout();
+
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    // 选中项是当前的个人账本
+    expect(screen.getByText("我的账本")).toBeInTheDocument();
   });
 });

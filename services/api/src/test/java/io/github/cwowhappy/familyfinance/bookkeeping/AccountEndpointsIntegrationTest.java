@@ -1619,6 +1619,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             resolvedCategory,
             false,
             null,
+            null,
             owner.userId(),
             Instant.now(clock)));
   }
@@ -1636,6 +1637,7 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             from,
             to,
             null,
+            null,
             owner.userId(),
             Instant.now(clock)));
   }
@@ -1647,7 +1649,16 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             .search(
                 owner.ledgerId(),
                 TransactionFilter.of(
-                    List.of(accountId), List.of(), List.of(), null, null, null, null, null, null),
+                    List.of(accountId),
+                    List.of(),
+                    List.of(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 0,
                 50)
             .items()) {

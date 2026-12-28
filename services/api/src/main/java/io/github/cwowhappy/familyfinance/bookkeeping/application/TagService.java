@@ -12,8 +12,11 @@ import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
+import java.text.Collator;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -60,17 +63,22 @@ public class TagService {
   }
 
   /**
-   * 标签的列表（设计 2.2 节的 {@code GET /tags}）：一个账本的全部标签，按名称排（顺序由仓储定， 名称相同时按标识兜底）。
+   * 标签的列表（设计 2.2 节的 {@code GET /tags}）：一个账本的全部标签，按名称的拼音序排（决策 17；F3-U01）， 名称相同时按标识兜底。仓储按 Java
+   * 字符串的自然序返回， 拼音序在这里用 {@code Collator} 排——一个账本最多 50 个标签，在应用层排没有代价。
    *
    * @param userId 当前的用户（Controller 从会话里取）
    * @param ledgerId 归属的账本，从路径里取
-   * @return 标签，按名称排好
+   * @return 标签，按拼音序排好
    */
   @Transactional(readOnly = true)
   public TagListResponse list(UUID userId, UUID ledgerId) {
     ledgerAccess.requireRead(userId, ledgerId);
+    // Collator 不是线程安全的，不做成共享的常量，每次调用取一个实例
+    Comparator<Tag> byName =
+        Comparator.comparing(Tag::getName, Collator.getInstance(Locale.CHINA))
+            .thenComparing(Tag::getId);
     return new TagListResponse(
-        tags.findByLedgerId(ledgerId).stream().map(TagResponse::of).toList());
+        tags.findByLedgerId(ledgerId).stream().sorted(byName).map(TagResponse::of).toList());
   }
 
   /**

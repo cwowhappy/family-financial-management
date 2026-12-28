@@ -18,6 +18,7 @@ import io.github.cwowhappy.familyfinance.shared.api.RequestIdFilter;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
+import io.github.cwowhappy.familyfinance.support.TestFamilies;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -38,9 +39,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 账本的三个接口（列表、详情、记住当前选中的账本）在整条主过滤链上的行为。 用例是 LGR-I01 到 LGR-I17 和 LGR-D09，见 test-cases/个人账本.md。
+ * 账本的三个接口（列表、详情、记住当前选中的账本）在整条主过滤链上的行为。 用例是 LGR-I01 到 LGR-I17 和 LGR-D09，见 test-cases/个人账本.md；
+ * 账本列表的家庭账本和回退标志是 PER-I05 到 PER-I08（设计 1.4、2.4 节），见 test-cases/账本与权限.md。
  *
- * <p>这时还没有登录的接口，测试里的“登录”就是 {@link TestAccounts} 造出来的会话； “换新会话”是给同一个用户再造一个会话。用例之间互不依赖，各自造数据。
+ * <p>这时还没有登录的接口，测试里的“登录”就是 {@link TestAccounts} 造出来的会话； “换新会话”是给同一个用户再造一个会话。 家庭和成员关系由 {@link
+ * TestFamilies} 用聚合和仓储直接造（家庭的接口到 F-004 的 Task 5 才有）。用例之间互不依赖，各自造数据。
  */
 @IntegrationTest
 class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
@@ -49,6 +52,8 @@ class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
   private int port;
 
   @Autowired private TestAccounts testAccounts;
+
+  @Autowired private TestFamilies testFamilies;
 
   @Autowired private ObjectMapper objectMapper;
 
@@ -365,6 +370,159 @@ class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
         .hasMessageContaining("ux_ledger_selections_user_id");
   }
 
+  @Test
+  @DisplayName("没有家庭的人的账本列表只有个人账本：familyId 是空、fellBackToPersonal 是假（PER-I05）")
+  void listWithoutFamilyShowsOnlyThePersonalLedger() throws Exception {
+    TestAccounts.TestAccount wang = testAccounts.create("pe5" + randomSuffix());
+
+    LedgerListResponse body = listLedgers(wang);
+
+    assertThat(body.items()).hasSize(1);
+    assertThat(body.items().get(0).id()).isEqualTo(wang.ledgerId());
+    assertThat(body.items().get(0).familyId()).isNull();
+    assertThat(body.fellBackToPersonal()).isFalse();
+  }
+
+  @Test
+  @DisplayName("成员能读家庭账本：类型是 FAMILY、familyId 是家庭、名称是家庭名称；个人账本没有 familyId（PER-I06）")
+  void memberReadsFamilyLedgerWithFamilyFields() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("pe6z" + randomSuffix());
+    TestAccounts.TestAccount li = testAccounts.create("pe6l" + randomSuffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    testFamilies.addMember(familyId, li.userId());
+    UUID familyLedgerId = testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+
+    HttpResponse<String> familyResponse = get("/api/v1/ledgers/" + familyLedgerId, li.token());
+    HttpResponse<String> personalResponse = get("/api/v1/ledgers/" + li.ledgerId(), li.token());
+
+    assertThat(familyResponse.statusCode()).isEqualTo(200);
+    LedgerResponse familyLedger =
+        objectMapper.readValue(familyResponse.body(), LedgerResponse.class);
+    assertThat(familyLedger.type()).isEqualTo(LedgerType.FAMILY);
+    assertThat(familyLedger.familyId()).isEqualTo(familyId);
+    assertThat(familyLedger.name()).isEqualTo("张家");
+    assertThat(personalResponse.statusCode()).isEqualTo(200);
+    LedgerResponse personal = objectMapper.readValue(personalResponse.body(), LedgerResponse.class);
+    assertThat(personal.familyId()).isNull();
+  }
+
+  @Test
+  @DisplayName("成员在个人账本和家庭账本之间来回切换：currentLedgerId 跟着变，两次的回退标志都是假（PER-I07）")
+  void memberSwitchesBetweenPersonalAndFamilyLedger() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("pe7z" + randomSuffix());
+    TestAccounts.TestAccount li = testAccounts.create("pe7l" + randomSuffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    testFamilies.addMember(familyId, li.userId());
+    UUID familyLedgerId = testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+    // 前置：li 的当前账本是家庭账本
+    assertThat(
+            putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(familyLedgerId))
+                .statusCode())
+        .isEqualTo(200);
+
+    HttpResponse<String> toPersonal =
+        putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(li.ledgerId()));
+    HttpResponse<String> afterToPersonal = get("/api/v1/ledgers", li.token());
+    HttpResponse<String> backToFamily =
+        putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(familyLedgerId));
+    HttpResponse<String> afterBack = get("/api/v1/ledgers", li.token());
+
+    assertThat(toPersonal.statusCode()).isEqualTo(200);
+    LedgerListResponse first =
+        objectMapper.readValue(afterToPersonal.body(), LedgerListResponse.class);
+    assertThat(first.currentLedgerId()).isEqualTo(li.ledgerId());
+    assertThat(first.fellBackToPersonal()).isFalse();
+    assertThat(backToFamily.statusCode()).isEqualTo(200);
+    LedgerListResponse second = objectMapper.readValue(afterBack.body(), LedgerListResponse.class);
+    assertThat(second.currentLedgerId()).isEqualTo(familyLedgerId);
+    assertThat(second.fellBackToPersonal()).isFalse();
+  }
+
+  @Test
+  @DisplayName("没有家庭的人和别的家庭的管理员都选不了别人的家庭账本：403，列表里没有它，当前账本没变（PER-I08）")
+  void outsidersCannotSelectAnotherFamilysLedger() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("pe8z" + randomSuffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    UUID familyLedgerId = testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+    TestAccounts.TestAccount wang = testAccounts.create("pe8w" + randomSuffix());
+    // zhao 是另一个家庭（李家）的管理员
+    TestAccounts.TestAccount zhao = testAccounts.create("pe8c" + randomSuffix());
+    testFamilies.createFamily(zhao.userId(), "李家");
+
+    HttpResponse<String> forWang =
+        putJson("/api/v1/users/me/current-ledger", wang.token(), ledgerBody(familyLedgerId));
+    HttpResponse<String> forZhao =
+        putJson("/api/v1/users/me/current-ledger", zhao.token(), ledgerBody(familyLedgerId));
+
+    assertError(forWang, 403, "FORBIDDEN");
+    assertError(forZhao, 403, "FORBIDDEN");
+    LedgerListResponse wangList = listLedgers(wang);
+    assertThat(wangList.items()).extracting(LedgerResponse::id).doesNotContain(familyLedgerId);
+    assertThat(wangList.currentLedgerId()).isEqualTo(wang.ledgerId());
+    LedgerListResponse zhaoList = listLedgers(zhao);
+    assertThat(zhaoList.items()).extracting(LedgerResponse::id).doesNotContain(familyLedgerId);
+    assertThat(zhaoList.currentLedgerId()).isEqualTo(zhao.ledgerId());
+  }
+
+  @Test
+  @DisplayName("成员的账本列表：个人在前家庭在后，当前是家庭账本，回退标志是假（PER-I04）")
+  void memberLedgerListShowsFamilyLedgerAsCurrent() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("pe4z" + randomSuffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    TestAccounts.TestAccount li = testAccounts.create("pe4l" + randomSuffix());
+    testFamilies.addMember(familyId, li.userId());
+    UUID familyLedgerId = testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+    // 接受邀请的接口在 Task 8（它会顺带把当前账本切到家庭账本）；那之前造“刚加入”的前置用切换的接口选 P
+    assertThat(
+            putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(familyLedgerId))
+                .statusCode())
+        .isEqualTo(200);
+
+    LedgerListResponse body = listLedgers(li);
+
+    assertThat(body.items()).hasSize(2);
+    assertThat(body.items().get(0).id()).isEqualTo(li.ledgerId());
+    assertThat(body.items().get(0).type()).isEqualTo(LedgerType.PERSONAL);
+    assertThat(body.items().get(0).familyId()).isNull();
+    assertThat(body.items().get(1).id()).isEqualTo(familyLedgerId);
+    assertThat(body.items().get(1).type()).isEqualTo(LedgerType.FAMILY);
+    assertThat(body.items().get(1).familyId()).isEqualTo(familyId);
+    assertThat(body.currentLedgerId()).isEqualTo(familyLedgerId);
+    assertThat(body.fellBackToPersonal()).isFalse();
+  }
+
+  @Test
+  @DisplayName("被移除的成员：会话还在，账本列表只剩个人账本、回退标志是真的，选回个人账本后标志变假（PER-I09）")
+  void removedMemberFallsBackToPersonalLedger() throws Exception {
+    TestAccounts.TestAccount zhang = testAccounts.create("pe9z" + randomSuffix());
+    UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
+    TestAccounts.TestAccount li = testAccounts.create("pe9l" + randomSuffix());
+    UUID liMembershipId = testFamilies.addMember(familyId, li.userId());
+    UUID familyLedgerId = testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
+    assertThat(
+            putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(familyLedgerId))
+                .statusCode())
+        .as("前置：li 记住的账本是 P")
+        .isEqualTo(200);
+
+    HttpResponse<String> removed =
+        sendNoBody(
+            "DELETE", "/api/v1/families/current/memberships/" + liMembershipId, zhang.token());
+    assertThat(removed.statusCode()).as("前置：li 被移除").isEqualTo(204);
+
+    HttpResponse<String> me = get("/api/v1/users/me", li.token());
+    assertThat(me.statusCode()).as("被移除不断会话").isEqualTo(200);
+    LedgerListResponse afterRemoval = listLedgers(li);
+    assertThat(afterRemoval.items()).hasSize(1);
+    assertThat(afterRemoval.items().get(0).id()).isEqualTo(li.ledgerId());
+    assertThat(afterRemoval.currentLedgerId()).isEqualTo(li.ledgerId());
+    assertThat(afterRemoval.fellBackToPersonal()).isTrue();
+    HttpResponse<String> selectedBack =
+        putJson("/api/v1/users/me/current-ledger", li.token(), ledgerBody(li.ledgerId()));
+    assertThat(selectedBack.statusCode()).isEqualTo(200);
+    assertThat(listLedgers(li).fellBackToPersonal()).isFalse();
+  }
+
   /** 列出自己的账本。 */
   private LedgerListResponse listLedgers(TestAccounts.TestAccount account) throws Exception {
     HttpResponse<String> response = get("/api/v1/ledgers", account.token());
@@ -398,6 +556,11 @@ class LedgerEndpointsIntegrationTest extends AbstractIntegrationTest {
   /** 发一个带会话 Cookie 的 JSON PUT 请求；token 为空时不带 Cookie。 */
   private HttpResponse<String> putJson(String path, String token, String body) throws Exception {
     return putWithHeaders(path, token, body, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+  }
+
+  /** 选当前账本的请求体。 */
+  private static String ledgerBody(UUID ledgerId) {
+    return "{\"ledgerId\":\"" + ledgerId + "\"}";
   }
 
   /** 发一个 PUT 请求，请求头由用例指定；token 为空时不带 Cookie。 */

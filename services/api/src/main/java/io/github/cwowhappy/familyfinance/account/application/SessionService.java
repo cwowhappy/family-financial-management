@@ -4,6 +4,7 @@ import io.github.cwowhappy.familyfinance.account.application.dto.SessionResponse
 import io.github.cwowhappy.familyfinance.account.domain.Session;
 import io.github.cwowhappy.familyfinance.account.domain.SessionRepository;
 import io.github.cwowhappy.familyfinance.account.domain.SessionToken;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.security.SecureRandom;
 import java.time.Duration;

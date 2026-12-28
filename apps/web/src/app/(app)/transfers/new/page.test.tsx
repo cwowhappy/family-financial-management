@@ -7,6 +7,7 @@ import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
 import { aTransaction } from "@/features/transactions/test-fixtures";
 import type {
   AccountListResponse,
+  LedgerResponse,
   TransactionDefaultsResponse,
 } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +72,7 @@ function mockFetches(): void {
         expense: { accountId: ACCOUNT_A_ID, categoryId: null },
         income: { accountId: null, categoryId: null },
         transfer: { accountId: ACCOUNT_A_ID },
+        memberProfileId: null,
       };
       return defaults;
     }
@@ -81,6 +83,7 @@ function mockFetches(): void {
 /** 渲染转账页：表单要读当前账本的上下文，照流水详情页的测试包一层。 */
 async function renderPage(
   searchParams: Record<string, string | string[]> = {},
+  ledger: LedgerResponse = aLedger(),
 ): Promise<void> {
   const ui = await NewTransferPage({
     params: Promise.resolve({}),
@@ -91,7 +94,7 @@ async function renderPage(
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      <CurrentLedgerProvider ledger={ledger}>{ui}</CurrentLedgerProvider>
     </ConfigProvider>,
   );
 }
@@ -127,6 +130,25 @@ describe("转账页", () => {
     await user.click(screen.getByRole("combobox", { name: "转出账户" }));
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual(["A", "B"]);
+  });
+
+  it("家庭账本下转账页也不取成员档案、没有“成员”这一项（F-004 WEB-U35、WEB-U38 的页面部分：转账不取成员档案）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    const familyLedger = aLedger({
+      name: "张家",
+      type: "FAMILY",
+      familyId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3ca0",
+    });
+    mockFetches();
+
+    await renderPage({}, familyLedger);
+
+    // 转账不取成员档案（功能不变），请求仍然只有账户和默认值两个
+    expect(serverRequest.mock.calls.map(([path]) => path)).toEqual([
+      `/ledgers/${LEDGER_ID}/accounts`,
+      `/ledgers/${LEDGER_ID}/transaction-defaults`,
+    ]);
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
   });
 
   it("next 从查询参数里读，提交成功后回到那里并刷新", async () => {

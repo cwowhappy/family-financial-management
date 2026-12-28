@@ -50,6 +50,7 @@ describe("首页（WEB-U02）", () => {
       if (path === "/ledgers") {
         const ledgers: LedgerListResponse = {
           currentLedgerId: LEDGER_ID,
+          fellBackToPersonal: false,
           items: [aLedger()],
         };
         return ledgers;

@@ -55,6 +55,7 @@ function aLedger(): LedgerResponse {
     icon: "wallet",
     baseCurrency: "CNY",
     enabledCurrencies: ["CNY"],
+    familyId: null,
     createdAt: "2026-12-27T08:00:00Z",
   };
 }
@@ -87,6 +88,7 @@ function theDefaults(): TransactionDefaultsResponse {
     expense: { accountId: ACCOUNT_A_ID, categoryId: null },
     income: { accountId: null, categoryId: null },
     transfer: { accountId: ACCOUNT_A_ID },
+    memberProfileId: null,
   };
 }
 
@@ -198,6 +200,9 @@ describe("转账表单（WEB-U09、WEB-U09a、WEB-U19）", () => {
     vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
     renderForm(theForm());
 
+    // 转账没有“成员”这一项（F-004 WEB-U38：转账的成员由接口定，TXM-I05）
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
+
     await chooseOption(user, "转入账户", "B");
     await user.clear(screen.getByLabelText("金额"));
     await user.type(screen.getByLabelText("金额"), "60");
@@ -212,6 +217,8 @@ describe("转账表单（WEB-U09、WEB-U09a、WEB-U19）", () => {
     expect(body.toAccountId).toBe(ACCOUNT_B_ID);
     expect(body.amount).toBe("60");
     expect(body.categoryId).toBeUndefined();
+    // 正文里没有 memberProfileId 键（WEB-U38；toEqual 把缺键和 undefined 视为相等）
+    expect("memberProfileId" in body).toBe(false);
     // 第三个参数就是幂等键（请求头的拼写由 features/transactions/api.ts 负责）
     expect(idempotencyKey).toMatch(UUID_PATTERN);
     expect(push).toHaveBeenCalledWith("/");

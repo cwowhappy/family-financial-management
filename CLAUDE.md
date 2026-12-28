@@ -98,7 +98,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 模块怎么分、每个模块负责哪些实体、聚合怎么划分，在[总体架构](docs/technical/总体架构.md)第 3 章。根包下第一层的子包，除了 `shared` 和 `config`，都算业务模块。
 
-- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在只有两部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码、UUIDv7 标识的生成器 `UuidV7Generator`）和 `shared/api`（健康检查、统一的错误处理、请求标识和请求日志、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser`）。
+- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在有三部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码、UUIDv7 标识的生成器 `UuidV7Generator`、业务日期的时区和“今天” `BusinessDates`）、`shared/api`（健康检查、统一的错误处理、请求标识和请求日志、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser`、从请求里读客户端信息的 `ClientRequests`）和 `shared/application`（`ClientRequests.of` 返回的 `ClientInfo`；共享内核只有这一个应用层的类，没有需要编排的用例）。
 - `config` 放 Spring 的配置类，负责装配。
 
 **这些规则由 ArchUnit 强制执行。** 规则写在测试代码的 [ArchitectureRules](services/api/src/test/java/io/github/cwowhappy/familyfinance/architecture/ArchitectureRules.java) 里：`ArchitectureTest` 用它检查主代码，`ArchitectureRulesTest` 再用一组故意违规的类验证每条规则都确实拦得住。按模块生成的那两条（模块只公开它的应用层、共享内核不依赖模块）随着代码里出现的模块自动生效。
@@ -137,7 +137,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 3. 数据访问层：属于账本的表都带 `ledger_id`，仓储的每个查询方法都带账本的标识，引用账本内对象的列用复合外键。
 4. 测试：每个接口至少四个用例，分别是未登录 401、没有权限 403、访问别人的账本 403 并且响应里没有任何数据、有权限时结果正确。
 
-**登录已由 F-001 实现**（用户名和密码，注册凭邀请码）：会话存在服务端，浏览器用 HttpOnly 的 Cookie `ffm_session` 携带；跨站请求伪造的防护不用 Spring 的令牌，由 `shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源校验；注册和登录按客户端地址限流；登录、退出、修改密码、重置密码记审计日志。四道防线里第一道和第二道已就位，越权的用例跟接口一起写。手机号和微信的绑定、找回密码随 F-006，见[安全设计](docs/technical/安全设计.md)。
+**登录已由 F-001 实现**（用户名和密码，注册凭邀请码）：会话存在服务端，浏览器用 HttpOnly 的 Cookie `ffm_session` 携带；跨站请求伪造的防护不用 Spring 的令牌，由 `shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源校验；注册、登录和查看、接受邀请按客户端地址限流（环境变量 `APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE`）；登录、退出、修改密码、重置密码和家庭的五个动作记审计日志。四道防线里第一道和第二道已就位，越权的用例跟接口一起写。手机号和微信的绑定、找回密码随 F-006，见[安全设计](docs/technical/安全设计.md)。
 
 ### 金额
 
@@ -150,7 +150,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/` 是基础设施。页面里一律通过 `api-client.ts` 的 `apiClient` 发请求：同源的 `/api/v1`、Cookie、超时、错误的转换都在那里，接口返回的错误转换成 `ApiError`，它的 `message` 可以直接展示。服务端组件取数用 `server-request.ts`，它走内部的 `API_INTERNAL_URL` 并带上用户的 Cookie。
 - 金额的输入和显示、业务日期的“今天”用 `src/lib/` 里的公共实现，不要各写一份：金额是 `amount-rules.ts`（文本框加共用的校验规则）和 `format-amount.ts`（显示的格式化函数），“今天”是 `ledger-date.ts`（按账本的时区 Asia/Shanghai 算，不用浏览器本机的日期）。
 - 地址栏的参数统一用 `src/lib/query-params.ts` 读（`firstParam`、`listParam`）；表单提交用 `src/lib/use-form-submit.ts` 的 `useFormSubmit`，列表上单项动作的失败状态用 `src/lib/use-item-action.ts` 的 `useItemAction`，不要各写一份。
-- 默认是服务端组件。需要状态、事件或浏览器的接口时才写 `'use client'`，并尽量放在组件树的叶子节点上。
+- 默认是服务端组件。需要状态、事件或浏览器的接口时才写 `'use client'`，并尽量放在组件树的叶子节点上。被服务端的页面直接引用、用了 antd 的组件必须标 `'use client'`：`Typography.Text` 这类挂在对象上的组件在服务端组件里取出来是 `undefined`，有数据的页面会 500，单元测试和构建都照不到（例子和原因见 `features/transactions/components/TransactionTotals.tsx` 开头的注释）。
 - `next.config.ts` 里特意关闭了 Cache Components：这是登录后使用的应用，页面以客户端渲染为主，数据按请求实时取，不预渲染也不缓存。
 
 ## 动手之前，按要做的事读对应的文档

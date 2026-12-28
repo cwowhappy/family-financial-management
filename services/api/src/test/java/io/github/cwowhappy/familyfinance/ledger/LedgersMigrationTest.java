@@ -87,8 +87,9 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("每个家庭最多一个正常的家庭账本")
   void oneActiveFamilyLedgerPerFamily() {
-    // LGR-D04（BR-02；设计 3.2 节的 ux_ledgers_family_id_active）。families 表到 F-004 才建，归属家庭先用标识
-    UUID familyId = UUID.randomUUID();
+    // LGR-D04（BR-02；设计 3.2 节的 ux_ledgers_family_id_active）。F-004 建了 families 表，
+    // ledgers.family_id 有外键（V0013），归属家庭要真实存在
+    UUID familyId = newFamily();
 
     assertThatCode(() -> insertLedger(UUID.randomUUID(), "FAMILY", familyId, null))
         .doesNotThrowAnyException();
@@ -138,7 +139,7 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
   void foreignKeyColumnsAreIndexed() {
     // 数据库规范 6.1：外键的列要有索引，主键和唯一约束自带的除外。ledger_currencies.ledger_id 由
     // ux_ledger_currencies_ledger_id_currency_code 覆盖，ledger_selections.user_id 由
-    // ux_ledger_selections_user_id 覆盖
+    // ux_ledger_selections_user_id 覆盖；ledgers.family_id 的外键（F-004 的 V0013）由 ix_ledgers_family_id 覆盖
     List<Map<String, Object>> rows =
         jdbcTemplate.queryForList(
             "SELECT tablename, indexname FROM pg_indexes WHERE schemaname = current_schema()"
@@ -156,6 +157,7 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
             "ix_ledgers_base_currency",
             "ix_ledgers_owner_user_id",
             "ix_ledgers_created_by",
+            "ix_ledgers_family_id",
             "ux_ledgers_owner_user_id_active",
             "ux_ledgers_family_id_active");
     assertThat(indexesByTable.get("ledger_currencies"))
@@ -241,6 +243,32 @@ class LedgersMigrationTest extends AbstractIntegrationTest {
         currencyCode,
         OffsetDateTime.now(ZoneOffset.UTC),
         OffsetDateTime.now(ZoneOffset.UTC));
+  }
+
+  /** 直接造一个用户和家庭（F-004 的 V0013 起 {@code ledgers.family_id} 有外键，家庭账本的归属要真实存在）， 返回家庭的标识。 */
+  private UUID newFamily() {
+    UUID familyId = UUID.randomUUID();
+    UUID createdBy = UUID.randomUUID();
+    jdbcTemplate.update(
+        """
+        INSERT INTO users (id, username, password_hash, nickname, status,
+            is_password_change_required, failed_login_count, created_at, updated_at)
+        VALUES (?::uuid, ?, '散列值', '测试用户', 'ACTIVE', false, 0, ?, ?)
+        """,
+        createdBy.toString(),
+        "lgf" + randomSuffix(),
+        OffsetDateTime.now(ZoneOffset.UTC),
+        OffsetDateTime.now(ZoneOffset.UTC));
+    jdbcTemplate.update(
+        """
+        INSERT INTO families (id, name, avatar, status, created_by, created_at, updated_at)
+        VALUES (?::uuid, '测试家庭', 'default', 'ACTIVE', ?::uuid, ?, ?)
+        """,
+        familyId.toString(),
+        createdBy.toString(),
+        OffsetDateTime.now(ZoneOffset.UTC),
+        OffsetDateTime.now(ZoneOffset.UTC));
+    return familyId;
   }
 
   /**

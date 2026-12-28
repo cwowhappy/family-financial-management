@@ -51,6 +51,7 @@ describe("编辑账户页", () => {
         if (path === "/ledgers") {
           return {
             currentLedgerId: LEDGER_ID,
+            fellBackToPersonal: false,
             items: [aLedger()],
           };
         }

@@ -20,9 +20,9 @@ import {
  * 由 globalSetup 注册一次；经反向代理的整套环境上 globalSetup 还会注册接口
  * 用的账号（E2E-09、E2E-10 用），共 5 次；`accounts.spec.ts` 的四条用例
  * （E2E-11 到 E2E-14）各再注册一次，`categories-and-search.spec.ts` 的
- * 三条共用一次。整套环境的预算（PR 冒烟 8 次、带重试最坏 13 次；合并后
- * 的全量 11 次、最坏 19 次；限流已调到 20）见 `.github/workflows/ci.yml`
- * 的注释和 `accounts.spec.ts` 的文件头。
+ * 三条共用一次，`family.spec.ts` 的三条共用两次。整套环境的预算（PR 冒烟
+ * 10 次、带重试最坏 17 次；合并后的全量 13 次、最坏 29 次；限流已调到 30）
+ * 见 `.github/workflows/ci.yml` 的注释和 `accounts.spec.ts` 的文件头。
  * 同一账号连续 5 次登录失败会锁定 15 分钟，所以这里没有反复登录失败的用例。
  */
 

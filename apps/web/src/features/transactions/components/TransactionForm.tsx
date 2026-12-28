@@ -14,6 +14,7 @@ import { useFormSubmit } from "@/lib/use-form-submit";
 import type {
   AccountResponse,
   CategoryResponse,
+  MemberProfileResponse,
   TransactionResponse,
 } from "@/lib/api/types.gen";
 import { updateTransaction } from "../api";
@@ -21,7 +22,9 @@ import {
   AccountSelect,
   amountRules,
   CategorySelect,
+  MemberSelect,
   categoryOptions,
+  memberProfileOptions,
   accountOptions,
   TRANSACTION_FIELDS,
   type TransactionFormBody,
@@ -36,6 +39,15 @@ import {
  * 转账是金额、转出账户、转入账户；日期不晚于账本时区的今天。账户和分类的
  * 可用选项由页面在服务端取好经属性进来（字段的组件在 TransactionFields）。
  *
+ * 家庭账本里页面多交一份成员档案（`memberProfiles` 属性，带已归档的）：
+ * 收入、支出的编辑多一个必选的“成员”下拉（选项是状态正常的档案按姓名的
+ * 拼音排），这一笔自己的档案即使已归档也保留为选中的选项、注明“已归档”
+ * （照账户的 `withCurrentOption` 的做法）；页面取来的别的已归档档案不出现在
+ * 选项里。没改成员就保存时原样带回这一笔的档案（WEB-U36、U37）。这一笔是
+ * 转账时没有“成员”这一项、正文里也没有 `memberProfileId`——转账的成员由
+ * 接口定（记的是记账的人，TXM-I05、TXM-I06），改不了。个人账本不给这个
+ * 属性：没有“成员”这一项、正文里也没有这个键（WEB-U35）。
+ *
  * 这一笔现在用的账户或分类即使后来不可用了（归档、隐藏），也保留为选中的
  * 选项、提交时原样带回（需求第 40 条：接口只检查改动过的引用）。提交成功后
  * 回到流水列表并刷新——`next` 是列表放进地址里的返回地址（需求第 43 条），
@@ -46,11 +58,14 @@ export function TransactionForm({
   transaction,
   accounts,
   categories,
+  memberProfiles,
   next,
 }: {
   transaction: TransactionResponse;
   accounts: AccountResponse[];
   categories: CategoryResponse[];
+  /** 家庭账本下页面取来的成员档案（带已归档的；`undefined` 是个人账本）。 */
+  memberProfiles?: MemberProfileResponse[];
   next?: string;
 }) {
   const ledger = useCurrentLedger();
@@ -83,6 +98,17 @@ export function TransactionForm({
         transaction.categoryName,
         "已隐藏",
       );
+  // 成员的选项（`undefined` 是个人账本或转账，没有“成员”这一项）：正常的
+  // 按拼音排，这一笔自己的档案（可能已归档）不在里面时补在最后并注明
+  const memberOptions =
+    memberProfiles && !isTransfer
+      ? withCurrentOption(
+          memberProfileOptions(memberProfiles),
+          transaction.memberProfileId,
+          transaction.memberProfileName,
+          "已归档",
+        )
+      : undefined;
 
   const initialValues: TransactionFormValues = {
     type: transaction.type,
@@ -93,6 +119,11 @@ export function TransactionForm({
     accountId: transaction.accountId,
     fromAccountId: transaction.accountId,
     toAccountId: transaction.toAccountId ?? undefined,
+    // 选中的是这一笔自己的档案（已归档的也在选项里，WEB-U36）
+    memberProfileId:
+      !isTransfer && memberProfiles
+        ? (transaction.memberProfileId ?? undefined)
+        : undefined,
     transactionDate: transaction.transactionDate,
     note: transaction.note ?? undefined,
   };
@@ -123,6 +154,11 @@ export function TransactionForm({
             categoryId: values.categoryId,
             ...note,
           };
+      // 家庭账本（给了成员档案）且不是转账才带成员：没改就原样带回这一笔的
+      // （WEB-U37）；转账的正文里没有这个键（WEB-U38）
+      if (memberProfiles && !isTransfer) {
+        body.memberProfileId = values.memberProfileId;
+      }
       await updateTransaction(ledger.id, transaction.id, body);
       // 成功后回到流水列表（带了 next 时是带条件的列表地址），刷新让服务端
       // 重新取数（设计 4.2）
@@ -217,6 +253,16 @@ export function TransactionForm({
             >
               <AccountSelect options={fromOptions} />
             </Form.Item>
+            {/* 家庭账本（给了成员档案）才有这一项，必选；转账没有（WEB-U38） */}
+            {memberOptions && (
+              <Form.Item
+                name="memberProfileId"
+                label="成员"
+                rules={[{ required: true, message: "请选择成员" }]}
+              >
+                <MemberSelect options={memberOptions} />
+              </Form.Item>
+            )}
           </>
         )}
         <Form.Item

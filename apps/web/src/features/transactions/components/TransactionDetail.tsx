@@ -11,6 +11,7 @@ import { safeNextPath } from "@/lib/routing";
 import type {
   AccountResponse,
   CategoryResponse,
+  MemberProfileResponse,
   TransactionResponse,
 } from "@/lib/api/types.gen";
 import { deleteTransaction } from "../api";
@@ -19,20 +20,26 @@ import { TransactionForm } from "./TransactionForm";
 
 /**
  * 流水的详情、编辑和删除（设计 4.2、FS-TXN-06）：上面是这一笔的字段
- * （日期、类型、分类或两个账户、账户、金额、备注、本金），下面是编辑表单
- * （类型不能改）和删除——删除是逻辑删除，先确认再调接口（WEB-U12），失败时
- * 把接口的说明显示在按钮旁边。`next` 是列表放进地址里的返回地址（需求第 43
- * 条）：保存、删除成功后回到那里，不是站内路径或缺省时回 `/transactions`。
+ * （日期、类型、分类或两个账户、账户、成员、金额、备注、本金），下面是编辑
+ * 表单（类型不能改）和删除——删除是逻辑删除，先确认再调接口（WEB-U12），
+ * 失败时把接口的说明显示在按钮旁边。家庭账本里详情多一行“成员”（档案的
+ * 姓名，WEB-U39），个人账本里没有这一行。`memberProfiles` 是页面取来的成员
+ * 档案（带已归档的），原样交给编辑表单（个人账本不给，WEB-U35）。`next` 是
+ * 列表放进地址里的返回地址（需求第 43 条）：保存、删除成功后回到那里，不是
+ * 站内路径或缺省时回 `/transactions`。
  */
 export function TransactionDetail({
   transaction,
   accounts,
   categories,
+  memberProfiles,
   next,
 }: {
   transaction: TransactionResponse;
   accounts: AccountResponse[];
   categories: CategoryResponse[];
+  /** 家庭账本下页面取来的成员档案（`undefined` 是个人账本，不显示成员）。 */
+  memberProfiles?: MemberProfileResponse[];
   next?: string;
 }) {
   const ledger = useCurrentLedger();
@@ -84,6 +91,17 @@ export function TransactionDetail({
     },
     ...descriptions,
     { key: "account", label: "账户", children: transaction.accountName },
+    // 家庭账本的流水带成员档案：在账户之后多一行“成员”（WEB-U39）；个人
+    // 账本（姓名为空）没有这一行
+    ...(transaction.memberProfileName
+      ? [
+          {
+            key: "member",
+            label: "成员",
+            children: transaction.memberProfileName,
+          },
+        ]
+      : []),
     {
       key: "amount",
       label: "金额",
@@ -112,6 +130,7 @@ export function TransactionDetail({
             transaction={transaction}
             accounts={accounts}
             categories={categories}
+            memberProfiles={memberProfiles}
             next={next}
           />
           <Flex align="center" gap={16}>

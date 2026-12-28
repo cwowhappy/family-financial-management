@@ -105,6 +105,48 @@ class LedgerTest {
   }
 
   @Test
+  @DisplayName("家庭账本的默认值：类型、归属家庭、归属用户为空、名称、图标、币种、状态、创建人（FAM-U24）")
+  void createFamilyHasDefaults() {
+    // FAM-U24（BR-02）：名称取家庭的名称，其余默认值和个人账本一致
+    UUID id = UUID.randomUUID();
+    UUID enabledCurrencyId = UUID.randomUUID();
+    UUID familyId = UUID.randomUUID();
+    UUID createdBy = UUID.randomUUID();
+
+    Ledger ledger = Ledger.createFamily(id, enabledCurrencyId, familyId, "张家", createdBy, T0);
+
+    assertThat(ledger.getId()).isEqualTo(id);
+    assertThat(ledger.getType()).isEqualTo(LedgerType.FAMILY);
+    assertThat(ledger.getFamilyId()).contains(familyId);
+    assertThat(ledger.getOwnerUserId()).isEmpty();
+    assertThat(ledger.getName()).isEqualTo("张家");
+    assertThat(ledger.getIcon()).isEqualTo("default");
+    assertThat(ledger.getBaseCurrency()).isEqualTo("CNY");
+    assertThat(ledger.getEnabledCurrencies()).containsExactly("CNY");
+    assertThat(ledger.getStatus()).isEqualTo(LedgerStatus.ACTIVE);
+    assertThat(ledger.getCreatedBy()).contains(createdBy);
+    assertThat(ledger.getCreatedAt()).isEqualTo(T0);
+    assertThat(ledger.getUpdatedAt()).isEqualTo(T0);
+  }
+
+  @Test
+  @DisplayName("delete：状态正常时变成已删除、修改时间是传入的时刻；再删一次不做任何事（FAM-U25）")
+  void deleteMarksDeletedOnce() {
+    // FAM-U25（验收 55）：删除是幂等的，重复的删除不改第一次的修改时间
+    Ledger ledger =
+        Ledger.createFamily(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "张家", UUID.randomUUID(), T0);
+    Instant t1 = T0.plusSeconds(60);
+    Instant t2 = T0.plusSeconds(120);
+
+    ledger.delete(t1);
+    ledger.delete(t2);
+
+    assertThat(ledger.getStatus()).isEqualTo(LedgerStatus.DELETED);
+    assertThat(ledger.getUpdatedAt()).isEqualTo(t1);
+  }
+
+  @Test
   @DisplayName("个人账本的创建人必填")
   void createPersonalRequiresCreatedBy() {
     // 创建人是注册的用户自己（设计 3.2 节的 created_by），CHECK 约束不兜这一列，工厂要拦住；

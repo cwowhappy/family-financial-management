@@ -564,6 +564,37 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
     http.assertError(response, 422, "CAT_PARENT_NOT_USABLE");
   }
 
+  // ---------------------------------------------------------------- F3-I01：父分类已隐藏时新增、挪入
+
+  @Test
+  @DisplayName("在已隐藏的分类下新增、挪入：都是 422 CAT_PARENT_NOT_USABLE，分类没有变化（F3-I01）")
+  void createAndMoveUnderHiddenParentAreRejected() throws Exception {
+    // F3-I01（决策 17；F-003 测试与验收遗留第 4 条）：前端的选择里没有已隐藏的分类，直接调接口才做得到这条路。
+    // 已隐藏的预置分类照 CAT-I21 的前置造（分类建好之后走 hide 接口）
+    TestAccounts.TestAccount account = testAccounts.create("catw" + suffix());
+    UUID coffee = createCategory(account, Map.of("type", "EXPENSE", "name", "咖啡")).id();
+    hide(account, coffee);
+    UUID soymilk = createCategory(account, Map.of("type", "EXPENSE", "name", "豆浆")).id();
+    int before = listAll(account).items().size();
+
+    HttpResponse<String> created =
+        http.postJson(
+            categoriesPath(account.ledgerId()),
+            account.token(),
+            Map.of("type", "EXPENSE", "name", "咖啡豆", "parentId", coffee));
+    HttpResponse<String> moved =
+        http.putJson(
+            categoryPath(account.ledgerId(), soymilk),
+            account.token(),
+            Map.of("name", "豆浆", "parentId", coffee));
+
+    http.assertError(created, 422, "CAT_PARENT_NOT_USABLE");
+    http.assertError(moved, 422, "CAT_PARENT_NOT_USABLE");
+    // 分类没有变化：没有多出来的分类，豆浆还是一级
+    assertThat(listAll(account).items()).hasSize(before);
+    assertThat(categoryByName(listAll(account).items(), "豆浆").parentId()).isNull();
+  }
+
   @Test
   @DisplayName("编辑提升为一级：父分类、图标清掉，排序是一级里现有最大值加 1（CAT-I41）")
   void promoteToTopLevelClearsParentAndIcon() throws Exception {
@@ -1680,6 +1711,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
             null,
             null,
             coffee,
+            null,
             DEC_26,
             "午饭");
     String rawBody =

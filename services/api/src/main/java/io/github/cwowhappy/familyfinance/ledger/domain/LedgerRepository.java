@@ -19,4 +19,7 @@ public interface LedgerRepository {
 
   /** 用户自己的账本：只取状态正常的（设计 2.2 节的账本列表）。 */
   List<Ledger> findByOwnerUserId(UUID ownerUserId);
+
+  /** 家庭自己的账本：只取状态正常的（设计 1.4 节；一个家庭最多一本正常的家庭账本，BR-02）。 */
+  Optional<Ledger> findByFamilyId(UUID familyId);
 }

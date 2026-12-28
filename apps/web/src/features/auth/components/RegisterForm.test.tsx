@@ -231,4 +231,27 @@ describe("注册表单（WEB-U04 到 WEB-U07）", () => {
     expect(replace).toHaveBeenCalledWith("/");
     expect(refresh).toHaveBeenCalledTimes(1);
   });
+
+  it("注册成功后回 next 指的站内页面（F-004 WEB-U29：没注册的被邀请人回到加入页）", async () => {
+    vi.mocked(register).mockResolvedValue(aUser());
+    renderForm(<RegisterForm next="/join?code=ABCDEFGH" />);
+    await fillAndSubmit();
+
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    expect(replace).toHaveBeenCalledWith("/join?code=ABCDEFGH");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["https://evil.example/join", "//evil.example/join"])(
+    "next 是 %s 时表单自己再兜一道，回到首页（F-004 WEB-U29）",
+    async (next) => {
+      vi.mocked(register).mockResolvedValue(aUser());
+      renderForm(<RegisterForm next={next} />);
+      await fillAndSubmit();
+
+      await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+      expect(replace).toHaveBeenCalledWith("/");
+      expect(refresh).toHaveBeenCalledTimes(1);
+    },
+  );
 });

@@ -95,6 +95,7 @@ describe("分类与标签管理页", () => {
       if (path === "/ledgers") {
         const ledgers: LedgerListResponse = {
           currentLedgerId: LEDGER_ID,
+          fellBackToPersonal: false,
           items: [aLedger()],
         };
         return ledgers;

@@ -83,6 +83,14 @@ class TagRepositoryImpl implements TagRepository {
     });
   }
 
+  @Override
+  public int deleteAllByLedgerId(UUID ledgerId) {
+    // 事务模板的说明同 save（@Modifying 的查询没有事务跑不了）；批量删除绕过持久化上下文（接口上的注释写全了）
+    int deleted = transactions.execute(status -> jpa.deleteAllByLedgerId(ledgerId));
+    log.debug("账本 {} 清数据删掉 {} 个标签", ledgerId, deleted);
+    return deleted;
+  }
+
   /** 按名称、标识：按名称排（设计 1.3 节 {@code GET /tags} 的顺序），名称相同时按标识兜底（结果稳定）。 */
   private static List<Tag> sorted(List<Tag> tags) {
     tags.sort(Comparator.comparing(Tag::getName).thenComparing(Tag::getId));

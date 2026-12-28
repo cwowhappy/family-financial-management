@@ -85,6 +85,14 @@ public class Transaction {
   @Column(name = "to_account_id")
   private UUID toAccountId;
 
+  /**
+   * 成员档案（家庭账本里的流水记的成员，设计 1.5 节；决策 07）：列可空——个人账本的流水永远是空， 必填与否取决于账本的类型，由应用服务判。跨聚合按标识引用（外键
+   * member_profile_id，F-004 的 V0014）， 档案的归属（是不是这个账本所属家庭的）和能不能用也由应用服务核对（{@code
+   * MemberProfileAccess}），这里不查。
+   */
+  @Column(name = "member_profile_id")
+  private UUID memberProfileId;
+
   /** 备注，最长 200 字（FS-TXN-01 输入字段）。 */
   @Column(name = "note", length = 200)
   private String note;
@@ -132,6 +140,7 @@ public class Transaction {
    * @param accountId 资金账户：收入的收款账户、支出的付款账户
    * @param categoryId 分类，和交易的类型一致
    * @param categoryIsPrincipalFlow 分类是否带本金往来标记（BR-12）
+   * @param memberProfileId 成员档案（家庭账本里的流水记的成员，设计 1.5 节）：原样保存、不判空——个人账本的流水传空， 必填与否由应用服务按账本的类型判（决策 07）
    * @param note 备注，可空
    * @param createdBy 记账人，系统生成的交易为空
    * @param now 记账的时刻，记账时间和修改时间都取它
@@ -146,6 +155,7 @@ public class Transaction {
       UUID accountId,
       UUID categoryId,
       boolean categoryIsPrincipalFlow,
+      UUID memberProfileId,
       String note,
       UUID createdBy,
       Instant now) {
@@ -171,6 +181,7 @@ public class Transaction {
     transaction.accountId = accountId;
     transaction.categoryId = categoryId;
     transaction.toAccountId = null;
+    transaction.memberProfileId = memberProfileId;
     transaction.note = note;
     transaction.source = TransactionSource.MANUAL;
     transaction.createdBy = createdBy;
@@ -194,6 +205,8 @@ public class Transaction {
    * @param transactionDate 交易日期
    * @param fromAccountId 转出账户
    * @param toAccountId 转入账户，不能与转出账户相同
+   * @param memberProfileId 成员档案（家庭账本里的流水记的成员，设计 1.5 节）：原样保存、不判空——转账固定记本人绑定的档案（应用服务判，决策 07），
+   *     个人账本的流水传空
    * @param note 备注，可空
    * @param createdBy 记账人，系统生成的交易为空
    * @param now 记账的时刻，记账时间和修改时间都取它
@@ -206,6 +219,7 @@ public class Transaction {
       LocalDate transactionDate,
       UUID fromAccountId,
       UUID toAccountId,
+      UUID memberProfileId,
       String note,
       UUID createdBy,
       Instant now) {
@@ -230,6 +244,7 @@ public class Transaction {
     transaction.accountId = fromAccountId;
     transaction.toAccountId = toAccountId;
     transaction.principalAmount = null;
+    transaction.memberProfileId = memberProfileId;
     transaction.note = note;
     transaction.source = TransactionSource.MANUAL;
     transaction.createdBy = createdBy;
@@ -247,6 +262,8 @@ public class Transaction {
    * 支出收入带了转入账户、转账带了分类，同样是 {@code VALIDATION_FAILED}（明细码 {@code UNEXPECTED}）。 引用改动之后能不能用由
    * TransactionPolicyDomainService.checkForChange 核对（设计 1.3 节），这里不查。
    * 已删除的交易不能再修改（聚合不变量的兜底；接口上对已删除的交易 {@code PUT} 是 404，由应用服务负责）。
+   *
+   * @param memberProfileId 成员档案（家庭账本里的流水记的成员，设计 1.5 节）：原样保存、不判空——必填与否由应用服务按账本的类型判（决策 07）， 个人账本的流水传空
    */
   public void change(
       TransactionType type,
@@ -257,6 +274,7 @@ public class Transaction {
       UUID toAccountId,
       UUID categoryId,
       boolean categoryIsPrincipalFlow,
+      UUID memberProfileId,
       String note,
       Instant now) {
     Objects.requireNonNull(type, "交易类型不能为空");
@@ -286,6 +304,7 @@ public class Transaction {
     this.principalAmount = categoryIsPrincipalFlow ? amount.amount() : null;
     this.transactionDate = transactionDate;
     this.accountId = accountId;
+    this.memberProfileId = memberProfileId;
     this.note = note;
     this.updatedAt = now;
     applyAmount(this, amount, exchangeRate);
@@ -351,6 +370,11 @@ public class Transaction {
   /** 转入账户，只有转账有。 */
   public Optional<UUID> getToAccountId() {
     return Optional.ofNullable(toAccountId);
+  }
+
+  /** 成员档案（家庭账本里的流水记的成员，设计 1.5 节），个人账本的流水没有。 */
+  public Optional<UUID> getMemberProfileId() {
+    return Optional.ofNullable(memberProfileId);
   }
 
   /** 备注，可空。 */

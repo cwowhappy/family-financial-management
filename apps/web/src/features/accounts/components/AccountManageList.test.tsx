@@ -40,6 +40,7 @@ function renderList(ui: ReactElement) {
           icon: "wallet",
           baseCurrency: "CNY",
           enabledCurrencies: ["CNY"],
+          familyId: null,
           createdAt: "2026-12-27T08:00:00Z",
         }}
       >

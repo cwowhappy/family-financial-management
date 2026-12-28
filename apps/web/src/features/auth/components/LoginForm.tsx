@@ -83,7 +83,15 @@ export function LoginForm({ next }: { next: string }) {
         </Button>
         <Flex justify="space-between" style={{ marginTop: 16 }}>
           <Link href="/forgot-password">忘记密码</Link>
-          <Link href="/register">注册</Link>
+          {/* 注册页也认 next（设计 4.7）：没注册的被邀请人注册之后还要回到
+              加入页，链接带上同一个 next */}
+          <Link
+            href={
+              next ? `/register?next=${encodeURIComponent(next)}` : "/register"
+            }
+          >
+            注册
+          </Link>
         </Flex>
       </Form>
     </>

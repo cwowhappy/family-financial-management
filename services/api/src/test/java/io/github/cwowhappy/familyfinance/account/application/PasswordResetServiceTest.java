@@ -16,9 +16,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -181,6 +183,11 @@ class PasswordResetServiceTest {
     @Override
     public Optional<User> findByUsername(Username username) {
       return Optional.ofNullable(byUsername.get(username.value()));
+    }
+
+    @Override
+    public List<User> findByIds(Collection<UUID> ids) {
+      return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
     }
   }
 

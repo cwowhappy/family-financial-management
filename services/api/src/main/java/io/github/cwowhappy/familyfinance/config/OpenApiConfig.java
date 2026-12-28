@@ -1,12 +1,14 @@
 package io.github.cwowhappy.familyfinance.config;
 
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import io.github.cwowhappy.familyfinance.shared.api.NullableRefSchemas;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.servers.Server;
 import java.math.BigDecimal;
 import java.util.List;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.info.BuildProperties;
@@ -35,5 +37,12 @@ public class OpenApiConfig {
         .info(new Info().title("家庭财务管理系统的接口").version(version))
         // 显式给出 servers：不设的话 springdoc 会写入“本次请求的主机和端口”，契约文件的输出就不稳定（决策 09）
         .servers(List.of(sameOrigin));
+  }
+
+  @Bean
+  OpenApiCustomizer nullableObjectRefCustomizer() {
+    // 可空的对象引用 springdoc 生成的是 $ref 旁边挂 type: null（3.1 下那是交集语义，生成前端类型的工具也不认），
+    // 交给 NullableRefSchemas 统一改写成 anyOf 两支（Task 12a）
+    return NullableRefSchemas::rewrite;
   }
 }

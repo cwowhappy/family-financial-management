@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.ledger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
@@ -21,9 +22,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 记住当前选中的账本。用例是 LGR-U04（FS-ACC-07 处理逻辑第 2 步；决策 05），见 test-cases/个人账本.md。
+ * 记住当前选中的账本。用例是 LGR-U04（FS-ACC-07 处理逻辑第 2 步；决策 05），见 test-cases/个人账本.md； 记下的和当前的区别是 PER-U05（决策
+ * 09），见 test-cases/账本与权限.md。
  *
- * <p>仓储用替身，不连数据库：zhang 的个人账本是 P，记下的是已经访问不了的 F（li 的账本）。
+ * <p>仓储用替身，不连数据库：zhang 的个人账本是 P，记下的是已经访问不了的 F（li 的账本）。 端口（{@link FamilyMembershipQuery}）用 Mockito
+ * 的替身， 默认谁都没有家庭—— 家庭账本对谁都访问不了。
  */
 class LedgerSelectionServiceTest {
 
@@ -57,7 +60,8 @@ class LedgerSelectionServiceTest {
         new LedgerSelectionService(
             selections,
             ledgers,
-            new LedgerAccessService(ledgers, new PermissionMatrixDomainService()),
+            new LedgerAccessService(
+                ledgers, new PermissionMatrixDomainService(), mock(FamilyMembershipQuery.class)),
             new UuidV7Generator(clock),
             clock);
   }
@@ -87,6 +91,18 @@ class LedgerSelectionServiceTest {
         });
   }
 
+  @Test
+  @DisplayName("remembered 只读出记下的账本不回退；current 才回退到个人账本（PER-U05）")
+  void rememberedReadsTheSelectionWithoutFallback() {
+    // PER-U05（决策 09）：li 记住的账本是 F1 的家庭账本（他没有成员关系，访问判定是假）；
+    // remembered 原样返回它，current 才退回 li 的个人账本（setUp 里的 f）
+    UUID familyLedger = ledgers.putFamily(UUID.randomUUID(), UUID.randomUUID());
+    selections.put(LedgerSelection.of(UUID.randomUUID(), LI, familyLedger, T0));
+
+    assertThat(service.remembered(LI)).contains(familyLedger);
+    assertThat(service.current(LI)).isEqualTo(f);
+  }
+
   /** 账本仓储的替身：账本放在内存的表里。 */
   private static final class StubLedgerRepository implements LedgerRepository {
 
@@ -95,6 +111,13 @@ class LedgerSelectionServiceTest {
     /** 造一本个人账本放进表里（归属用户就是创建人），返回标识。 */
     UUID putPersonal(UUID id, UUID ownerUserId) {
       rows.put(id, Ledger.createPersonal(id, UUID.randomUUID(), ownerUserId, ownerUserId, T0));
+      return id;
+    }
+
+    /** 造一本家庭账本放进表里（归属传入的家庭），返回标识。 */
+    UUID putFamily(UUID id, UUID familyId) {
+      rows.put(
+          id, Ledger.createFamily(id, UUID.randomUUID(), familyId, "张家", UUID.randomUUID(), T0));
       return id;
     }
 
@@ -114,6 +137,13 @@ class LedgerSelectionServiceTest {
       return rows.values().stream()
           .filter(ledger -> ledger.getOwnerUserId().map(ownerUserId::equals).orElse(false))
           .toList();
+    }
+
+    @Override
+    public Optional<Ledger> findByFamilyId(UUID familyId) {
+      return rows.values().stream()
+          .filter(ledger -> ledger.getFamilyId().map(familyId::equals).orElse(false))
+          .findFirst();
     }
   }
 

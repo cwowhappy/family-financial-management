@@ -14,7 +14,9 @@ const CHANGE_PASSWORD_PATH = "/change-password";
 /**
  * 登录后的外壳（设计 4.2、4.4）：先要求已登录。必须先改密码的用户只可能在
  * 改密码页上（`requireUser` 把其它路径都转走了），这时不带外壳，用公开页面
- * 的居中卡片；其余按当前账本包进应用外壳。
+ * 的居中卡片；其余按当前账本包进应用外壳，并把账本的列表（只取 id、name、
+ * type 三样，设计 4.5）和回退标志 `fellBackToPersonal`（设计 4.6）一起交给
+ * 外壳。
  */
 export default async function AppRouteLayout({
   children,
@@ -50,7 +52,12 @@ export default async function AppRouteLayout({
     return <NoLedger user={user} />;
   }
   return (
-    <AppShell user={user} ledger={currentLedger}>
+    <AppShell
+      user={user}
+      ledger={currentLedger}
+      ledgers={ledgers.items.map(({ id, name, type }) => ({ id, name, type }))}
+      fellBackToPersonal={ledgers.fellBackToPersonal}
+    >
       {children}
     </AppShell>
   );

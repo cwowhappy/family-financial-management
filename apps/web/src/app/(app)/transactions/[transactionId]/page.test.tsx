@@ -1,5 +1,5 @@
 import { ConfigProvider } from "antd";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   anAccount,
@@ -7,6 +7,7 @@ import {
 } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
+import { aMemberProfile } from "@/features/family/test-fixtures";
 import { aCategory, aTransaction } from "@/features/transactions/test-fixtures";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,10 +38,14 @@ vi.mock("@/lib/auth", () => ({ requireUser }));
 
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
 const TXN_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c60";
+/** F-004 WEB-U39 的成员档案（家庭账本）：李四绑定的档案。 */
+const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
+const FAMILY_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3ca0";
 
 /** 渲染流水详情页：详情和表单要读当前账本的上下文，照账户页的测试包一层。 */
 async function renderPage(
   searchParams: Record<string, string | string[]> = {},
+  ledger = aLedger(),
 ): Promise<void> {
   const ui = await TransactionDetailPage({
     params: Promise.resolve({ transactionId: TXN_ID }),
@@ -51,23 +56,36 @@ async function renderPage(
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      <CurrentLedgerProvider ledger={ledger}>{ui}</CurrentLedgerProvider>
     </ConfigProvider>,
   );
 }
 
-/** 三个请求的替身：详情、账户、分类。 */
-function stubDetailRequests(): void {
+/** 三个请求的替身：详情、账户、分类；家庭账本下多一份带已归档的成员档案。 */
+function stubDetailRequests(
+  options: { familyLedger?: boolean; withMember?: boolean } = {},
+): void {
   serverRequest.mockImplementation(async (path: string) => {
     if (path === "/ledgers") {
       const ledgers: LedgerListResponse = {
         currentLedgerId: LEDGER_ID,
-        items: [aLedger()],
+        fellBackToPersonal: false,
+        items: [
+          options.familyLedger
+            ? aLedger({ name: "张家", type: "FAMILY", familyId: FAMILY_ID })
+            : aLedger(),
+        ],
       };
       return ledgers;
     }
     if (path === `/ledgers/${LEDGER_ID}/transactions/${TXN_ID}`) {
-      return aTransaction({ note: "午饭" });
+      return options.withMember
+        ? aTransaction({
+            note: "午饭",
+            memberProfileId: PROFILE_LI_ID,
+            memberProfileName: "李四",
+          })
+        : aTransaction({ note: "午饭" });
     }
     // 选项和分类一起并行取，交给编辑表单
     if (path === `/ledgers/${LEDGER_ID}/accounts`) {
@@ -75,6 +93,22 @@ function stubDetailRequests(): void {
     }
     if (path === `/ledgers/${LEDGER_ID}/categories`) {
       return { items: [aCategory()] };
+    }
+    // 家庭账本下详情页多取成员档案，带 includeArchived=true（设计 4.7）
+    if (
+      options.familyLedger &&
+      path === "/families/current/member-profiles?includeArchived=true"
+    ) {
+      return {
+        items: [
+          aMemberProfile({ id: PROFILE_LI_ID, name: "李四" }),
+          aMemberProfile({
+            id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93",
+            name: "老张",
+            status: "ARCHIVED",
+          }),
+        ],
+      };
     }
     throw new Error(`流水详情页不该请求：${path}`);
   });
@@ -89,7 +123,7 @@ describe("流水详情页", () => {
     vi.mocked(updateTransaction).mockReset();
   });
 
-  it("先要求登录，用路径里的标识取这一笔，渲染详情和编辑表单", async () => {
+  it("先要求登录，用路径里的标识取这一笔，渲染详情和编辑表单；个人账本不取成员档案（WEB-U35）", async () => {
     requireUser.mockResolvedValue(aUser());
     stubDetailRequests();
 
@@ -99,9 +133,39 @@ describe("流水详情页", () => {
     expect(serverRequest).toHaveBeenCalledWith(
       `/ledgers/${LEDGER_ID}/transactions/${TXN_ID}`,
     );
+    // 个人账本（账本列表里只有个人账本）不取成员档案，详情和表单都没有“成员”
+    expect(serverRequest).not.toHaveBeenCalledWith(
+      "/families/current/member-profiles?includeArchived=true",
+    );
+    expect(screen.queryByText("成员")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
     // 详情的字段和表单的初始值都在（金额的预填经 plainAmount 规范写法）
     expect(screen.getByText("午饭")).toBeInTheDocument();
     expect(screen.getByLabelText("金额")).toHaveValue("12.5");
+  });
+
+  it("家庭账本：多取成员档案（带 includeArchived=true）交给详情和编辑表单（F-004 WEB-U36 的页面部分）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    const familyLedger = aLedger({
+      name: "张家",
+      type: "FAMILY",
+      familyId: FAMILY_ID,
+    });
+    stubDetailRequests({ familyLedger: true, withMember: true });
+
+    await renderPage({}, familyLedger);
+
+    expect(serverRequest).toHaveBeenCalledWith(
+      "/families/current/member-profiles?includeArchived=true",
+    );
+    // 详情多一行“成员：李四”（圈在详情卡里断言；编辑表单的“成员”标签同名），
+    // 编辑表单里有“成员”
+    const detailCard = screen
+      .getByText("流水详情")
+      .closest(".ant-card") as HTMLElement;
+    expect(within(detailCard).getByText("成员")).toBeInTheDocument();
+    expect(within(detailCard).getByText("李四")).toBeInTheDocument();
+    expect(screen.getByLabelText("成员")).toBeInTheDocument();
   });
 
   it("地址栏的 next（重复时取第一个）经页面传进详情，保存后回到它指的列表（评审 H）", async () => {

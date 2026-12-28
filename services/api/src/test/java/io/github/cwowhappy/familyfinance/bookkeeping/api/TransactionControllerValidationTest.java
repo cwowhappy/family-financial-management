@@ -28,7 +28,9 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPag
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
+import io.github.cwowhappy.familyfinance.family.application.MemberProfileAccess;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
+import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUserArgumentResolver;
 import io.github.cwowhappy.familyfinance.shared.api.GlobalExceptionHandler;
@@ -37,6 +39,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -85,6 +88,11 @@ class TransactionControllerValidationTest {
 
   private final LedgerAccessService ledgerAccess = mock(LedgerAccessService.class);
 
+  /** 账本的应用服务替身和成员档案查询替身：切片里走到应用服务的用例都在账本类型判定之前抛出（F-004）。 */
+  private final LedgerService ledgers = mock(LedgerService.class);
+
+  private final MemberProfileAccess memberProfiles = mock(MemberProfileAccess.class);
+
   private MockMvc mockMvc;
 
   private UUID ledgerId;
@@ -102,9 +110,25 @@ class TransactionControllerValidationTest {
             new CategoryPolicyDomainService(),
             currencies,
             ledgerAccess,
+            ledgers,
+            memberProfiles,
             new io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator(
                 Clock.fixed(Instant.parse("2026-12-26T18:00:00Z"), ZoneOffset.UTC)),
             Clock.fixed(Instant.parse("2026-12-26T18:00:00Z"), ZoneOffset.UTC));
+    // 走到应用服务深处的用例（过了校验的合法请求、金额小数位）：成员档案的规则按账本的类型判，切片里的账本按个人账本放行
+    when(ledgers.getLedger(any()))
+        .thenReturn(
+            new io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerResponse(
+                ledgerId,
+                "个人账本",
+                io.github.cwowhappy.familyfinance.ledger.domain.LedgerType.PERSONAL,
+                "default",
+                "CNY",
+                List.of("CNY"),
+                io.github.cwowhappy.familyfinance.ledger.domain.LedgerStatus.ACTIVE,
+                Instant.parse("2026-12-26T18:00:00Z"),
+                null));
+    when(memberProfiles.namesOf(any())).thenReturn(Map.of());
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new TransactionController(

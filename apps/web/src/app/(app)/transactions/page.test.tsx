@@ -1,6 +1,7 @@
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
 import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
+import { aMemberProfile } from "@/features/family/test-fixtures";
 import type {
   CategoryListResponse,
   LedgerListResponse,
@@ -44,11 +45,17 @@ vi.mock("@/lib/ledger-date", () => ({
 
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
 const ACCOUNT_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
+/** F-004 WEB-U40 的成员档案（家庭账本）：张三、李四、老张（已归档）。 */
+const PROFILE_ZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c90";
+const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
+const PROFILE_LAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93";
+const FAMILY_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3ca0";
 
-/** 三个请求的替身：流水按传入的查询串断言，分类、账户各回一份选项。 */
+/** 三个请求的替身：流水按传入的查询串断言，分类、账户各回一份选项；家庭账本下多一份带已归档的成员档案。 */
 function stubThreeRequests(
   transactionsPath: string,
   list: ReturnType<typeof aTransactionListResponse>,
+  options: { familyLedger?: boolean } = {},
 ): void {
   const categories: CategoryListResponse = {
     items: [aCategory({ name: "餐饮" })],
@@ -60,7 +67,12 @@ function stubThreeRequests(
     if (path === "/ledgers") {
       const ledgers: LedgerListResponse = {
         currentLedgerId: LEDGER_ID,
-        items: [aLedger()],
+        fellBackToPersonal: false,
+        items: [
+          options.familyLedger
+            ? aLedger({ name: "张家", type: "FAMILY", familyId: FAMILY_ID })
+            : aLedger(),
+        ],
       };
       return ledgers;
     }
@@ -72,6 +84,23 @@ function stubThreeRequests(
     }
     if (path === `/ledgers/${LEDGER_ID}/accounts?includeArchived=true`) {
       return accounts;
+    }
+    // 家庭账本下流水页多取成员档案，带 includeArchived=true（设计 4.7）
+    if (
+      options.familyLedger &&
+      path === "/families/current/member-profiles?includeArchived=true"
+    ) {
+      return {
+        items: [
+          aMemberProfile({ id: PROFILE_ZHANG_ID, name: "张三" }),
+          aMemberProfile({ id: PROFILE_LI_ID, name: "李四" }),
+          aMemberProfile({
+            id: PROFILE_LAOZHANG_ID,
+            name: "老张",
+            status: "ARCHIVED",
+          }),
+        ],
+      };
     }
     throw new Error(`流水列表页不该请求：${path}`);
   });
@@ -102,7 +131,7 @@ describe("流水列表页", () => {
     redirect.mockClear();
   });
 
-  it("先要求登录；三个请求并行发：流水带默认的本月日期，分类带 includeHidden、账户带 includeArchived（WEB-U21 的页面部分）", async () => {
+  it("先要求登录；三个请求并行发：流水带默认的本月日期，分类带 includeHidden、账户带 includeArchived（WEB-U21 的页面部分；含 F-004 WEB-U35：个人账本不取成员档案、筛选栏没有“成员”）", async () => {
     requireUser.mockResolvedValue(aUser());
     stubThreeRequests(
       `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-12-01&dateTo=2026-12-31&page=1&pageSize=50`,
@@ -122,12 +151,53 @@ describe("流水列表页", () => {
     expect(serverRequest).toHaveBeenCalledWith(
       `/ledgers/${LEDGER_ID}/accounts?includeArchived=true`,
     );
+    // 个人账本（账本列表里只有个人账本）不取成员档案，筛选栏没有“成员”（WEB-U35）
+    expect(serverRequest).not.toHaveBeenCalledWith(
+      "/families/current/member-profiles?includeArchived=true",
+    );
+    expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
     // 列表照常渲染
     expect(screen.getByText("共 1 笔")).toBeInTheDocument();
     expect(screen.getByText("-12.50")).toBeInTheDocument();
     // 筛选栏的初始日期是补的本月（WEB-U21：日期范围显示本月）
     expect(screen.getByLabelText("开始日期")).toHaveValue("2026-12-01");
     expect(screen.getByLabelText("结束日期")).toHaveValue("2026-12-31");
+  });
+
+  it("家庭账本：多取成员档案（带 includeArchived=true）交给筛选栏（F-004 WEB-U40 的页面部分）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    stubThreeRequests(
+      `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-12-01&dateTo=2026-12-31&page=1&pageSize=50`,
+      aTransactionListResponse([aTransaction()]),
+      { familyLedger: true },
+    );
+
+    await renderPage();
+
+    expect(serverRequest).toHaveBeenCalledWith(
+      "/families/current/member-profiles?includeArchived=true",
+    );
+    // 筛选栏里有“成员”多选
+    expect(screen.getByLabelText("成员")).toBeInTheDocument();
+  });
+
+  it("家庭账本：地址栏的 member 条件交给接口的是 memberProfileId、每个值一项（F-004 WEB-U40 的接口查询串）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    stubThreeRequests(
+      `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-12-01&dateTo=2026-12-31&memberProfileId=${PROFILE_ZHANG_ID}&memberProfileId=${PROFILE_LI_ID}&page=1&pageSize=50`,
+      aTransactionListResponse([aTransaction()], 1, 50, 1),
+      { familyLedger: true },
+    );
+
+    await renderPage({
+      from: "2026-12-01",
+      to: "2026-12-31",
+      member: [PROFILE_ZHANG_ID, PROFILE_LI_ID],
+    });
+
+    expect(serverRequest).toHaveBeenCalledWith(
+      `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-12-01&dateTo=2026-12-31&memberProfileId=${PROFILE_ZHANG_ID}&memberProfileId=${PROFILE_LI_ID}&page=1&pageSize=50`,
+    );
   });
 
   it("q、accountId 重复出现时取第一个/全收，拼进流水的查询串（WEB-U24 的页面部分）", async () => {
@@ -266,6 +336,7 @@ describe("流水列表页", () => {
     ]);
     const ledgers: LedgerListResponse = {
       currentLedgerId: LEDGER_ID,
+      fellBackToPersonal: false,
       items: [aLedger()],
     };
     serverRequest.mockImplementation(async (path: string) => {

@@ -457,13 +457,13 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
 
   /** 不筛任何条件的查找条件（F-003 的 search 用）。 */
   private static TransactionFilter noFilter() {
-    return TransactionFilter.of(null, null, null, null, null, null, null, null, null);
+    return TransactionFilter.of(null, null, null, null, null, null, null, null, null, null);
   }
 
   /** 只按一个账户筛选的查找条件（F-003 的 search 用）。 */
   private static TransactionFilter filterByAccount(UUID accountId) {
     return TransactionFilter.of(
-        List.of(accountId), List.of(), List.of(), null, null, null, null, null, null);
+        List.of(accountId), List.of(), List.of(), null, null, null, null, null, null, null);
   }
 
   /** 造一个用户和一本个人账本，返回账本的标识（归属用户就是这个新用户）。 */
@@ -583,6 +583,7 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 accountId,
                 toAccountId,
                 null,
+                null,
                 createdBy,
                 recordedAt)
             : Transaction.record(
@@ -595,6 +596,7 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 accountId,
                 categoryId,
                 false,
+                null,
                 null,
                 createdBy,
                 recordedAt);

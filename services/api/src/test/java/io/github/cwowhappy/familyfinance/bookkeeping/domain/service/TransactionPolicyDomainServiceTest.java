@@ -102,6 +102,7 @@ class TransactionPolicyDomainServiceTest {
         false,
         null,
         null,
+        null,
         NOW);
   }
 
@@ -115,6 +116,7 @@ class TransactionPolicyDomainServiceTest {
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
         ACCOUNT_B,
+        null,
         null,
         null,
         NOW);
@@ -132,6 +134,7 @@ class TransactionPolicyDomainServiceTest {
         ACCOUNT_A,
         CATEGORY_SALARY,
         false,
+        null,
         null,
         null,
         NOW);
@@ -206,6 +209,7 @@ class TransactionPolicyDomainServiceTest {
             false,
             null,
             null,
+            null,
             NOW);
     Transaction datedBeforeOpening =
         Transaction.record(
@@ -218,6 +222,7 @@ class TransactionPolicyDomainServiceTest {
             ACCOUNT_A,
             CATEGORY_FOOD,
             false,
+            null,
             null,
             null,
             NOW);
@@ -234,6 +239,7 @@ class TransactionPolicyDomainServiceTest {
             false,
             null,
             null,
+            null,
             NOW);
     Transaction otherCurrency =
         Transaction.record(
@@ -248,6 +254,7 @@ class TransactionPolicyDomainServiceTest {
             false,
             null,
             null,
+            null,
             NOW);
     Transaction transferDatedBeforeToOpening =
         Transaction.transfer(
@@ -258,6 +265,7 @@ class TransactionPolicyDomainServiceTest {
             LocalDate.of(2026, 12, 5),
             ACCOUNT_A,
             ACCOUNT_B,
+            null,
             null,
             null,
             NOW);
@@ -382,6 +390,7 @@ class TransactionPolicyDomainServiceTest {
             false,
             null,
             null,
+            null,
             NOW);
     Transaction atToday =
         Transaction.record(
@@ -394,6 +403,7 @@ class TransactionPolicyDomainServiceTest {
             ACCOUNT_A,
             CATEGORY_FOOD,
             false,
+            null,
             null,
             null,
             NOW);
@@ -421,6 +431,7 @@ class TransactionPolicyDomainServiceTest {
             ACCOUNT_A,
             CATEGORY_FOOD,
             false,
+            null,
             null,
             null,
             NOW);
@@ -461,6 +472,7 @@ class TransactionPolicyDomainServiceTest {
             ACCOUNT_A,
             null,
             null,
+            null,
             NOW);
     Transaction dateAtOpening =
         Transaction.transfer(
@@ -471,6 +483,7 @@ class TransactionPolicyDomainServiceTest {
             LocalDate.of(2026, 12, 10),
             ACCOUNT_B,
             ACCOUNT_A,
+            null,
             null,
             null,
             NOW);
@@ -503,6 +516,7 @@ class TransactionPolicyDomainServiceTest {
         null,
         CATEGORY_FOOD,
         false,
+        null,
         "改过的备注",
         NOW);
 
@@ -532,6 +546,7 @@ class TransactionPolicyDomainServiceTest {
         CATEGORY_TRANSPORT,
         false,
         null,
+        null,
         NOW);
     Transaction switchedToHiddenCategory = expense();
     switchedToHiddenCategory.change(
@@ -543,6 +558,7 @@ class TransactionPolicyDomainServiceTest {
         null,
         CATEGORY_TRANSPORT,
         false,
+        null,
         null,
         NOW);
 
@@ -584,6 +600,7 @@ class TransactionPolicyDomainServiceTest {
         null,
         false,
         null,
+        null,
         NOW);
 
     assertThatThrownBy(() ->
@@ -614,6 +631,7 @@ class TransactionPolicyDomainServiceTest {
         null,
         CATEGORY_SALARY,
         false,
+        null,
         null,
         NOW);
 

@@ -19,4 +19,8 @@ interface JpaLedgers extends JpaRepository<Ledger, UUID> {
   /** 用户自己的账本，启用的币种一起取；状态由调用方传（只取 ACTIVE）。 */
   @EntityGraph(attributePaths = "enabledCurrencies")
   List<Ledger> findByOwnerUserIdAndStatus(UUID ownerUserId, LedgerStatus status);
+
+  /** 家庭自己的账本，启用的币种一起取；状态由调用方传（只取 ACTIVE）。 */
+  @EntityGraph(attributePaths = "enabledCurrencies")
+  List<Ledger> findByFamilyIdAndStatus(UUID familyId, LedgerStatus status);
 }

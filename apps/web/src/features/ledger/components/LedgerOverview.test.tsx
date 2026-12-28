@@ -6,8 +6,7 @@ import {
   anAccount,
   anAccountListResponse,
 } from "@/features/accounts/test-fixtures";
-import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
-import type { LedgerResponse } from "@/lib/api/types.gen";
+import { aFamilyLedger, aLedger } from "@/features/app-shell/test-fixtures";
 import { LedgerOverview } from "./LedgerOverview";
 
 // 概览里的四个入口是 next/link 的 Link，要 useRouter：换成替身（这里不测跳转）
@@ -27,27 +26,10 @@ function renderOverview(ui: ReactElement) {
   );
 }
 
-/** 造一个当前的个人账本。 */
-function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
-  return {
-    id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e",
-    name: "我的账本",
-    type: "PERSONAL",
-    status: "ACTIVE",
-    icon: "wallet",
-    baseCurrency: "CNY",
-    enabledCurrencies: ["CNY"],
-    createdAt: "2026-12-27T08:00:00Z",
-    ...overrides,
-  };
-}
-
 describe("账本概览（WEB-U01、WEB-U02）", () => {
   it("显示账本的名称、类型和本位币", () => {
     renderOverview(
-      <CurrentLedgerProvider ledger={aLedger()}>
-        <LedgerOverview accounts={anAccountListResponse()} />
-      </CurrentLedgerProvider>,
+      <LedgerOverview accounts={anAccountListResponse()} ledger={aLedger()} />,
     );
 
     expect(screen.getByText("我的账本")).toBeInTheDocument();
@@ -58,9 +40,7 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
 
   it("还没有资金账户时显示提示和添加的入口，不显示合计；四个记账入口照旧（WEB-U01）", () => {
     renderOverview(
-      <CurrentLedgerProvider ledger={aLedger()}>
-        <LedgerOverview accounts={anAccountListResponse()} />
-      </CurrentLedgerProvider>,
+      <LedgerOverview accounts={anAccountListResponse()} ledger={aLedger()} />,
     );
 
     expect(
@@ -96,11 +76,10 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
 
   it("账户都是已归档的：显示“没有状态正常的资金账户”和添加的按钮，不显示合计，也不提示先添加（WEB-U01a）", () => {
     renderOverview(
-      <CurrentLedgerProvider ledger={aLedger()}>
-        <LedgerOverview
-          accounts={anAccountListResponse([anAccount({ status: "ARCHIVED" })])}
-        />
-      </CurrentLedgerProvider>,
+      <LedgerOverview
+        accounts={anAccountListResponse([anAccount({ status: "ARCHIVED" })])}
+        ledger={aLedger()}
+      />,
     );
 
     // 账户都在、只是全部归档了，不是“还没有资金账户”，文案分开
@@ -122,14 +101,13 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
 
   it("有账户时显示两项合计，四个记账入口都在（WEB-U02）", () => {
     renderOverview(
-      <CurrentLedgerProvider ledger={aLedger()}>
-        <LedgerOverview
-          accounts={anAccountListResponse([anAccount({ balance: "1234.50" })], {
-            cashBalance: "1234.50",
-            creditOutstanding: "0",
-          })}
-        />
-      </CurrentLedgerProvider>,
+      <LedgerOverview
+        accounts={anAccountListResponse([anAccount({ balance: "1234.50" })], {
+          cashBalance: "1234.50",
+          creditOutstanding: "0",
+        })}
+        ledger={aLedger()}
+      />,
     );
 
     expect(screen.getByText("现金账户余额合计 1,234.50")).toBeInTheDocument();
@@ -145,14 +123,33 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
 
   it("映射表里没有的类型和币种原样显示代码", () => {
     renderOverview(
-      <CurrentLedgerProvider
-        ledger={aLedger({ type: "FAMILY", baseCurrency: "USD" })}
-      >
-        <LedgerOverview accounts={anAccountListResponse()} />
-      </CurrentLedgerProvider>,
+      <LedgerOverview
+        accounts={anAccountListResponse()}
+        ledger={aLedger({ type: "SAMPLE", baseCurrency: "USD" })}
+      />,
     );
 
-    expect(screen.getByText("FAMILY")).toBeInTheDocument();
+    expect(screen.getByText("SAMPLE")).toBeInTheDocument();
     expect(screen.getByText("USD")).toBeInTheDocument();
+  });
+
+  it("家庭账本显示“家庭账本”，后面带“全体成员可见”（WEB-U42）", () => {
+    renderOverview(
+      <LedgerOverview
+        accounts={anAccountListResponse()}
+        ledger={aFamilyLedger()}
+      />,
+    );
+
+    expect(screen.getByText("家庭账本（全体成员可见）")).toBeInTheDocument();
+  });
+
+  it("个人账本还是只显示“个人账本”，不带“全体成员可见”（WEB-U42）", () => {
+    renderOverview(
+      <LedgerOverview accounts={anAccountListResponse()} ledger={aLedger()} />,
+    );
+
+    expect(screen.getByText("个人账本")).toBeInTheDocument();
+    expect(screen.queryByText(/全体成员可见/)).not.toBeInTheDocument();
   });
 });

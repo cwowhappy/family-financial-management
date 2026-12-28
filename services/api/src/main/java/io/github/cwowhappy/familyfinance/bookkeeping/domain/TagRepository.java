@@ -33,4 +33,11 @@ public interface TagRepository {
 
   /** 删除：物理删除（标签没有已删除的状态，决策 10）。在外层事务里删，有外层事务时加入，没有时（集成测试）自己开一个。 */
   void delete(Tag tag);
+
+  /**
+   * 按账本清数据（解散家庭，F-004 设计 1.5、3.3 节；决策 06）：把这个账本下的标签全部物理删除，返回删了几笔。
+   *
+   * <p>批量删除（{@code @Modifying} 的 JPQL）绕过持久化上下文，所在事务里不要把这个账本的 {@link Tag} 聚合当成最新的来读。
+   */
+  int deleteAllByLedgerId(UUID ledgerId);
 }

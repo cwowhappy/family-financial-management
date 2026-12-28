@@ -6,6 +6,7 @@ import { useState } from "react";
 import styles from "@/components/form.module.css";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
+import { safeNextPath } from "@/lib/routing";
 import { register } from "../api";
 
 /** 表单里有的字段：服务端错误里能对上输入框的才落到输入框下（设计 4.4）。 */
@@ -19,8 +20,8 @@ function passwordLength(value: string): number {
   return [...value].length;
 }
 
-/** 注册表单（设计 4.3）：成功后自动登录，进入个人账本的首页。 */
-export function RegisterForm() {
+/** 注册表单（设计 4.3、4.7）：成功后自动登录，回到 `next` 指的站内页面，缺省进个人账本的首页。 */
+export function RegisterForm({ next = "" }: { next?: string }) {
   const router = useRouter();
   const [form] = Form.useForm();
   const [pending, setPending] = useState(false);
@@ -38,7 +39,8 @@ export function RegisterForm() {
     const { inviteCode, username, password, nickname } = values;
     try {
       await register({ inviteCode, username, password, nickname });
-      router.replace("/");
+      // 只接受站内的相对路径，别的东西都回退到首页（照 LoginForm）
+      router.replace(safeNextPath(next));
       router.refresh();
     } catch (error) {
       setPending(false);

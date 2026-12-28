@@ -271,6 +271,22 @@
         "required" : [ "name", "type" ],
         "type" : "object"
       },
+      "CreateFamilyRequest" : {
+        "properties" : {
+          "avatar" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
       "CreateTagRequest" : {
         "properties" : {
           "name" : {
@@ -292,7 +308,66 @@
         "required" : [ "currentLedgerId" ],
         "type" : "object"
       },
+      "DissolveFamilyRequest" : {
+        "properties" : {
+          "name" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "DissolveFamilyResponse" : { },
       "EmptyResponse" : { },
+      "FamilyResponse" : {
+        "properties" : {
+          "avatar" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "ledgerId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "memberCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "myMembershipId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "myRole" : {
+            "enum" : [ "ADMIN", "MEMBER", "READ_ONLY" ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "profileCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "DISSOLVED" ],
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "avatar", "createdAt", "id", "ledgerId", "memberCount", "myMembershipId", "myRole", "name", "profileCount", "status", "updatedAt" ],
+        "type" : "object"
+      },
       "HealthResponse" : {
         "properties" : {
           "service" : {
@@ -308,11 +383,116 @@
         "required" : [ "service", "status", "version" ],
         "type" : "object"
       },
+      "InvitationAcceptRequest" : {
+        "properties" : {
+          "code" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "newProfile" : {
+            "$ref" : "#/components/schemas/NewMemberProfileRequest"
+          },
+          "profileId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "code" ],
+        "type" : "object"
+      },
+      "InvitationAcceptResponse" : {
+        "properties" : {
+          "familyId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "ledgerId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "familyId", "ledgerId" ],
+        "type" : "object"
+      },
+      "InvitationCheckResponse" : {
+        "properties" : {
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "familyName" : {
+            "type" : "string"
+          },
+          "unboundProfiles" : {
+            "items" : {
+              "$ref" : "#/components/schemas/InvitationProfileResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "expiresAt", "familyName", "unboundProfiles" ],
+        "type" : "object"
+      },
+      "InvitationCodeRequest" : {
+        "properties" : {
+          "code" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "code" ],
+        "type" : "object"
+      },
+      "InvitationProfileResponse" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name", "relationship" ],
+        "type" : "object"
+      },
+      "InvitationResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "USED", "INVALID" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "createdAt", "expiresAt", "id", "status" ],
+        "type" : "object"
+      },
       "LedgerListResponse" : {
         "properties" : {
           "currentLedgerId" : {
             "format" : "uuid",
             "type" : "string"
+          },
+          "fellBackToPersonal" : {
+            "type" : "boolean"
           },
           "items" : {
             "items" : {
@@ -321,7 +501,7 @@
             "type" : "array"
           }
         },
-        "required" : [ "currentLedgerId", "items" ],
+        "required" : [ "currentLedgerId", "fellBackToPersonal", "items" ],
         "type" : "object"
       },
       "LedgerResponse" : {
@@ -338,6 +518,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "familyId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
           },
           "icon" : {
             "type" : "string"
@@ -358,7 +542,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "baseCurrency", "createdAt", "enabledCurrencies", "icon", "id", "name", "status", "type" ],
+        "required" : [ "baseCurrency", "createdAt", "enabledCurrencies", "familyId", "icon", "id", "name", "status", "type" ],
         "type" : "object"
       },
       "LoginRequest" : {
@@ -376,6 +560,157 @@
         "required" : [ "password", "username" ],
         "type" : "object"
       },
+      "MemberProfileListResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MemberProfileResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "items" ],
+        "type" : "object"
+      },
+      "MemberProfileMemberResponse" : {
+        "properties" : {
+          "nickname" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "nickname", "userId", "username" ],
+        "type" : "object"
+      },
+      "MemberProfileRequest" : {
+        "properties" : {
+          "birthDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "MemberProfileResponse" : {
+        "properties" : {
+          "birthDate" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "member" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MemberProfileMemberResponse"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "ARCHIVED" ],
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "birthDate", "createdAt", "id", "member", "name", "relationship", "status", "updatedAt" ],
+        "type" : "object"
+      },
+      "MembershipListResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MembershipResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "items" ],
+        "type" : "object"
+      },
+      "MembershipProfileResponse" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name" ],
+        "type" : "object"
+      },
+      "MembershipResponse" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "joinMethod" : {
+            "enum" : [ "CREATED", "INVITED" ],
+            "type" : "string"
+          },
+          "joinedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "nickname" : {
+            "type" : "string"
+          },
+          "profile" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MembershipProfileResponse"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "role" : {
+            "enum" : [ "ADMIN", "MEMBER", "READ_ONLY" ],
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "joinMethod", "joinedAt", "nickname", "profile", "role", "userId", "username" ],
+        "type" : "object"
+      },
       "MergeCategoryRequest" : {
         "properties" : {
           "targetId" : {
@@ -384,6 +719,21 @@
           }
         },
         "required" : [ "targetId" ],
+        "type" : "object"
+      },
+      "NewMemberProfileRequest" : {
+        "properties" : {
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "relationship" : {
+            "enum" : [ "SELF", "SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
         "type" : "object"
       },
       "RecordTransactionRequest" : {
@@ -400,6 +750,10 @@
             "type" : "string"
           },
           "fromAccountId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "memberProfileId" : {
             "format" : "uuid",
             "type" : "string"
           },
@@ -544,11 +898,15 @@
           "income" : {
             "$ref" : "#/components/schemas/CategoryDefaults"
           },
+          "memberProfileId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
           "transfer" : {
             "$ref" : "#/components/schemas/TransferDefaults"
           }
         },
-        "required" : [ "expense", "income", "transfer" ],
+        "required" : [ "expense", "income", "memberProfileId", "transfer" ],
         "type" : "object"
       },
       "TransactionListResponse" : {
@@ -624,6 +982,13 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "memberProfileId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "memberProfileName" : {
+            "type" : [ "string", "null" ]
+          },
           "note" : {
             "type" : [ "string", "null" ]
           },
@@ -654,7 +1019,17 @@
             "type" : "string"
           }
         },
-        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
+        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
+        "type" : "object"
+      },
+      "TransferAdminRequest" : {
+        "properties" : {
+          "membershipId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "membershipId" ],
         "type" : "object"
       },
       "TransferDefaults" : {
@@ -740,6 +1115,22 @@
           },
           "principalFlow" : {
             "type" : "boolean"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "UpdateFamilyRequest" : {
+        "properties" : {
+          "avatar" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
           }
         },
         "required" : [ "name" ],
@@ -899,6 +1290,381 @@
         "tags" : [ "session-controller" ]
       }
     },
+    "/api/v1/families" : {
+      "post" : {
+        "operationId" : "createFamily",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateFamilyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FamilyResponse"
+                }
+              }
+            },
+            "description" : "建好的家庭"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current" : {
+      "get" : {
+        "operationId" : "getCurrentFamily",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FamilyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateFamily",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateFamilyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FamilyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/admin" : {
+      "put" : {
+        "operationId" : "transferFamilyAdmin",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TransferAdminRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FamilyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/dissolve" : {
+      "post" : {
+        "operationId" : "dissolveFamily",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DissolveFamilyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DissolveFamilyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/invitations" : {
+      "post" : {
+        "operationId" : "issueFamilyInvitation",
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description" : "生成的邀请"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/invitations/active" : {
+      "get" : {
+        "operationId" : "getActiveFamilyInvitation",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles" : {
+      "get" : {
+        "operationId" : "listMemberProfiles",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "includeArchived",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      },
+      "post" : {
+        "operationId" : "createMemberProfile",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MemberProfileRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "建好的档案"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles/{profileId}" : {
+      "delete" : {
+        "operationId" : "deleteMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "档案已删除，没有返回的内容"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MemberProfileRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles/{profileId}/archive" : {
+      "post" : {
+        "operationId" : "archiveMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      }
+    },
+    "/api/v1/families/current/member-profiles/{profileId}/unarchive" : {
+      "post" : {
+        "operationId" : "unarchiveMemberProfile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "profileId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MemberProfileResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "member-profile-controller" ]
+      }
+    },
+    "/api/v1/families/current/memberships" : {
+      "get" : {
+        "operationId" : "listMemberships",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MembershipListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/memberships/me" : {
+      "delete" : {
+        "operationId" : "leaveFamily",
+        "responses" : {
+          "204" : {
+            "description" : "已退出家庭，没有返回的内容"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
+    "/api/v1/families/current/memberships/{membershipId}" : {
+      "delete" : {
+        "operationId" : "removeFamilyMember",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "membershipId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "成员已移除，没有返回的内容"
+          }
+        },
+        "tags" : [ "family-controller" ]
+      }
+    },
     "/api/v1/health" : {
       "get" : {
         "operationId" : "health",
@@ -915,6 +1681,62 @@
           }
         },
         "tags" : [ "health-controller" ]
+      }
+    },
+    "/api/v1/invitations/accept" : {
+      "post" : {
+        "operationId" : "acceptInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationAcceptRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationAcceptResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "invitation-controller" ]
+      }
+    },
+    "/api/v1/invitations/check" : {
+      "post" : {
+        "operationId" : "checkInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationCheckResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "invitation-controller" ]
       }
     },
     "/api/v1/ledgers" : {
@@ -1607,6 +2429,17 @@
         }, {
           "in" : "query",
           "name" : "categoryId",
+          "required" : false,
+          "schema" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        }, {
+          "in" : "query",
+          "name" : "memberProfileId",
           "required" : false,
           "schema" : {
             "items" : {
