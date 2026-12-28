@@ -91,9 +91,9 @@ export function familyAvatar(key: string | null): ReactNode | undefined {
   if (key === null) {
     return undefined;
   }
-  const Component =
-    key in AVATAR_COMPONENTS
-      ? AVATAR_COMPONENTS[key as FamilyAvatarKey]
-      : AVATAR_COMPONENTS.default;
+  // Object.hasOwn 而不是 in：键来自接口，存成 "toString" 这类原型上的名字时 in 会命中继承属性
+  const Component = Object.hasOwn(AVATAR_COMPONENTS, key)
+    ? AVATAR_COMPONENTS[key as FamilyAvatarKey]
+    : AVATAR_COMPONENTS.default;
   return <Component />;
 }
