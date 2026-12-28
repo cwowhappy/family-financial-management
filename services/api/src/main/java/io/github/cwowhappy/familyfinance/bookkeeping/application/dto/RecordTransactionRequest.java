@@ -23,6 +23,8 @@ import java.util.UUID;
  * @param fromAccountId 转账的转出账户
  * @param toAccountId 转账的转入账户
  * @param categoryId 分类：收入只能选收入类，支出只能选支出类（TXN-R02）
+ * @param memberProfileId 成员档案（家庭账本里的流水记的成员，F-004 设计 2.4 节）：可空——必填与否取决于账本的类型， 由应用服务判（缺了或多了归 {@code
+ *     VALIDATION_FAILED} 的 {@code REQUIRED}、{@code UNEXPECTED}）；转账的请求不带它
  * @param transactionDate 交易日期，不晚于今天（账本时区），不早于账户的期初日期
  * @param note 备注，最长 200 字
  */
@@ -38,5 +40,6 @@ public record RecordTransactionRequest(
     UUID fromAccountId,
     UUID toAccountId,
     UUID categoryId,
+    UUID memberProfileId,
     @NotNull(message = "交易日期必须提供") LocalDate transactionDate,
     @Size(max = 200, message = "备注最多 200 个字") String note) {}

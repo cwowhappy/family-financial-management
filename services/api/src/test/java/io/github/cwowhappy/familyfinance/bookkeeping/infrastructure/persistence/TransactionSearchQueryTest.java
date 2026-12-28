@@ -142,10 +142,10 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
     // 五组筛选：账户、分类、类型加关键词、日期、金额
     TransactionFilter byAccount = filterByAccounts(accountA);
     TransactionFilter byCategory =
-        TransactionFilter.of(null, List.of(dining), null, null, null, null, null, null, null);
+        TransactionFilter.of(null, List.of(dining), null, null, null, null, null, null, null, null);
     TransactionFilter byTypeAndKeyword =
         TransactionFilter.of(
-            null, null, List.of(TransactionType.EXPENSE), "早饭", null, null, null, null, null);
+            null, null, List.of(TransactionType.EXPENSE), "早饭", null, null, null, null, null, null);
     TransactionFilter byDate =
         TransactionFilter.of(
             null,
@@ -156,10 +156,20 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
             LocalDate.of(2026, 12, 26),
             null,
             null,
+            null,
             null);
     TransactionFilter byAmount =
         TransactionFilter.of(
-            null, null, null, null, null, null, new BigDecimal("60"), new BigDecimal("300"), null);
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            new BigDecimal("60"),
+            new BigDecimal("300"),
+            null,
+            null);
     List<TransactionFilter> groups =
         List.of(byAccount, byCategory, byTypeAndKeyword, byDate, byAmount);
 
@@ -239,7 +249,16 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
         transactionRepository.search(
             ledger,
             TransactionFilter.of(
-                null, null, List.of(TransactionType.INCOME), null, null, null, null, null, null),
+                null,
+                null,
+                List.of(TransactionType.INCOME),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
             0,
             50);
 
@@ -398,6 +417,6 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
   /** 只按账户筛选的查找条件。 */
   private static TransactionFilter filterByAccounts(UUID... accountIds) {
     return TransactionFilter.of(
-        List.of(accountIds), List.of(), List.of(), null, null, null, null, null, null);
+        List.of(accountIds), List.of(), List.of(), null, null, null, null, null, null, null);
   }
 }

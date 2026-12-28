@@ -1680,6 +1680,7 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
             null,
             null,
             coffee,
+            null,
             DEC_26,
             "午饭");
     String rawBody =

@@ -6,7 +6,8 @@ import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorCode;
  * bookkeeping 模块交易业务规则的错误码，一律 422（接口设计第 5 章）。
  *
  * <p>取值和给人看的说明见技术设计 2.3 节，每条对应规格里的一处“异常与边界”。 {@code TXN_SAME_ACCOUNT}、{@code TXN_TYPE_IMMUTABLE} 由
- * Transaction 聚合抛出， 其余六个由 TransactionPolicyDomainService 抛出（跨聚合的检查，设计 1.3 节）。
+ * Transaction 聚合抛出， {@code TXN_MEMBER_PROFILE_NOT_USABLE} 由 TransactionService 抛出（成员档案的规则，F-004 设计
+ * 1.5 节）， 其余六个由 TransactionPolicyDomainService 抛出（跨聚合的检查，设计 1.3 节）。
  */
 public enum TransactionErrorCode implements ErrorCode {
   /** 要选本账本里状态正常的现金账户（FS-TXN-01 第 1 步、异常第 3 条；FS-TXN-03 异常第 3 条）。 */
@@ -14,6 +15,9 @@ public enum TransactionErrorCode implements ErrorCode {
 
   /** 分类和交易的类型对不上，或者已经隐藏了（TXN-R02；FS-TXN-01 输入字段“分类”）。 */
   TXN_CATEGORY_NOT_USABLE("TXN_CATEGORY_NOT_USABLE"),
+
+  /** 要选本家庭的、状态正常的成员档案（BR-08；F-004 设计 2.4 节；编辑带原来的已归档档案放行）。 */
+  TXN_MEMBER_PROFILE_NOT_USABLE("TXN_MEMBER_PROFILE_NOT_USABLE"),
 
   /** 转出和转入不能是同一个账户（FS-TXN-03 异常第 1 条）。 */
   TXN_SAME_ACCOUNT("TXN_SAME_ACCOUNT"),

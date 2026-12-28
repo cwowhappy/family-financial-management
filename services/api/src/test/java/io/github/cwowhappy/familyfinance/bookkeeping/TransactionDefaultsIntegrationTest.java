@@ -124,6 +124,8 @@ class TransactionDefaultsIntegrationTest extends AbstractIntegrationTest {
     assertThat(body.income().accountId()).isEqualTo(a.getId());
     assertThat(body.income().categoryId()).isNull();
     assertThat(body.transfer().accountId()).isEqualTo(a.getId());
+    // 个人账本的默认成员是空（F-004 设计 2.4 节；TXM-I12 的同一口径在家庭用例里）
+    assertThat(body.memberProfileId()).isNull();
   }
 
   @Test

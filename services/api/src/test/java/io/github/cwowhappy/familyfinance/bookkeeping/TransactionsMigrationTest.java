@@ -90,7 +90,7 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
   void memberProfileColumnForeignKeyAndIndexExist() {
     // FAM-D11（设计 3.2 节）：member_profile_id 可空、列序在最后（ALTER TABLE 加列加在末尾）；
     // 外键 fk_transactions_member_profile 和索引 ix_transactions_member_profile_id 都在；
-    // 个人账本的流水这一列永远是空，库里已有的行都是空
+    // 个人账本的流水这一列永远是空（Task 9 起家庭账本的流水带成员档案，这条断言按账本的类型收窄到个人账本）
     Map<String, Object> column =
         jdbcTemplate.queryForMap(
             "SELECT data_type, is_nullable, ordinal_position FROM information_schema.columns"
@@ -108,9 +108,10 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
         .isEqualTo(lastOrdinal.intValue());
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM transactions WHERE member_profile_id IS NOT NULL",
+                "SELECT count(*) FROM transactions t JOIN ledgers l ON l.id = t.ledger_id"
+                    + " WHERE l.type = 'PERSONAL' AND t.member_profile_id IS NOT NULL",
                 Integer.class))
-        .as("已有的行都是空")
+        .as("个人账本的行都是空")
         .isZero();
     assertThat(
             jdbcTemplate.queryForObject(

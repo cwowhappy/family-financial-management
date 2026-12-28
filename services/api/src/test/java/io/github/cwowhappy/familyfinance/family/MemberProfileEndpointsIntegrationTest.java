@@ -48,8 +48,8 @@ import tools.jackson.databind.ObjectMapper;
  * 节），业务规则对着真实的库核对。 用例是 PROF-I01 到 PROF-I21、PROF-I23、FAM-I01/I02 的第三段和 PER-I15、PER-I16 的第二段， 见
  * test-cases/成员档案.md 和 test-cases/账本与权限.md 第 2.4 节。
  *
- * <p>PROF-I22（退出后重新加入）要接受邀请的接口，在 Task 8；PROF-I13 里响应的 {@code memberProfileName} 等交易接口带上成员字段后在 Task
- * 9 补，这里只断言库里的 {@code member_profile_id}。 参数校验的边缘（没有 {@code name}、空白、21 个字、枚举解析不了）在 {@code
+ * <p>PROF-I22（退出后重新加入）要接受邀请的接口，在 Task 8；PROF-I13 里响应的 {@code memberProfileName} 由 Task 9
+ * 的交易接口补上（详情里断言）。 参数校验的边缘（没有 {@code name}、空白、21 个字、枚举解析不了）在 {@code
  * MemberProfileControllerValidationTest}（切片）， 这里只验边缘拦不到的 {@code AFTER_TODAY}。只读的角色本 feature 不赋（需求第
  * 3 章第 15 条），但接口的口径和权限矩阵（GR-05）一致： 五个写接口对只读的成员是 403，列表照常。响应按 {@code Map} 逐字段断言，写法照 {@code
  * FamilyEndpointsIntegrationTest}。 用例之间互不依赖，各自造数据（用户名加随机后缀）。
@@ -637,8 +637,16 @@ class MemberProfileEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "SELECT member_profile_id FROM transactions WHERE id = ?::uuid",
                 String.class,
                 transactionId.toString()))
-        .as("那一笔流水的成员档案还是小张（响应里的 memberProfileName 到 Task 9 交易接口带上成员字段后再断言）")
+        .as("那一笔流水的成员档案还是小张")
         .isEqualTo(xiaoZhangId.toString());
+    // 归档之后那一笔流水的详情里成员还是小张、姓名还是“小张”（PROF-I13 的响应那一半，交易接口在 Task 9 带上了成员字段）
+    Map<String, Object> transaction =
+        readMap(
+            http.get(
+                "/api/v1/ledgers/" + familyLedgerId + "/transactions/" + transactionId,
+                zhang.token()));
+    assertThat(transaction.get("memberProfileId")).isEqualTo(xiaoZhangId.toString());
+    assertThat(transaction.get("memberProfileName")).isEqualTo("小张");
     HttpResponse<String> defaultList = http.get(PATH_MEMBER_PROFILES, zhang.token());
     @SuppressWarnings("unchecked")
     List<Map<String, Object>> defaultItems =

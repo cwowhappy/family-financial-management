@@ -74,9 +74,10 @@ public class TransactionController {
 
   /**
    * 流水的列表（FS-TXN-05，TXN-I05 到 I09；F-003 的查找 SRCH-I04 到 I28）：按交易日期倒序、记账时间倒序、标识倒序； 条件之间是“并且” （设计 2.3
-   * 节），可多选的 {@code accountId}、{@code categoryId}、{@code type} 之内是“或者”—— 同一个参数重复出现就全收（决策 08： {@code
-   * accountId} 从单个改成可重复，只传一个的调用方不受影响）。关键词最长 200，日期和金额的区间前后颠倒 由应用服务拦成 {@code VALIDATION_FAILED} 的
-   * {@code RANGE}。响应在总数之外带收入、支出两个合计。
+   * 节），可多选的 {@code accountId}、{@code categoryId}、{@code type}、{@code memberProfileId} 之内是“或者”——
+   * 同一个参数重复出现就全收（决策 08： {@code accountId} 从单个改成可重复，只传一个的调用方不受影响；{@code memberProfileId} 是 F-004
+   * 加的，照 {@code accountId} 的写法）。 关键词最长 200，日期和金额的区间前后颠倒 由应用服务拦成 {@code VALIDATION_FAILED} 的 {@code
+   * RANGE}。响应在总数之外带收入、支出两个合计。
    *
    * <p>operationId 显式声明：不占“list”这个名字，别的列表接口生成的 {@code operationId} 不会被顺延改名（API-C01）。 约束不满足时 Spring
    * 抛 {@code HandlerMethodValidationException}（这个版本不需要 {@code @Validated}， 由 {@code
@@ -91,6 +92,7 @@ public class TransactionController {
    * @param ledgerId 账本的标识，从路径里取
    * @param accountId 只看这些账户的流水（转出转入都算），可空、可重复
    * @param categoryId 只看这些分类及其下级（含已隐藏的下级）的流水，可空、可重复
+   * @param memberProfileId 只看这些成员档案的流水（F-004 设计 2.4 节；验收 38），可空、可重复
    * @param type 只看这些类型的流水，可空、可重复
    * @param keyword 备注或分类、账户名称的包含，不区分大小写，最长 200 字，可空
    * @param dateFrom 交易日期区间的起点，闭区间，可空
@@ -109,6 +111,7 @@ public class TransactionController {
       @PathVariable UUID ledgerId,
       @RequestParam(required = false) List<UUID> accountId,
       @RequestParam(required = false) List<UUID> categoryId,
+      @RequestParam(required = false) List<UUID> memberProfileId,
       @RequestParam(required = false) List<TransactionType> type,
       @RequestParam(required = false) @Size(max = 200) String keyword,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
@@ -130,7 +133,8 @@ public class TransactionController {
             dateTo,
             amountMin,
             amountMax,
-            principal);
+            principal,
+            memberProfileId);
     return transactionService.list(current.userId(), ledgerId, filter, page, pageSize);
   }
 

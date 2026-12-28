@@ -747,6 +747,10 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "memberProfileId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
           "note" : {
             "maxLength" : 200,
             "minLength" : 0,
@@ -888,11 +892,15 @@
           "income" : {
             "$ref" : "#/components/schemas/CategoryDefaults"
           },
+          "memberProfileId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
           "transfer" : {
             "$ref" : "#/components/schemas/TransferDefaults"
           }
         },
-        "required" : [ "expense", "income", "transfer" ],
+        "required" : [ "expense", "income", "memberProfileId", "transfer" ],
         "type" : "object"
       },
       "TransactionListResponse" : {
@@ -968,6 +976,13 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "memberProfileId" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "memberProfileName" : {
+            "type" : [ "string", "null" ]
+          },
           "note" : {
             "type" : [ "string", "null" ]
           },
@@ -998,7 +1013,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
+        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
         "type" : "object"
       },
       "TransferAdminRequest" : {
@@ -2408,6 +2423,17 @@
         }, {
           "in" : "query",
           "name" : "categoryId",
+          "required" : false,
+          "schema" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        }, {
+          "in" : "query",
+          "name" : "memberProfileId",
           "required" : false,
           "schema" : {
             "items" : {

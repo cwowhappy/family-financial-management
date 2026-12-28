@@ -941,7 +941,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
         http.get("/api/v1/ledgers/" + familyLedgerId + "/transactions", li.token()),
         403,
         "FORBIDDEN");
-    // zhang 还能改、删那一笔（成员档案的请求字段在 Task 9，编辑按 F-002 的请求体）
+    // zhang 还能改、删那一笔（家庭账本里的编辑必须带成员档案——整体替换，F-004 设计 2.4 节；带的还是原来的李四）
     HttpResponse<String> changed =
         http.putJson(
             "/api/v1/ledgers/" + familyLedgerId + "/transactions/" + transactionId,
@@ -955,6 +955,8 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
                 cash.getId(),
                 "categoryId",
                 dining,
+                "memberProfileId",
+                profileId,
                 "transactionDate",
                 DEC_20.toString()));
     HttpResponse<String> deleted =

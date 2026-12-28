@@ -24,7 +24,9 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.Transactio
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
+import io.github.cwowhappy.familyfinance.family.application.MemberProfileAccess;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
+import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
@@ -57,6 +59,11 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>记一笔要求幂等键（接口设计第 6 章）：键的行和业务在同一个事务里提交或回滚（设计 1.4 节）， 业务失败时键一起回滚，客户端可以重试；提交了的键带着第一次的结果，
  * 重复请求内容一样时原样返回。金额的币种取自资金账户，小数位从 currency 模块取了传给领域服务（决策 12）； “今天”按账本的时区算（GR-26，{@code
  * LedgerDates.today}）。余额不落库，这里不碰账户的余额（决策 02）。
+ *
+ * <p>家庭账本里的流水带成员档案（F-004 设计 1.5 节，决策 07）：必填与否按账本的类型判—— 家庭账本里没带用本人绑定的档案（本人没有绑定是 {@code
+ * REQUIRED}），个人账本里带了是 {@code UNEXPECTED}； 带了的引用经 {@code family} 的 {@link MemberProfileAccess}
+ * 核对归属和状态（不能用是 {@code TXN_MEMBER_PROFILE_NOT_USABLE}，编辑带原来的已归档档案放行）。 转账固定记本人绑定的档案，请求里带了成员是 {@code
+ * UNEXPECTED}。账本的类型从 {@link LedgerService#getLedger} 来（权限判定已经通过，账本一定在）。
  */
 @Service
 public class TransactionService {
@@ -89,6 +96,11 @@ public class TransactionService {
 
   private final LedgerAccessService ledgerAccess;
 
+  private final LedgerService ledgers;
+
+  /** 家庭模块的成员档案查询（F-004 设计 1.5 节）：核对引用、取本人绑定的档案、取姓名。 */
+  private final MemberProfileAccess memberProfiles;
+
   private final UuidV7Generator idGenerator;
 
   /** 应用里取当前时间的唯一入口（CLAUDE.md）。 */
@@ -104,6 +116,8 @@ public class TransactionService {
       CategoryPolicyDomainService categoryPolicy,
       CurrencyQueryService currencies,
       LedgerAccessService ledgerAccess,
+      LedgerService ledgers,
+      MemberProfileAccess memberProfiles,
       UuidV7Generator idGenerator,
       Clock clock) {
     this.accounts = accounts;
@@ -115,6 +129,8 @@ public class TransactionService {
     this.categoryPolicy = categoryPolicy;
     this.currencies = currencies;
     this.ledgerAccess = ledgerAccess;
+    this.ledgers = ledgers;
+    this.memberProfiles = memberProfiles;
     this.idGenerator = idGenerator;
     this.clock = clock;
   }
@@ -158,6 +174,8 @@ public class TransactionService {
     }
     // 条件必填在锁账户之前判（缺了标识就没法锁，TXN-I19 的最后一行、TXN-I23）；业务失败时键随事务回滚，改正后能重试
     checkConditionalRequired(request);
+    // 成员档案的规则也在锁账户之前判（F-004 设计 1.5 节）：按账本的类型取值并核对引用，业务失败时键随事务回滚
+    UUID memberProfileId = resolveMemberProfileIdForRecord(userId, ledgerId, request);
     Instant now = Instant.now(clock);
     boolean transfer = request.type() == TransactionType.TRANSFER;
     // 锁涉及的账户：收入支出一个，转账两个（仓储按标识从小到大锁，两个事务按同一个顺序拿锁）
@@ -192,8 +210,7 @@ public class TransactionService {
                 request.transactionDate(),
                 request.fromAccountId(),
                 request.toAccountId(),
-                // 成员档案的规则在 Task 9（决策 07：按账本的类型判、引用由 family 核对），这一步先传空
-                null,
+                memberProfileId,
                 request.note(),
                 userId,
                 now)
@@ -207,8 +224,7 @@ public class TransactionService {
                 request.accountId(),
                 request.categoryId(),
                 categorySnapshot.isPrincipalFlow(),
-                // 成员档案的规则在 Task 9（决策 07：按账本的类型判、引用由 family 核对），这一步先传空
-                null,
+                memberProfileId,
                 request.note(),
                 userId,
                 now);
@@ -221,7 +237,11 @@ public class TransactionService {
         LedgerDates.today(clock));
     transactions.save(transaction);
     TransactionResponse response =
-        TransactionResponse.of(transaction, accountsByName(ledgerId), categoriesByName(ledgerId));
+        TransactionResponse.of(
+            transaction,
+            accountsByName(ledgerId),
+            categoriesByName(ledgerId),
+            memberProfileNamesOf(transaction));
     idempotency.storeResponse(userId, idempotencyKey, 201, response);
     return RecordTransactionResult.created(response);
   }
@@ -252,6 +272,8 @@ public class TransactionService {
       throw new TransactionException(TransactionErrorCode.TXN_TYPE_IMMUTABLE, "交易的类型不能修改");
     }
     checkConditionalRequired(request);
+    // 成员档案的规则在锁账户之前判（F-004 设计 1.5 节）：家庭账本里必须带（整体替换），带的是不是“原来的那一份已归档档案”按库里这一笔判
+    UUID memberProfileId = resolveMemberProfileIdForUpdate(userId, ledgerId, request, transaction);
     Instant now = Instant.now(clock);
     boolean transfer = request.type() == TransactionType.TRANSFER;
     UUID accountId = transfer ? request.fromAccountId() : request.accountId();
@@ -288,8 +310,7 @@ public class TransactionService {
         toAccountId,
         request.categoryId(),
         categorySnapshot != null && categorySnapshot.isPrincipalFlow(),
-        // 成员档案的规则在 Task 9（决策 07：按账本的类型判、引用由 family 核对），这一步先传空
-        null,
+        memberProfileId,
         request.note(),
         now);
     policy.checkForChange(
@@ -302,7 +323,10 @@ public class TransactionService {
         LedgerDates.today(clock));
     transactions.save(transaction);
     return TransactionResponse.of(
-        transaction, accountsByName(ledgerId), categoriesByName(ledgerId));
+        transaction,
+        accountsByName(ledgerId),
+        categoriesByName(ledgerId),
+        memberProfileNamesOf(transaction));
   }
 
   /**
@@ -318,7 +342,10 @@ public class TransactionService {
     ledgerAccess.requireRead(userId, ledgerId);
     Transaction transaction = findActiveOrThrow(ledgerId, transactionId);
     return TransactionResponse.of(
-        transaction, accountsByName(ledgerId), categoriesByName(ledgerId));
+        transaction,
+        accountsByName(ledgerId),
+        categoriesByName(ledgerId),
+        memberProfileNamesOf(transaction));
   }
 
   /**
@@ -351,7 +378,8 @@ public class TransactionService {
             filter.dateTo(),
             filter.amountMin(),
             filter.amountMax(),
-            filter.principal());
+            filter.principal(),
+            filter.memberProfileIds());
     TransactionSearchPage result = transactions.search(ledgerId, expanded, page - 1, pageSize);
     Map<UUID, Account> accountsById = accountsByName(ledgerId);
     Map<UUID, Category> categoriesById =
@@ -359,9 +387,17 @@ public class TransactionService {
             .collect(
                 Collectors.toMap(
                     Category::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+    // 这一页引用的成员档案的姓名一次取齐（个人账本的流水没有成员，空集合不发查询）
+    Map<UUID, String> memberProfileNames =
+        memberProfiles.namesOf(
+            result.items().stream()
+                .flatMap(transaction -> transaction.getMemberProfileId().stream())
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
     List<TransactionResponse> items =
         result.items().stream()
-            .map(transaction -> TransactionResponse.of(transaction, accountsById, categoriesById))
+            .map(transaction ->
+                TransactionResponse.of(
+                    transaction, accountsById, categoriesById, memberProfileNames))
             .toList();
     return new TransactionListResponse(
         items, page, pageSize, result.total(), result.incomeTotal(), result.expenseTotal());
@@ -424,6 +460,8 @@ public class TransactionService {
       require(request.toAccountId(), "toAccountId", "转入账户必须提供");
       rejectUnexpected(request.accountId(), "accountId", "转账不带 accountId，转出账户写 fromAccountId");
       rejectUnexpected(request.categoryId(), "categoryId", "转账没有分类");
+      // 转账的成员由服务端定（家庭账本里是本人绑定的档案），请求带了也是错（TXM-I06；F-004 设计 2.4 节）
+      rejectUnexpected(request.memberProfileId(), "memberProfileId", "转账不记成员档案");
     } else {
       require(request.accountId(), "accountId", "资金账户必须提供");
       require(request.categoryId(), "categoryId", "分类必须提供");
@@ -494,6 +532,87 @@ public class TransactionService {
     return RecordTransactionResult.stored(stored.status(), stored.body());
   }
 
+  // ---------------------------------------------------------------- 成员档案的规则（F-004 设计 1.5 节，决策 07）
+
+  /**
+   * 记一笔时成员档案的取值：个人账本里带了是 {@code UNEXPECTED}、不带就是空；家庭账本里带了就用它（核 {@code isUsable}）， 没带用本人绑定的档案，
+   * 本人也没有绑定是 {@code REQUIRED}（加入家庭时一定绑定了档案，没有只可能是数据出了问题，照“缺必填项”处理）。 转账的成员已经在 {@code
+   * checkConditionalRequired} 里拦下，这里固定是本人绑定的档案。
+   */
+  private UUID resolveMemberProfileIdForRecord(
+      UUID userId, UUID ledgerId, RecordTransactionRequest request) {
+    if (!isFamilyLedger(ledgerId)) {
+      rejectUnexpected(request.memberProfileId(), "memberProfileId", "个人账本不记成员档案");
+      return null;
+    }
+    if (request.type() == TransactionType.TRANSFER) {
+      return boundProfileIdOrRequired(userId, ledgerId);
+    }
+    UUID requested =
+        request.memberProfileId() != null
+            ? request.memberProfileId()
+            : boundProfileIdOrRequired(userId, ledgerId);
+    if (!memberProfiles.isUsable(ledgerId, requested, false)) {
+      throw memberProfileNotUsable();
+    }
+    return requested;
+  }
+
+  /**
+   * 编辑时成员档案的取值（整体替换）：家庭账本里必须带，没带是 {@code REQUIRED}； 带的还是这一笔原来的档案时已归档的也算能用（需求 36，TXM-I09），
+   * 改成别的档案按正常的标准核（{@code isUsable}）。 个人账本里带了是 {@code UNEXPECTED}、不带是空。 转账的成员请求里带不了（已在 {@code
+   * checkConditionalRequired} 拦下），和记账一样固定是本人绑定的档案。
+   */
+  private UUID resolveMemberProfileIdForUpdate(
+      UUID userId, UUID ledgerId, RecordTransactionRequest request, Transaction transaction) {
+    if (!isFamilyLedger(ledgerId)) {
+      rejectUnexpected(request.memberProfileId(), "memberProfileId", "个人账本不记成员档案");
+      return null;
+    }
+    if (request.type() == TransactionType.TRANSFER) {
+      return boundProfileIdOrRequired(userId, ledgerId);
+    }
+    UUID requested = request.memberProfileId();
+    if (requested == null) {
+      throw requiredMemberProfile("家庭账本的流水必须带成员档案");
+    }
+    boolean allowArchived = transaction.getMemberProfileId().map(requested::equals).orElse(false);
+    if (!memberProfiles.isUsable(ledgerId, requested, allowArchived)) {
+      throw memberProfileNotUsable();
+    }
+    return requested;
+  }
+
+  /** 本人在这个账本所属的家庭里绑定的档案；没有绑定是 {@code VALIDATION_FAILED} 的 {@code REQUIRED}（TXM-I07）。 */
+  private UUID boundProfileIdOrRequired(UUID userId, UUID ledgerId) {
+    return memberProfiles
+        .boundProfileId(ledgerId, userId)
+        .orElseThrow(() -> requiredMemberProfile("本人没有绑定的成员档案，家庭账本的流水要记成员"));
+  }
+
+  /**
+   * 这个账本是不是家庭账本（F-004 设计 1.5 节）：权限判定已经通过、账本一定在，多查一次库可以接受。 按账本有没有归属的家庭判——家庭账本带 {@code
+   * familyId}，个人账本（和示例账本）没有； 不用 {@code ledger.domain} 的 {@code LedgerType}（bookkeeping 引用不了 ledger
+   * 的领域层）。
+   */
+  private boolean isFamilyLedger(UUID ledgerId) {
+    return ledgers.getLedger(ledgerId).familyId() != null;
+  }
+
+  /** 缺成员档案的明细（照 {@code checkConditionalRequired} 抛明细的写法）。 */
+  private static DomainException requiredMemberProfile(String message) {
+    return new DomainException(
+        GlobalErrorCode.VALIDATION_FAILED,
+        message,
+        List.of(new ErrorDetail("memberProfileId", "REQUIRED", message)));
+  }
+
+  /** 引用的成员档案不可用（BR-08；TXM-I03、I09）：和别的引用同一个码的写法。 */
+  private static TransactionException memberProfileNotUsable() {
+    return new TransactionException(
+        TransactionErrorCode.TXN_MEMBER_PROFILE_NOT_USABLE, "要选本家庭里状态正常的成员档案");
+  }
+
   // ---------------------------------------------------------------- 引用、快照和响应的组装
 
   /** 一笔交易所涉及的账户标识：转账两个，收入支出一个。 */
@@ -552,7 +671,10 @@ public class TransactionService {
         category.getStatus());
   }
 
-  /** 改动前那笔的只读副本（checkForChange 要拿它比对引用有没有变；change 改的是同一个实例）。成员档案不参与比对，副本里先留空（规则在 Task 9）。 */
+  /**
+   * 改动前那笔的只读副本（checkForChange 要拿它比对引用有没有变；change 改的是同一个实例）。 成员档案不参与比对（它的核对在应用服务的 {@code isUsable}
+   * 里，F-004 设计 1.5 节），但副本是改动前的完整快照， 原来的 {@code memberProfileId} 也带上。
+   */
   private static Transaction copyOfBefore(Transaction transaction) {
     if (transaction.getType() == TransactionType.TRANSFER) {
       return Transaction.transfer(
@@ -563,7 +685,7 @@ public class TransactionService {
           transaction.getTransactionDate(),
           transaction.getAccountId(),
           transaction.getToAccountId().orElseThrow(),
-          null,
+          transaction.getMemberProfileId().orElse(null),
           transaction.getNote().orElse(null),
           transaction.getCreatedBy().orElse(null),
           transaction.getCreatedAt());
@@ -578,7 +700,7 @@ public class TransactionService {
         transaction.getAccountId(),
         transaction.getCategoryId().orElseThrow(),
         transaction.getPrincipalAmount().isPresent(),
-        null,
+        transaction.getMemberProfileId().orElse(null),
         transaction.getNote().orElse(null),
         transaction.getCreatedBy().orElse(null),
         transaction.getCreatedAt());
@@ -597,6 +719,12 @@ public class TransactionService {
         .collect(
             Collectors.toMap(
                 Category::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+  }
+
+  /** 一笔交易的成员档案的姓名（响应里的 {@code memberProfileName}）：个人账本的流水没有成员，空集合不发查询。 */
+  private Map<UUID, String> memberProfileNamesOf(Transaction transaction) {
+    return memberProfiles.namesOf(
+        transaction.getMemberProfileId().stream().collect(Collectors.toUnmodifiableSet()));
   }
 
   /** 取一笔还能改的交易（不存在或已删除都是 404，设计 2.2 节）。 */

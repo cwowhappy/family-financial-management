@@ -204,6 +204,9 @@ class TransactionRepositoryImpl implements TransactionRepository {
     if (!filter.categoryIds().isEmpty()) {
       predicates.add(root.<UUID>get("categoryId").in(filter.categoryIds()));
     }
+    if (!filter.memberProfileIds().isEmpty()) {
+      predicates.add(root.<UUID>get("memberProfileId").in(filter.memberProfileIds()));
+    }
     if (!filter.types().isEmpty()) {
       predicates.add(root.<TransactionType>get("type").in(filter.types()));
     }

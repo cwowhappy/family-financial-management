@@ -36,6 +36,8 @@ import java.util.UUID;
  * @param categoryId 分类，转账没有
  * @param categoryName 分类的名称，转账没有
  * @param isPrincipalFlow 分类是否带本金往来标记（转账为假）
+ * @param memberProfileId 成员档案（家庭账本里的流水记的成员，F-004 设计 2.4 节），个人账本的流水没有
+ * @param memberProfileName 成员档案的姓名，个人账本的流水没有
  * @param note 备注，可空
  * @param source 来源（GR-22）
  * @param createdAt 记账的时刻
@@ -59,25 +61,32 @@ public record TransactionResponse(
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) UUID categoryId,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String categoryName,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean isPrincipalFlow,
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) UUID memberProfileId,
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String memberProfileName,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String note,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) TransactionSource source,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant createdAt,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant updatedAt) {
 
   /**
-   * 从聚合抄出字段，账户名和分类名按传入的映射找（应用服务一次取全再按标识找，设计 2.2 节）。 {@code isPrincipalFlow}
+   * 从聚合抄出字段，账户名、分类名和成员档案的姓名按传入的映射找（应用服务一次取全再按标识找，设计 2.2 节）。 {@code isPrincipalFlow}
    * 取分类上的标记，交易自己的本金金额之外还要它（转账没有分类，是假）。
    *
    * @param transaction 聚合
    * @param accounts 这个账本里全部账户（含已归档），按标识索引
    * @param categories 这个账本里全部分类，按标识索引
+   * @param memberProfileNames 交易引用的成员档案的姓名，按标识索引（家庭账本里由应用服务一次取齐； 个人账本的流水没有成员，给空映射）
    */
   public static TransactionResponse of(
-      Transaction transaction, Map<UUID, Account> accounts, Map<UUID, Category> categories) {
+      Transaction transaction,
+      Map<UUID, Account> accounts,
+      Map<UUID, Category> categories,
+      Map<UUID, String> memberProfileNames) {
     UUID toAccountId = transaction.getToAccountId().orElse(null);
     UUID categoryId = transaction.getCategoryId().orElse(null);
     // 复合外键保证交易引用的账户和分类都在同一个账本里，映射里取不到是数据损坏，让它带说明地炸出来而不是静默给 null
     Category category = categoryId != null ? requireIn(categories, categoryId) : null;
+    UUID memberProfileId = transaction.getMemberProfileId().orElse(null);
     return new TransactionResponse(
         transaction.getId(),
         transaction.getLedgerId(),
@@ -95,6 +104,8 @@ public record TransactionResponse(
         categoryId,
         category != null ? category.getName() : null,
         category != null && category.isPrincipalFlow(),
+        memberProfileId,
+        memberProfileId != null ? memberProfileNames.get(memberProfileId) : null,
         transaction.getNote().orElse(null),
         transaction.getSource(),
         transaction.getCreatedAt(),

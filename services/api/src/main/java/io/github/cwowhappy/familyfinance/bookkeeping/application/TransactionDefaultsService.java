@@ -11,6 +11,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RecordedRefs;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
+import io.github.cwowhappy.familyfinance.family.application.MemberProfileAccess;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import java.util.List;
 import java.util.Optional;
@@ -24,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>“上次使用”不落库（决策 07、02）：从最近一笔同类交易推导（{@code findLastRecorded}， 不含已删除的，按记账时间倒序、标识倒序）。推导的结果要还能用才给
  * （FS-TXN-01 输入字段：默认值是上次使用，可选范围是本账本里状态正常的现金账户）： 上次使用的账户已归档、不再是现金账户，或者还没有记录时，账户退到排序最前的正常现金账户
  * （信用卡不算），分类是 null；没有可用的现金账户时账户也是 null。 上次使用的分类已经不在（被隐藏、合并，F-003 才触发得到）时分类是 null，账户照旧取上次使用的。
- * 三个类型各算各的。
+ * 三个类型各算各的。顶层还带默认的成员档案（F-004 设计 2.4 节）：家庭账本里是本人绑定的档案（经 {@code family} 的 {@link
+ * MemberProfileAccess}），个人账本里是 null，三个类型共用。
  */
 @Service
 public class TransactionDefaultsService {
@@ -37,15 +39,20 @@ public class TransactionDefaultsService {
 
   private final LedgerAccessService ledgerAccess;
 
+  /** 家庭模块的成员档案查询（F-004 设计 1.5 节）：取本人绑定的档案作为默认的成员。 */
+  private final MemberProfileAccess memberProfiles;
+
   public TransactionDefaultsService(
       AccountRepository accounts,
       TransactionRepository transactions,
       CategoryRepository categories,
-      LedgerAccessService ledgerAccess) {
+      LedgerAccessService ledgerAccess,
+      MemberProfileAccess memberProfiles) {
     this.accounts = accounts;
     this.transactions = transactions;
     this.categories = categories;
     this.ledgerAccess = ledgerAccess;
+    this.memberProfiles = memberProfiles;
   }
 
   /**
@@ -60,7 +67,10 @@ public class TransactionDefaultsService {
     ledgerAccess.requireRead(userId, ledgerId);
     List<Category> activeCategories =
         categories.findAllByLedgerIdAndStatus(ledgerId, CategoryStatus.ACTIVE);
+    // 默认的成员（F-004 设计 2.4 节）：家庭账本里是本人绑定的档案，个人账本里是 null，三个类型共用
+    UUID memberProfileId = memberProfiles.boundProfileId(ledgerId, userId).orElse(null);
     return new TransactionDefaultsResponse(
+        memberProfileId,
         defaultsOf(userId, ledgerId, TransactionType.EXPENSE, activeCategories),
         defaultsOf(userId, ledgerId, TransactionType.INCOME, activeCategories),
         // 转账和另外两个类型走同一个 defaultsOf 只是复用“最近一笔 + 退路”的编排：转账的分类本来就是 null
