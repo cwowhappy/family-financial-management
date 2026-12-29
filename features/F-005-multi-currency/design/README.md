@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
+| 版本 | v0.2 |
 | 日期 | 2026-12-29 |
 | 状态 | 已通过（2026-12-29） |
 
@@ -160,12 +160,12 @@ LedgerResponse changeSettings(UUID userId, UUID ledgerId, ChangeLedgerSettingsRe
 
 | 方法 | 变化 |
 |---|---|
-| `record(id, ledgerId, type, amount, exchangeRate, exchangeRateSource, settledAmount, transactionDate, accountId, categoryId, categoryIsPrincipalFlow, memberProfileId, note, createdBy, now)` | 加来源和实扣金额；实扣金额非空时 `base_amount = settled × 账户币种→本位币的汇率`（汇率由应用服务取好传入，见下；账户币种等于本位币时汇率就是 1，1.2.3 节的同币种分支，不查表） |
-| `transfer(id, ledgerId, amount, exchangeRate, conversionRate, exchangeRateSource, toCurrency, toAmount, toExchangeRate, transactionDate, fromAccountId, toAccountId, memberProfileId, note, createdBy, now)` | 转账两腿；同币种时 `toCurrency = 币种`、`toAmount = 金额`、`conversionRate = 1`、`toExchangeRate = exchangeRate` |
-| `change(…)` | 同 `record`/`transfer` 的字段集，外加恢复自动汇率的语义由应用服务在调它之前把汇率换算好（聚合只收结果值，保持“聚合不做查询”的边界） |
-| 新增 `recordExchangeGainLoss(id, ledgerId, type, amount, categoryId, accountId, relatedTransactionId, memberProfileId, now)` | 建汇兑损益行：币种固定账本的本位币、汇率 1、来源 `FX_GAIN_LOSS`、分类传入（汇兑收益/汇兑损失）；只有这个工厂允许写 `relatedTransactionId`（汇兑损益行本身不能单独改删，1.4.5 节） |
+| `record(id, ledgerId, type, amount, exchangeRate, exchangeRateSource, settledAmount, settledToBaseRate, baseCurrencyDecimals, transactionDate, accountId, categoryId, categoryIsPrincipalFlow, memberProfileId, note, createdBy, now)` | 加来源、实扣金额、实扣到本位币的汇率 `settledToBaseRate`（账户币种→本位币，应用服务取好传入，和 `settledAmount` 同有同无）和本位币的小数位 `baseCurrencyDecimals`；实扣金额非空时 `base_amount = settled × settledToBaseRate`（账户币种等于本位币时汇率就是 1，1.2.3 节的同币种分支，不查表），按本位币的小数位舍入（决策 09） |
+| `transfer(id, ledgerId, amount, exchangeRate, conversionRate, exchangeRateSource, toCurrency, toAmount, toExchangeRate, baseCurrencyDecimals, transactionDate, fromAccountId, toAccountId, memberProfileId, note, createdBy, now)` | 转账两腿，两条腿的本位币金额都按本位币的小数位舍入（`baseCurrencyDecimals`，决策 09）；同币种时 `toCurrency = 币种`、`toAmount = 金额`、`conversionRate = 1`、`toExchangeRate = exchangeRate` |
+| `change(…)` | 同 `record`/`transfer` 的字段集（含 `settledToBaseRate`、`baseCurrencyDecimals`），外加恢复自动汇率的语义由应用服务在调它之前把汇率换算好（聚合只收结果值，保持“聚合不做查询”的边界） |
+| 新增 `recordExchangeGainLoss(id, ledgerId, type, amount, transactionDate, baseCurrencyDecimals, categoryId, accountId, relatedTransactionId, memberProfileId, now)` | 建汇兑损益行：币种固定账本的本位币、汇率 1、来源 `FX_GAIN_LOSS`、交易日期随引发它的转账、分类传入（汇兑收益/汇兑损失），本位币金额按 `baseCurrencyDecimals` 舍入；只有这个工厂允许写 `relatedTransactionId`（汇兑损益行本身不能单独改删，1.4.5 节） |
 
-`applyAmount`（Transaction.java:434-441）改成分支：有 `settledAmount` 时按实扣金额算 `base_amount`；转账按两腿各算（进 `to_base_amount`）；其余照旧。折算的小数位从写死的 2 改成按币种（1.4.3 节）。
+`applyAmount` 改成分支：有 `settledAmount` 时按实扣金额算 `base_amount`；其余照旧按 `amount × exchange_rate`；转账的转出腿走同一个分支，转入腿在工厂和 `change` 里单独算（进 `to_base_amount`）。折算的小数位从写死的 2 改成按币种（本位币的小数位由应用服务传进来，1.4.3 节）。
 
 #### 1.4.2 外币消费和手续费
 
@@ -370,7 +370,7 @@ F-005 写账本的行的路径有两处，对账本的行加排它锁（`findFor
 | `V0016__create_exchange_rates.sql` | 建 `exchange_rates`（1.2.2 节的表） |
 | `V0017__seed_currencies.sql` | 币种种子从 1 行扩到 31 行（3.2 节的清单），`INSERT … ON CONFLICT (code) DO NOTHING` |
 | `V0018__extend_transactions_for_multi_currency.sql` | `transactions` 加 8 列、改两个 `CHECK`、加约束和索引（1.4.1 节） |
-| `V0019__link_categories_to_templates.sql` | `categories` 加 `template_id uuid NULL`（外键 `fk_categories_template` 到 `category_templates`），按 `(type, name)` 回填已有的行（1.4.2 节“系统代建的行怎么找分类”） |
+| `V0019__link_categories_to_templates.sql` | `categories` 加 `template_id uuid NULL`（外键 `fk_categories_template` 到 `category_templates`，外键列建索引 `ix_categories_template_id`——数据库规范 6.1），按 `(type, name)` 回填已有的行（1.4.2 节“系统代建的行怎么找分类”） |
 | `V0020__widen_audit_actions_for_ledger.sql` | 放宽 `ck_audit_logs_action`：删掉旧约束，按现有 10 个取值加 `LEDGER_SETTINGS_CHANGED` 重建（照 V0015 的写法）；同一条迁移给 `audit_logs` 加 `detail text NULL`（审计正文的落点，5.6 节——文件头注释写明这两件事） |
 
 每个文件开头照 `V0010` 的写法加注释，写明属于 F-005（数据库规范 5.4）。没有别的预置数据。
@@ -473,11 +473,17 @@ ALTER TABLE transactions ADD CONSTRAINT ck_transactions_source CHECK (source IN 
 ALTER TABLE transactions DROP CONSTRAINT ck_transactions_by_type;
 ALTER TABLE transactions ADD CONSTRAINT ck_transactions_by_type CHECK (
     (type = 'TRANSFER' AND to_account_id IS NOT NULL AND category_id IS NULL AND principal_amount IS NULL
-        AND settled_amount IS NULL AND record_fee_columns_present())
-    OR …);
+        AND settled_amount IS NULL AND related_transaction_id IS NULL
+        AND to_currency_code IS NOT NULL AND to_amount IS NOT NULL AND to_exchange_rate IS NOT NULL
+        AND to_base_amount IS NOT NULL AND conversion_rate IS NOT NULL)
+    OR (type IN ('INCOME', 'EXPENSE') AND to_account_id IS NULL AND category_id IS NOT NULL
+        AND to_currency_code IS NULL AND to_amount IS NULL AND to_exchange_rate IS NULL
+        AND to_base_amount IS NULL AND conversion_rate IS NULL
+        AND ((source = 'FX_GAIN_LOSS' AND related_transaction_id IS NOT NULL AND settled_amount IS NULL)
+          OR (source <> 'FX_GAIN_LOSS' AND related_transaction_id IS NULL))));
 ```
 
-（第二段 `CHECK` 的完整写法在实现时落定：转账行要求 `to_currency_code`、`to_amount`、`to_exchange_rate`、`to_base_amount`、`conversion_rate` 全部非空，收入支出行它们全部为空、`settled_amount` 可空且为正；汇兑损益行 `related_transaction_id` 非空且 `settled_amount` 为空，其余行 `related_transaction_id` 为空——即 `(source = 'FX_GAIN_LOSS') = (related_transaction_id IS NOT NULL)`。）约束的正式文本以实现时的迁移文件为准，逐条对应 1.4.1 节的表。
+（`ck_transactions_by_type` 上面就是迁移 V0018 的正式文本，逐条对应 1.4.1 节的表：转账行要求 `to_currency_code`、`to_amount`、`to_exchange_rate`、`to_base_amount`、`conversion_rate` 全部非空、实扣和关联为空；收入支出行两腿的五列全部为空、`settled_amount` 可空且为正；汇兑损益行 `related_transaction_id` 非空且 `settled_amount` 为空，其余行 `related_transaction_id` 为空——即 `(source = 'FX_GAIN_LOSS') = (related_transaction_id IS NOT NULL)`。）
 
 ```sql
 ALTER TABLE transactions ADD CONSTRAINT ck_transactions_amounts CHECK (
@@ -488,17 +494,19 @@ ALTER TABLE transactions ADD CONSTRAINT ck_transactions_amounts CHECK (
 ALTER TABLE transactions ADD CONSTRAINT ck_transactions_exchange_rate_source CHECK (
     exchange_rate_source IN ('AUTO', 'MANUAL'));
 
--- 汇兑损益按转账找（编辑、删除转账时联动）
-CREATE INDEX ix_transactions_related_transaction_id ON transactions (related_transaction_id);
+-- 汇兑损益按转账找（编辑、删除转账时联动）。列带上 ledger_id：fk_transactions_related 是复合外键，
+-- SchemaMatchesDesignMigrationTest.foreignKeyColumnsAreIndexed（F-002 的 ACC-D11）要求外键的列恰好是某个索引开头的列，
+-- 所以索引建成 (related_transaction_id, ledger_id)；按 related_transaction_id 找行时它仍是这个索引的前缀
+CREATE INDEX ix_transactions_related_transaction_id ON transactions (related_transaction_id, ledger_id);
 -- 转入币种的外键列要有索引（数据库规范 6.1）
 CREATE INDEX ix_transactions_to_currency_code ON transactions (to_currency_code);
 ```
 
-说明：金额、汇率列的类型沿用数据库规范第 4 章的既有口径（`numeric(19,4)`、`numeric(24,10)`、`numeric(19,2)`）；`to_base_amount` 用 `numeric(19,2)` 的理由同 `base_amount`——本位币金额的小数位由本位币决定（0 到 2），列只定上限。`record_fee_columns_present()` 是示意，不是函数；`CHECK` 里没有函数调用。
+说明：金额、汇率列的类型沿用数据库规范第 4 章的既有口径（`numeric(19,4)`、`numeric(24,10)`、`numeric(19,2)`）；`to_base_amount` 用 `numeric(19,2)` 的理由同 `base_amount`——本位币金额的小数位由本位币决定（0 到 2），列只定上限。
 
 ### 3.3 期望值的 CSV 和写死清单要改的地方
 
-- `SchemaMatchesDesignMigrationTest`（services/api/src/test/java/io/github/cwowhappy/familyfinance/schema/SchemaMatchesDesignMigrationTest.java）：`BUSINESS_TABLES` 和 `TABLE_LIST` 从 17 张加到 18 张（加 `exchange_rates`，按迁移建表的顺序排在清单末尾——V0016 是最新的建表迁移，不紧跟 `currencies`）；`EXPECTED_FOREIGN_KEYS` 加 `fk_exchange_rates_source_currency`、`fk_exchange_rates_target_currency`、`fk_transactions_to_currency_code`、`fk_transactions_related`；`expected-columns.csv` 加 `exchange_rates` 的 8 行、`transactions` 的 8 个新列、`audit_logs` 的 `detail` 列（V0020）、`categories` 的 `template_id` 列（V0019）；`EXPECTED_FOREIGN_KEYS` 再加 `fk_categories_template`；`expected-indexes.csv` 加 `ux_exchange_rates_pair_date`、`ix_exchange_rates_target_currency`、`ix_transactions_related_transaction_id`、`ix_transactions_to_currency_code`。类注释里的“十七张业务表”改十八张。
+- `SchemaMatchesDesignMigrationTest`（services/api/src/test/java/io/github/cwowhappy/familyfinance/schema/SchemaMatchesDesignMigrationTest.java）：`BUSINESS_TABLES` 和 `TABLE_LIST` 从 17 张加到 18 张（加 `exchange_rates`，按迁移建表的顺序排在清单末尾——V0016 是最新的建表迁移，不紧跟 `currencies`）；`EXPECTED_FOREIGN_KEYS` 加 `fk_exchange_rates_source_currency`、`fk_exchange_rates_target_currency`、`fk_transactions_to_currency_code`、`fk_transactions_related`；`expected-columns.csv` 加 `exchange_rates` 的 8 行、`transactions` 的 8 个新列、`audit_logs` 的 `detail` 列（V0020）、`categories` 的 `template_id` 列（V0019）；`EXPECTED_FOREIGN_KEYS` 再加 `fk_categories_template`；`expected-indexes.csv` 加 `ux_exchange_rates_pair_date`、`ix_exchange_rates_target_currency`、`ix_transactions_related_transaction_id`（列是 `related_transaction_id, ledger_id`，3.2 节）、`ix_transactions_to_currency_code`、`ix_categories_template_id`（V0019）。类注释里的“十七张业务表”改十八张。
 - `TransactionsMigrationTest`：F-004 测试与验收遗留第 11 条点名的问题——它写死了 `member_profile_id` 是 `transactions` 的最后一列（features/F-004-family/testing/README.md:146），V0018 加列后这条会红。改法照它自己写明的口径：写死清单更新成新的最后一列（`related_transaction_id`），并把“最后一列”的断言改成“列清单包含 F-002 以来的全部列名”这类不易再破的写法（同时更新 features/F-004 的遗留清单标注，第 6 章第二张表）。
 - 清除路径的用例（1.4.5 节的级联）：实现任务里补 V0018 之后的两条物理清除用例——`TransactionMaintenanceJobs` 的按批清除删到转账行时，指向它的汇兑损益行连带删掉、不报外键违规；`LedgerDataPurgeService` 解散家庭清账本数据时，转账行和损益行同批同在也能清干净。
 - 账本设置接口未知字段的用例（2.2 节的口径）：集成测试补一条——`PUT /ledgers/{ledgerId}/settings` 的请求体多带 `baseCurrency` 时忽略该字段，断言 200、响应的 `baseCurrency` 仍是原值（人民币）、启用的币种按请求保存——钉住需求第 46 条“接口没有改本位币的参数”和 Jackson 3 默认忽略未知字段的口径。
@@ -677,3 +685,4 @@ profile 与替身的对应（D04）：`application-test.yml` 是 profile=test �
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v0.1 | 2026-12-29 | 首次写成，评审通过；过程和问题清单见[设计评审](评审.md) |
+| v0.2 | 2026-12-29 | 按实现更正三处（产品负责人 2026-12-29 确认；计划不动，和计划不一致的地方记在[执行记录](../execution/README.md)）：1.4.1 节 `record`、`transfer`、`recordExchangeGainLoss` 的参数表按落地的签名改——`record` 多 `settledToBaseRate`、`baseCurrencyDecimals`，`transfer` 多 `baseCurrencyDecimals`，`recordExchangeGainLoss` 多 `transactionDate`、`baseCurrencyDecimals`，`applyAmount` 那句同步；3.2 节 `ix_transactions_related_transaction_id` 改成 `(related_transaction_id, ledger_id)`（`fk_transactions_related` 是复合外键，`foreignKeyColumnsAreIndexed` 要求它的列恰好是某个索引开头的列，ACC-D11），`ck_transactions_by_type` 的示意块换成 V0018 的正式文本；3.1、3.3 节补 V0019 的索引 `ix_categories_template_id`（数据库规范 6.1） |
