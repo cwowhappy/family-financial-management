@@ -513,10 +513,15 @@ public class TransactionService {
         toAccountId != null ? snapshotOf(lockedById(locked, toAccountId)) : null;
     // 币种和字段集在锁账户之后、锁分类之前判（F-005 设计 2.4 节）：编辑不带 currency 时沿用这一笔原来的币种，
     // 不是账户的币种——账本停用了这个币种之后，表单不再渲染币种的下拉、也不带 currency，缺省取账户币种会把
-    // 外币的行静默改成账户币种（需求第 11 条：停用一个币种不影响已有的交易）
+    // 外币的行静默改成账户币种（需求第 11 条：停用一个币种不影响已有的交易）。转账除外：它的请求永远不带
+    // currency（带了是 UNEXPECTED），币种就是转出账户的币种——编辑换了转出账户时跟着新账户走（BR-06），
+    // 不能沿用原来的币种
     String accountCurrency = account.getCurrencyCode();
     String originalCurrency = transaction.getAmount().currency();
-    String currency = request.currency() != null ? request.currency() : originalCurrency;
+    String currency =
+        transfer
+            ? accountCurrency
+            : request.currency() != null ? request.currency() : originalCurrency;
     ResolvedTransfer resolvedTransfer = null;
     if (transfer) {
       // 转账不认交易的币种和汇率三件套；两个账户币种相同时也不认跨币种的 toAmount、conversionRate

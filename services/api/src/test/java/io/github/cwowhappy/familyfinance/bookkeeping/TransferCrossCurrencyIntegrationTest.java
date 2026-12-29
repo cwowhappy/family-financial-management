@@ -916,6 +916,51 @@ class TransferCrossCurrencyIntegrationTest extends AbstractIntegrationTest {
     assertThat(fxRowNow.get("deleted_at")).as("还是原来那一行、没删除").isNull();
   }
 
+  @Test
+  @DisplayName("编辑转账把转出账户换成另一种币种的账户、不带 currency：行的币种跟着新的转出账户，小数位按它核（TRF-I13）")
+  void editingTransferWithNewFromAccountTakesItsCurrency() throws Exception {
+    // TRF-I13（需求 11、38；设计 1.4.5、1.4.6 节；BR-06 行金额的币种等于资金账户的币种）：转账的请求永远不带 currency
+    // （带了是 UNEXPECTED），编辑把 A→A2（人民币）换成 D→A2（日元→人民币）后，这一行的币种是 D 的日元，不是原来的人民币；
+    // 小数位也按日元核（收尾的复审查出：编辑缺省沿用原币种的修复把转账分支也带成了原币种）
+    TestClock.set(T0);
+    P p = pWithJpyAndUsd("trfr");
+    Account a2 = cashIn(p.account(), "现金A2", "0", "CNY");
+    HttpResponse<String> created =
+        post(p.account(), transferBody(p.cash().getId(), a2.getId(), "100.00", DEC_29, Map.of()));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    String transferId = (String) readMap(created).get("id");
+
+    Map<String, Object> edited =
+        readMap(putTransfer(p, p.jpy().getId(), a2.getId(), transferId, "2083", Map.of()));
+
+    assertThat(edited.get("currency")).as("转账的币种就是转出账户的币种").isEqualTo("JPY");
+    assertThat(edited.get("amount")).as("日元 0 位").isEqualTo("2083");
+    assertThat(edited.get("accountId")).isEqualTo(p.jpy().getId().toString());
+    assertThat(edited.get("exchangeRate")).as("JPY→CNY").isEqualTo("0.048");
+    assertThat(edited.get("exchangeRateSource")).isEqualTo("AUTO");
+    assertThat(edited.get("toCurrency")).isEqualTo("CNY");
+    assertThat(edited.get("toAmount")).as("2083 × 0.048 = 99.984 → 99.98").isEqualTo("99.98");
+    assertThat(edited.get("baseAmount")).isEqualTo("99.98");
+    assertThat(edited.get("toBaseAmount")).isEqualTo("99.98");
+    assertThat(fxRowIdOptional(p.account().ledgerId(), transferId)).as("两腿相同、差额 0，没有损益行").isNull();
+    Map<String, Object> row = transferCurrencyAndAmountInDb(p.account().ledgerId(), transferId);
+    assertThat(row.get("currency_code")).isEqualTo("JPY");
+    assertThat(row.get("amount")).as("列是 numeric(19,4)").isEqualTo("2083.0000");
+    assertThat(balanceOf(p.account(), p.cash().getId()))
+        .as("A 的 100 回来了")
+        .isEqualByComparingTo("1000.00");
+    assertThat(balanceOf(p.account(), a2.getId())).isEqualByComparingTo("99.98");
+    assertThat(balanceOf(p.account(), p.jpy().getId())).isEqualByComparingTo("7917");
+
+    // 小数位按新的转出账户的币种核：日元 0 位，带小数的金额被拒、行不变
+    HttpResponse<String> rejected =
+        putTransfer(p, p.jpy().getId(), a2.getId(), transferId, "2083.5", Map.of());
+    http.assertError(rejected, 422, "TXN_AMOUNT_SCALE_EXCEEDED");
+    assertThat(transferCurrencyAndAmountInDb(p.account().ledgerId(), transferId).get("amount"))
+        .as("被拒的编辑没有落库")
+        .isEqualTo("2083.0000");
+  }
+
   // ---------------------------------------------------------------- 造数和请求的辅助
 
   /** 一套“启用了美元的账本”：账本 P（人民币本位币，启用 {CNY, USD}）、现金账户 A（人民币、期初 1000）、C（美元、期初 500）、支出分类。 */
@@ -1031,6 +1076,14 @@ class TransferCrossCurrencyIntegrationTest extends AbstractIntegrationTest {
     return jdbcTemplate.queryForMap(
         "SELECT conversion_rate::text, to_amount::text, exchange_rate_source::text"
             + " FROM transactions WHERE id = ?::uuid AND ledger_id = ?::uuid",
+        transferId,
+        ledgerId.toString());
+  }
+
+  /** 转账行落库的币种代码和金额（TRF-I13 核“行金额的币种等于转出账户的币种”）。 */
+  private Map<String, Object> transferCurrencyAndAmountInDb(UUID ledgerId, String transferId) {
+    return jdbcTemplate.queryForMap(
+        "SELECT currency_code::text, amount::text FROM transactions WHERE id = ?::uuid AND ledger_id = ?::uuid",
         transferId,
         ledgerId.toString());
   }
