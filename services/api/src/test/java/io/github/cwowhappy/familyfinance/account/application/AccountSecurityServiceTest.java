@@ -7,6 +7,7 @@ import io.github.cwowhappy.familyfinance.account.application.dto.BindPhoneReques
 import io.github.cwowhappy.familyfinance.account.application.dto.SendPhoneCodeRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.UnbindByPasswordRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
+import io.github.cwowhappy.familyfinance.account.application.dto.WechatAuthorizationResponse;
 import io.github.cwowhappy.familyfinance.account.domain.AuditResult;
 import io.github.cwowhappy.familyfinance.account.domain.PasswordHashGateway;
 import io.github.cwowhappy.familyfinance.account.domain.PhoneNumber;
@@ -17,9 +18,13 @@ import io.github.cwowhappy.familyfinance.account.domain.Username;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCode;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodePurpose;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodeRepository;
+import io.github.cwowhappy.familyfinance.account.domain.WechatAuthState;
+import io.github.cwowhappy.familyfinance.account.domain.WechatAuthStateRepository;
+import io.github.cwowhappy.familyfinance.account.domain.WechatGateway;
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsSendFailedException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WechatTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WrongCurrentPasswordException;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.FieldCipher;
@@ -29,6 +34,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -66,6 +72,10 @@ class AccountSecurityServiceTest {
 
   private StubPasswordHashGateway passwordHash;
 
+  private StubWechatGateway wechatGateway;
+
+  private StubWechatAuthStateRepository wechatStates;
+
   private AccountSecurityService service;
 
   /** 甲：没绑定的用户。 */
@@ -79,9 +89,11 @@ class AccountSecurityServiceTest {
     sequence = new ArrayList<>();
     StubVerificationCodeRepository stubCodes = new StubVerificationCodeRepository();
     codes = stubCodes;
-    userService = new StubUserService(sequence, stubCodes);
     smsGateway = new StubSmsGateway();
     passwordHash = new StubPasswordHashGateway();
+    wechatGateway = new StubWechatGateway();
+    wechatStates = new StubWechatAuthStateRepository();
+    userService = new StubUserService(sequence, stubCodes, wechatStates);
     StubUserRepository users = new StubUserRepository();
     service =
         new AccountSecurityService(
@@ -94,6 +106,9 @@ class AccountSecurityServiceTest {
             passwordHash,
             new StubFieldCipher(),
             new UuidV7Generator(Clock.fixed(T0, ZoneOffset.UTC)),
+            wechatStates,
+            wechatGateway,
+            new WechatProperties("fixed", "", "", "http://localhost:3000"),
             Clock.fixed(T0, ZoneOffset.UTC));
     jia = User.register(UUID.randomUUID(), Username.of("jiajia"), "散列值", null, T0);
     users.put(jia);
@@ -174,6 +189,30 @@ class AccountSecurityServiceTest {
 
     // 落库被调到了（违例从它的提交冒出来），验证码行还没被消费（替身的落库不真消费）
     assertThat(userService.sequence).contains("applyPhoneBinding");
+  }
+
+  @Test
+  @DisplayName("绑定微信撞 wechat_openid 的唯一约束：违例从落库事务的提交冒出来，编排翻成 WechatTakenException（BND-U08）")
+  void completeWechatBindingTranslatesUniqueConstraintViolation() {
+    // BND-U08（需求第 22、38 条；决策 07；设计 1.6 节）的微信一半：并发绑同一个微信的兜底约束撞了之后统一翻译，
+    // 位置和注释口径照手机号那一半（围着事务方法捕获）；这个分支经接口只在真并发撞约束时走到（BND-C02 的失败方
+    // 多半在查重就命中），这里钉翻译本身。走真实的编排：发起授权（state 落库）→ 回调；替身的落库在“提交”时抛违例
+    WechatAuthorizationResponse started = service.startWechatBinding(jia.getId(), CLIENT);
+    String state = wechatGateway.states.get(0);
+    userService.throwOnApplyWechat = new DataIntegrityViolationException("ux_users_wechat_openid");
+
+    Throwable thrown =
+        assertThatThrownBy(() -> service.completeWechatBinding("test-" + state, state, CLIENT))
+            .isInstanceOf(WechatTakenException.class)
+            .hasMessage("这个微信已被其它账号使用")
+            .actual();
+
+    // 挂的错误码是 ACC_WECHAT_TAKEN（用例原文钉的码）
+    assertThat(((DomainException) thrown).getErrorCode().code()).isEqualTo("ACC_WECHAT_TAKEN");
+
+    // 落库被调到了（违例从它的提交冒出来），state 行已被原子消费（消费在换取 openid 之前，一次性）
+    assertThat(userService.sequence).contains("applyWechatBinding");
+    assertThat(userService.issuedStates).hasSize(1);
   }
 
   /** 盲索引的替身：固定前缀加规范形式，恒等可查。 */
@@ -341,7 +380,11 @@ class AccountSecurityServiceTest {
 
     private final StubVerificationCodeRepository codes;
 
+    private final StubWechatAuthStateRepository wechatStates;
+
     private final List<VerificationCode> issuedCodes = new ArrayList<>();
+
+    private final List<WechatAuthState> issuedStates = new ArrayList<>();
 
     private final List<UUID> deletedCodeIds = new ArrayList<>();
 
@@ -350,10 +393,17 @@ class AccountSecurityServiceTest {
     /** 打开之后 {@code applyPhoneBinding} 往上抛唯一约束的违例：模拟违例从事务的提交冒出来（BND-U08）。 */
     private DataIntegrityViolationException throwOnApply;
 
-    StubUserService(List<String> sequence, StubVerificationCodeRepository codes) {
-      super(null, null, null, null, null, codes);
+    /** 打开之后 {@code applyWechatBinding} 往上抛唯一约束的违例（BND-U08 的微信一半）。 */
+    private DataIntegrityViolationException throwOnApplyWechat;
+
+    StubUserService(
+        List<String> sequence,
+        StubVerificationCodeRepository codes,
+        StubWechatAuthStateRepository wechatStates) {
+      super(null, null, null, null, null, codes, null);
       this.sequence = sequence;
       this.codes = codes;
+      this.wechatStates = wechatStates;
     }
 
     @Override
@@ -368,6 +418,13 @@ class AccountSecurityServiceTest {
       deletedCodeIds.add(id);
       sequence.add("deleteCode");
       codes.deleteById(id);
+    }
+
+    @Override
+    public WechatAuthState issueWechatAuthState(WechatAuthState state) {
+      issuedStates.add(state);
+      sequence.add("issueState");
+      return wechatStates.save(state);
     }
 
     @Override
@@ -386,10 +443,71 @@ class AccountSecurityServiceTest {
     }
 
     @Override
+    public UserResponse applyWechatBinding(
+        UUID userId, String openid, ClientInfo client, Instant now) {
+      sequence.add("applyWechatBinding");
+      if (throwOnApplyWechat != null) {
+        throw throwOnApplyWechat;
+      }
+      return new UserResponse(userId, "jia", "昵称", false, now, null, null, true);
+    }
+
+    @Override
     public UserResponse removePhoneBinding(UUID userId, ClientInfo client, Instant now) {
       removePhoneBindingCalls++;
       sequence.add("removePhoneBinding");
       return new UserResponse(userId, "yi", "昵称", false, now, null, null, false);
+    }
+  }
+
+  /** 微信网关的替身：记下 {@code authorizationUrl} 收到的 state（拼法由 BND-U05/U06 钉），换 openid 回一个固定的派生值。 */
+  private static final class StubWechatGateway implements WechatGateway {
+
+    private final List<String> states = new ArrayList<>();
+
+    @Override
+    public String authorizationUrl(String state) {
+      states.add(state);
+      return "授权地址:" + state;
+    }
+
+    @Override
+    public Optional<String> exchangeOpenid(String code) {
+      return Optional.of("openid-" + code);
+    }
+  }
+
+  /** 微信授权状态仓储的替身：按聚合的散列找行，消费按真实语义返回受影响行数。 */
+  private static final class StubWechatAuthStateRepository implements WechatAuthStateRepository {
+
+    private final Map<UUID, WechatAuthState> rows = new HashMap<>();
+
+    @Override
+    public WechatAuthState save(WechatAuthState state) {
+      rows.put(state.getId(), state);
+      return state;
+    }
+
+    @Override
+    public Optional<WechatAuthState> findByStateHash(byte[] stateHash) {
+      return rows.values().stream()
+          .filter(row -> Arrays.equals(row.getStateHash(), stateHash))
+          .findFirst();
+    }
+
+    @Override
+    public int consumeIfUsable(UUID id, Instant now) {
+      WechatAuthState row = rows.get(id);
+      if (row != null && row.isUsableAt(now)) {
+        row.consume(now);
+        return 1;
+      }
+      return 0;
+    }
+
+    @Override
+    public int deleteExpiredBefore(Instant threshold) {
+      return 0;
     }
   }
 

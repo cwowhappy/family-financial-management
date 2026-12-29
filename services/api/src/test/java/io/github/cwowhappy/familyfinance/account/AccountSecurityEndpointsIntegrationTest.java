@@ -124,7 +124,7 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("没登录：三条账号安全 POST 加取码接口都是 401 UNAUTHORIZED（BND-I02 本任务的四条）")
+  @DisplayName("没登录：五条账号安全 POST 加取码接口都是 401 UNAUTHORIZED（BND-I02）")
   void unauthenticatedRequestsAre401() throws Exception {
     record Case(String method, String path, String body) {}
     List<Case> cases =
@@ -137,6 +137,11 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
                 "{\"phone\":\"13900000002\",\"code\":\"000001\"}"),
             new Case(
                 "POST", AccountSecurityController.PATH_PHONE_UNBIND, "{\"currentPassword\":\"x\"}"),
+            new Case("POST", AccountSecurityController.PATH_WECHAT_AUTHORIZATIONS, "{}"),
+            new Case(
+                "POST",
+                AccountSecurityController.PATH_WECHAT_UNBIND,
+                "{\"currentPassword\":\"x\"}"),
             new Case("GET", TestSmsController.PATH + "?phone=13900000002", null));
 
     for (Case c : cases) {
@@ -153,7 +158,7 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "必须先改密码的用户：三条 POST 都是 403 ACC_PASSWORD_CHANGE_REQUIRED，GET /users/me 照旧放行，取码接口 403（BND-I03 本任务的三条 POST）")
+      "必须先改密码的用户：五条 POST 都是 403 ACC_PASSWORD_CHANGE_REQUIRED，GET /users/me 照旧放行，取码接口 403（BND-I03）")
   void passwordChangeRequiredUserIs403OnTheNewPosts() throws Exception {
     TestAccounts.TestAccount temp = testAccounts.create("tmp" + TestNames.randomSuffix(), true);
 
@@ -161,7 +166,9 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
         List.of(
             AccountSecurityController.PATH_PHONE_CODE,
             AccountSecurityController.PATH_PHONE,
-            AccountSecurityController.PATH_PHONE_UNBIND);
+            AccountSecurityController.PATH_PHONE_UNBIND,
+            AccountSecurityController.PATH_WECHAT_AUTHORIZATIONS,
+            AccountSecurityController.PATH_WECHAT_UNBIND);
     for (String path : paths) {
       HttpResponse<String> response = requests.postJsonWithSession(path, temp.token(), "{\"x\":1}");
       assertThat(response.statusCode()).as("路径 %s", path).isEqualTo(403);

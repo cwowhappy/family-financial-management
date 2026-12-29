@@ -1,4 +1,4 @@
-# 十九张业务表的列、类型和可空性的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004 design/README.md、F-005 design/README.md 和 F-006-account-security design/README.md）3.2 节逐列抄写，独立于迁移和数据库的现状。
+# 二十张业务表的列、类型和可空性的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004 design/README.md、F-005 design/README.md 和 F-006-account-security design/README.md）3.2 节逐列抄写，独立于迁移和数据库的现状。
 # 四列：table、column、type（PostgreSQL 的类型名，变长的带长度，数值的带精度，带逗号的精度用双引号包住）、nullable（YES/NO）。
 # 可空性按数据库规范 4 章第 2 条的口径：设计里没写“可空”的列一律非空。
 # sessions 没有 updated_at 列：设计写明 last_used_at 就是 updated_at（3.2 节）。
@@ -204,3 +204,10 @@ verification_codes,expires_at,timestamptz,NO
 verification_codes,consumed_at,timestamptz,YES
 verification_codes,created_at,timestamptz,NO
 verification_codes,updated_at,timestamptz,NO
+wechat_auth_states,id,uuid,NO
+wechat_auth_states,user_id,uuid,NO
+wechat_auth_states,state_hash,bytea,NO
+wechat_auth_states,expires_at,timestamptz,NO
+wechat_auth_states,consumed_at,timestamptz,YES
+wechat_auth_states,created_at,timestamptz,NO
+wechat_auth_states,updated_at,timestamptz,NO

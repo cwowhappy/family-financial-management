@@ -72,7 +72,8 @@ class UserServiceTest {
                 new JacksonAuditDetailSerializer(new ObjectMapper())),
             null,
             new UuidV7Generator(Clock.fixed(T0, ZoneOffset.UTC)),
-            codes);
+            codes,
+            null);
     // 乙先造成未绑定：绑定的落库测试自己绑（聚合的“已绑定再绑”守卫要先放行）
     yi = User.register(UUID.randomUUID(), Username.of("yiyi"), "散列值", "小乙", T0);
     users.put(yi);

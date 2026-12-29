@@ -10,6 +10,8 @@ import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCode;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodeRepository;
+import io.github.cwowhappy.familyfinance.account.domain.WechatAuthState;
+import io.github.cwowhappy.familyfinance.account.domain.WechatAuthStateRepository;
 import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeInvalidException;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
@@ -42,19 +44,23 @@ public class UserService {
 
   private final VerificationCodeRepository verificationCodes;
 
+  private final WechatAuthStateRepository wechatAuthStates;
+
   public UserService(
       UserRepository users,
       SessionService sessionService,
       AuditLogService auditLogs,
       LedgerService ledgerService,
       UuidV7Generator idGenerator,
-      VerificationCodeRepository verificationCodes) {
+      VerificationCodeRepository verificationCodes,
+      WechatAuthStateRepository wechatAuthStates) {
     this.users = users;
     this.sessionService = sessionService;
     this.auditLogs = auditLogs;
     this.ledgerService = ledgerService;
     this.idGenerator = idGenerator;
     this.verificationCodes = verificationCodes;
+    this.wechatAuthStates = wechatAuthStates;
   }
 
   /**
@@ -287,6 +293,67 @@ public class UserService {
     user.unbindPhone(now);
     User saved = users.save(user);
     auditLogs.recordPhoneUnbound(userId, maskedPhone, AuditResult.SUCCESS, client, now);
+    return toResponse(saved);
+  }
+
+  /**
+   * 插一条微信授权状态（F-006 设计 1.2.4 节）：发起授权的编排生成了 state 并算好散列之后交进来落库。 事务的边界在这里——编排本身无事务。
+   *
+   * @param state 已经组装好的授权状态聚合（聚合里只有散列，state 的原值不落库）
+   * @return 落库后的聚合
+   */
+  @Transactional
+  public WechatAuthState issueWechatAuthState(WechatAuthState state) {
+    return wechatAuthStates.save(state);
+  }
+
+  /**
+   * 绑定微信的落库事务（F-006 设计 1.6 节）：改聚合、审计“绑定微信”成功，两步在同一个事务里。 state 的一次性消费、openid 的换取和查重都在 {@code
+   * AccountSecurityService} 里、事务之外完成，走到这里时这些都已经过了。
+   *
+   * <p>并发绑同一个微信撞 {@code ux_users_wechat_openid} 唯一约束时，违例从这里的提交冒出来，由调用方 {@code
+   * AccountSecurityService.completeWechatBinding} 翻译成 {@code WechatTakenException}——不在应用层按约束名甄别（照
+   * {@code AuthService.register} 的先例：同一事务里其它写入若因程序缺陷撞了别的约束，也会被翻成
+   * “微信已被其它账号使用”，但那些插入没有用户可控的输入，触发只可能是缺陷本身）。
+   *
+   * @param userId 绑定的用户（来自 state 行，回调不靠会话）
+   * @param openid 微信的标识（回调在事务之外换到的）
+   * @param client 发起请求的客户端
+   * @param now 绑定的时刻
+   * @return 绑定之后的用户（“本人”的映射，只带 wechatBound 标记）
+   */
+  @Transactional
+  public UserResponse applyWechatBinding(
+      UUID userId, String openid, ClientInfo client, Instant now) {
+    User user =
+        users
+            .findById(userId)
+            .orElseThrow(() -> new IllegalStateException("刚刚通过授权校验的用户不存在：" + userId));
+    user.bindWechat(openid, now);
+    User saved = users.save(user);
+    auditLogs.recordWechatBound(userId, saved.getUsername().value(), client, now);
+    return toResponse(saved);
+  }
+
+  /**
+   * 解绑微信的落库事务（F-006 设计 1.6 节）：改聚合、审计“解绑微信”成功，两步在同一个事务里。 当前口令的校验和失败审计在 {@code
+   * AccountSecurityService} 里、事务之外完成，走到这里时口令已经验过、绑定也确认存在。解绑不动会话（补充说明第 9 条）。
+   *
+   * @param userId 解绑的用户
+   * @param client 发起请求的客户端
+   * @param now 解绑的时刻
+   * @return 解绑之后的用户（“本人”的映射，wechatBound 为 false）
+   */
+  @Transactional
+  public UserResponse removeWechatBinding(UUID userId, ClientInfo client, Instant now) {
+    User user =
+        users
+            .findById(userId)
+            .orElseThrow(() -> new IllegalStateException("刚刚通过口令校验的用户不存在：" + userId));
+    user.unbindWechat(now);
+    User saved = users.save(user);
+    auditLogs.recordWechatUnbound(
+        userId, saved.getUsername().value(), AuditResult.SUCCESS, client, now);
     return toResponse(saved);
   }
 

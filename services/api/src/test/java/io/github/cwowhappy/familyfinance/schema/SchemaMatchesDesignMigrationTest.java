@@ -22,12 +22,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 十九张业务表的结构和索引对照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004
+ * 二十张业务表的结构和索引对照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004
  * design/README.md、F-005 design/README.md 和 F-006-account-security design/README.md）3.2 节。用例是
  * ACC-D11、 ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1 条）、CAT-D01（F-003 的 {@code tags} 表，见
  * test-cases/分类与标签.md）、FAM-D01 的结构核对（F-004 的四张家庭相关的表，见 test-cases/家庭.md）、CUR-D01 的结构核对（F-005 的
  * {@code exchange_rates} 表，见 test-cases/币种与汇率.md）、BND-D01 的结构核对（F-006 的 {@code users} 五个新列，见
- * test-cases/绑定与解绑.md）和 VC-D01 的结构核对（F-006 的 {@code verification_codes} 表，见 test-cases/手机号与验证码.md）。
+ * test-cases/绑定与解绑.md）、VC-D01 的结构核对（F-006 的 {@code verification_codes} 表，见 test-cases/手机号与验证码.md）和
+ * BND-D02 的结构核对（F-006 的 {@code wechat_auth_states} 表，见 test-cases/绑定与解绑.md）。
  *
  * <p>期望值在测试资源里照设计 3.2 节逐列抄写（{@code expected-columns.csv}、{@code expected-indexes.csv}），
  * 独立于迁移和数据库的现状，互为核对。
@@ -35,13 +36,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @IntegrationTest
 class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
 
-  /** 十九张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
+  /** 二十张业务表（设计 3.2 节），表名按迁移建表的顺序。 */
   private static final List<String> BUSINESS_TABLES =
       List.of(
           "users",
           "sessions",
           "audit_logs",
           "verification_codes",
+          "wechat_auth_states",
           "currencies",
           "ledgers",
           "ledger_currencies",
@@ -58,9 +60,10 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "member_profiles",
           "exchange_rates");
 
-  /** 查询里十九张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
+  /** 查询里二十张表名的清单，和 {@link #BUSINESS_TABLES} 一致。 */
   private static final String TABLE_LIST =
-      "'users', 'sessions', 'audit_logs', 'verification_codes', 'currencies', 'ledgers',"
+      "'users', 'sessions', 'audit_logs', 'verification_codes', 'wechat_auth_states', 'currencies',"
+          + " 'ledgers',"
           + " 'ledger_currencies', 'ledger_selections', 'category_templates', 'categories',"
           + " 'accounts', 'transactions', 'idempotency_keys', 'tags', 'families',"
           + " 'family_memberships', 'invitations', 'member_profiles', 'exchange_rates'";
@@ -71,6 +74,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "fk_sessions_user_id",
           "fk_audit_logs_user_id",
           "fk_verification_codes_user_id",
+          "fk_wechat_auth_states_user_id",
           "fk_ledgers_base_currency",
           "fk_ledgers_owner_user_id",
           "fk_ledgers_created_by",
@@ -177,8 +181,9 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   @DisplayName("每个外键列都有索引")
   void foreignKeyColumnsAreIndexed() {
     // ACC-D11（数据库规范 6.1 第 1 条）：外键的列要有索引，主键和唯一约束自带的索引算在内。
-    // 外键照设计 3.2 节是这 42 个（V0018 给 transactions 加了 to_currency_code、related 两条，V0016 给 exchange_rates
-    // 加了两条，V0019 给 categories 加了 template 一条，V0022 给 verification_codes 加了 user_id 一条）；
+    // 外键照设计 3.2 节是这 43 个（V0018 给 transactions 加了 to_currency_code、related 两条，V0016 给 exchange_rates
+    // 加了两条，V0019 给 categories 加了 template 一条，V0022 给 verification_codes 加了 user_id 一条，
+    // V0024 给 wechat_auth_states 加了 user_id 一条）；
     // 每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
     List<Map<String, Object>> foreignKeys =
         jdbcTemplate.queryForList(

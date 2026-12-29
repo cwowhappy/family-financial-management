@@ -15,4 +15,34 @@ public record SmsProperties(
     String accessKeyId,
     String accessKeySecret,
     String signName,
-    String templateCode) {}
+    String templateCode) {
+
+  /**
+   * 不输出 AccessKeySecret 的值（CLAUDE.md：密钥不进日志——record 的缺省 {@code toString} 会把整个字段打出来）： 只留前两个字符加
+   * {@code ****}（掩码的口径照 {@code WechatProperties} 的 {@code toString}）。
+   */
+  @Override
+  public String toString() {
+    return "SmsProperties[provider="
+        + provider
+        + ", endpoint="
+        + endpoint
+        + ", accessKeyId="
+        + accessKeyId
+        + ", accessKeySecret="
+        + mask(accessKeySecret)
+        + ", signName="
+        + signName
+        + ", templateCode="
+        + templateCode
+        + "]";
+  }
+
+  /** 秘密值的掩码：前两个字符加 {@code ****}，不足两个字符（含空）就整个掩掉。 */
+  private static String mask(String secret) {
+    if (secret == null || secret.length() < 2) {
+      return "****";
+    }
+    return secret.substring(0, 2) + "****";
+  }
+}

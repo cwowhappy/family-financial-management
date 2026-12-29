@@ -210,7 +210,7 @@ class PasswordServiceTest {
     private UUID keptSessionId;
 
     StubUserService() {
-      super(null, null, null, null, null, null);
+      super(null, null, null, null, null, null, null);
     }
 
     @Override

@@ -88,6 +88,15 @@ services:
       # 平台赠送的签名和验证码模板（T-21）
       APP_SMS_SIGN_NAME: ${APP_SMS_SIGN_NAME}
       APP_SMS_TEMPLATE_CODE: ${APP_SMS_TEMPLATE_CODE}
+      # 微信网关的来源（F-006）：默认 fixed（替身，授权地址回到本站回调）和接口服务自己的默认一致；
+      # 测试服务器在 .env 里设 wechat
+      APP_WECHAT_PROVIDER: ${APP_WECHAT_PROVIDER:-fixed}
+      # 站点的入口地址（F-006：发起授权的回调地址和绑定后的回跳都从这里拼）；未设时和接口服务自己的缺省一致
+      APP_WECHAT_PUBLIC_BASE_URL: ${APP_WECHAT_PUBLIC_BASE_URL:-http://localhost:3000}
+      # 微信开放平台网站应用的 AppID 和 AppSecret（T-19）：替身模式下真实网关不装配，未设时传空串无影响；
+      # 真实网关忘了配时第一次换 openid 会有明确的 WARN，不会拦住整个环境
+      WECHAT_APP_ID: ${WECHAT_APP_ID}
+      WECHAT_APP_SECRET: ${WECHAT_APP_SECRET}
       # 账号和密码跟 PostgreSQL 的一致，所以不单独配置
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?请在 .env 里设置 POSTGRES_DB}
       DB_USERNAME: ${POSTGRES_USER:?请在 .env 里设置 POSTGRES_USER}

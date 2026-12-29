@@ -221,7 +221,7 @@ class AuthServiceTest {
     private DataIntegrityViolationException exceptionOnRegister;
 
     StubUserService() {
-      super(null, null, null, null, null, null);
+      super(null, null, null, null, null, null, null);
     }
 
     @Override

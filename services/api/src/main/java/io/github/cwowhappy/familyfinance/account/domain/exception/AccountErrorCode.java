@@ -53,6 +53,9 @@ public enum AccountErrorCode implements ErrorCode {
   /** 手机号已被其它账号绑定（FS-ACC-01 异常第 9 条、需求第 9 条；F-006 设计 2.5 节）。 */
   ACC_PHONE_TAKEN("ACC_PHONE_TAKEN"),
 
+  /** 微信已被其它账号绑定（需求第 20 条；F-006 设计 2.5 节）。 */
+  ACC_WECHAT_TAKEN("ACC_WECHAT_TAKEN"),
+
   /** 60 秒内重复发送验证码（FS-ACC-01 异常第 7 条；F-006 设计 2.5 节）。 */
   ACC_SMS_TOO_FREQUENT("ACC_SMS_TOO_FREQUENT"),
 

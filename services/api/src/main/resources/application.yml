@@ -128,3 +128,13 @@ app:
     # 平台赠送的签名和验证码模板（T-21）；同样给空缺省，缺配置的口径同上
     sign-name: ${APP_SMS_SIGN_NAME:}
     template-code: ${APP_SMS_TEMPLATE_CODE:}
+  wechat:
+    # 微信网站应用授权的提供者（F-006 决策 08）：wechat 真实、fixed 替身（本机和测试的缺省，设计 5.2 节）。
+    # 缺省显式写在这里（@ConditionalOnProperty 读的是配置文件，替身的缺省不能只写在 record 上）
+    provider: fixed
+    # WECHAT_APP_ID/WECHAT_APP_SECRET 不是属性名的宽松形式，经占位符进来；缺省必须给（空值），
+    # 否则环境变量没设时上下文起不来。缺配置不在启动时炸：替身模式下真实网关的 bean 根本不装配
+    app-id: ${WECHAT_APP_ID:}
+    app-secret: ${WECHAT_APP_SECRET:}
+    # 站点的入口地址（设计 5.2 节）：发起授权的回调地址和绑定后的回跳都从这里拼；环境变量 APP_WECHAT_PUBLIC_BASE_URL 经宽松绑定覆盖
+    public-base-url: http://localhost:3000

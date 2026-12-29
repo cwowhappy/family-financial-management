@@ -141,4 +141,12 @@ public final class TestRequests {
       throws IOException, InterruptedException {
     return http.get(path, token);
   }
+
+  /**
+   * 发一个不带会话 Cookie 的 GET：微信回调是公开路径（绑定动作在 state 行上、不靠会话，设计 2.6 节）， BND-I14 起的回调用例一律不带 Cookie
+   * 发，钉住公开放行。
+   */
+  public HttpResponse<String> getNoCookie(String path) throws IOException, InterruptedException {
+    return http.get(path, null);
+  }
 }

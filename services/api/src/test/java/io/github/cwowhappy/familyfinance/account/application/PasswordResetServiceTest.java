@@ -80,6 +80,7 @@ class PasswordResetServiceTest {
                 new JacksonAuditDetailSerializer(new ObjectMapper())),
             null,
             idGenerator,
+            null,
             null);
     service = new PasswordResetService(hashGateway, users, userService, clock);
     user = User.register(UUID.randomUUID(), Username.of("zhangsan"), "旧的散列值", null, T0);
