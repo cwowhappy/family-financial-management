@@ -22,4 +22,11 @@ public interface LedgerRepository {
 
   /** 家庭自己的账本：只取状态正常的（设计 1.4 节；一个家庭最多一本正常的家庭账本，BR-02）。 */
   Optional<Ledger> findByFamilyId(UUID familyId);
+
+  /**
+   * 全部状态正常的账本，启用的币种跟着回来（设计 1.2.5 节）：汇率端口 {@code ActiveLedgerCurrenciesQuery} 的实现要用——
+   * 它在只读事务里读完就返回，不带回来启用的币种的话一读集合就抛 {@code LazyInitializationException}（ {@code open-in-view:
+   * false}）。
+   */
+  List<Ledger> findAllActive();
 }

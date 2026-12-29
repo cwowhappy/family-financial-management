@@ -66,4 +66,10 @@ class LedgerRepositoryImpl implements LedgerRepository {
     log.debug("查询家庭 {} 的账本", familyId);
     return jpa.findByFamilyIdAndStatus(familyId, LedgerStatus.ACTIVE).stream().findFirst();
   }
+
+  @Override
+  public List<Ledger> findAllActive() {
+    log.debug("查询全部状态正常的账本（启用的币种跟着回来）");
+    return jpa.findAllByStatusFetchingCurrencies(LedgerStatus.ACTIVE);
+  }
 }

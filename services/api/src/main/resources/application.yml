@@ -97,3 +97,10 @@ app:
       register-per-minute: 5
       # 查看和接受邀请共用一个限流器（决策 13）
       join-per-minute: 10
+  exchange:
+    # 汇率从哪来（决策 04）：frankfurter 是真实的数据源；fixed 是代码内置固定表的替身，给集成测试和持续集成的整套环境用（测试规范 4.3）
+    provider: ${APP_EXCHANGE_PROVIDER:frankfurter}
+    base-url: ${APP_EXCHANGE_BASE_URL:https://api.frankfurter.dev}
+    # 出网网关的超时（设计 5.2 节）：连接 3 秒、读取 10 秒
+    connect-timeout-ms: 3000
+    read-timeout-ms: 10000

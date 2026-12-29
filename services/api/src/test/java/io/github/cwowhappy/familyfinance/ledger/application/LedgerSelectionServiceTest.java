@@ -7,6 +7,7 @@ import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerSelection;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerSelectionRepository;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerStatus;
 import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.time.Clock;
@@ -144,6 +145,13 @@ class LedgerSelectionServiceTest {
       return rows.values().stream()
           .filter(ledger -> ledger.getFamilyId().map(familyId::equals).orElse(false))
           .findFirst();
+    }
+
+    @Override
+    public List<Ledger> findAllActive() {
+      return rows.values().stream()
+          .filter(ledger -> ledger.getStatus() == LedgerStatus.ACTIVE)
+          .toList();
     }
   }
 
