@@ -279,4 +279,8 @@ export interface TransactionFormValues {
   exchangeRate?: string;
   /** 实际扣款金额（F-005：外币消费才有这一项，账户币种）。 */
   settledAmount?: string;
+  /** 跨币种转账的汇率（F-005：转出→转入，两个账户币种不同才有，自动带出或手填）。 */
+  conversionRate?: string;
+  /** 跨币种转账的转入金额（F-005：转入账户的币种，两个账户币种不同才有，自动算出或手填）。 */
+  toAmount?: string;
 }
