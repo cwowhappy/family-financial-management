@@ -130,7 +130,7 @@ public class LedgerSettingsService {
           return result;
         });
     // 第 4 步：事务提交后补拉（出网不在事务里），尽力而为
-    refreshRates(ledger.getBaseCurrency(), newlyEnabled);
+    refreshRates(ledgerId, ledger.getBaseCurrency(), newlyEnabled);
     return LedgerResponse.of(saved);
   }
 
@@ -197,10 +197,10 @@ public class LedgerSettingsService {
 
   /**
    * 事务提交后的补拉（设计 1.3 节第 4 步、5.5 节）：对每个新启用的币种 X 调 {@code refresh(今天 − 3, 今天, X, [本位币])}，
-   * 和每日任务一样的区间、“今天”按 {@code Asia/Shanghai} 算。一个币种失败只记 WARN（带币种对和异常对象）继续下一个，
+   * 和每日任务一样的区间、“今天”按 {@code Asia/Shanghai} 算。一个币种失败只记 WARN（带账本、币种对和异常对象）继续下一个，
    * 方法不向调用方抛；没有新启用的币种时不发任何请求（连调都不调）。
    */
-  private void refreshRates(String baseCurrency, Set<String> newlyEnabled) {
+  private void refreshRates(UUID ledgerId, String baseCurrency, Set<String> newlyEnabled) {
     if (newlyEnabled.isEmpty()) {
       return;
     }
@@ -209,8 +209,8 @@ public class LedgerSettingsService {
       try {
         rates.refresh(today.minusDays(LOOK_BACK_DAYS), today, code, List.of(baseCurrency));
       } catch (RuntimeException e) {
-        // 带币种对和异常对象记 WARN（设计 5.5 节）：取不到的走表单的手动汇率路径，每日任务下一轮补上
-        log.warn("账本启用币种 {} 后补拉它对 {} 的汇率失败", code, baseCurrency, e);
+        // 带账本、币种对和异常对象记 WARN（设计 5.5 节）：取不到的走表单的手动汇率路径，每日任务下一轮补上
+        log.warn("账本 {} 启用币种 {} 后补拉它对 {} 的汇率失败", ledgerId, code, baseCurrency, e);
       }
     }
   }
