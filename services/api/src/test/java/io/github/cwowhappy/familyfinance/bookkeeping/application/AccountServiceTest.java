@@ -797,16 +797,18 @@ class AccountServiceTest {
   @Test
   @DisplayName("折不出的账户 baseBalance 为空、不计入合计、名称进 unconvertedAccountNames（BAL-U02）")
   void unconvertibleAccountIsExcludedAndListedByName() {
-    // BAL-U02（需求 45；设计 1.4.4 节）：SGD→CNY 查不到（表外币种，fixed 网关抛异常、表里没有行）
+    // BAL-U02（需求 45；设计 1.4.4 节）：BAL-U01 的 A、C、D 加 F（SGD，表外币种：fixed 网关抛异常、表里没有行），SGD→CNY 查不到
     Account a = cashAccount("现金A", "900.00", 0);
     Account c = cashAccount("美元现金C", "513.89", 1, "USD");
-    Account f = cashAccount("新加坡现金F", "10.00", 2, "SGD");
-    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a, c, f));
+    Account d = cashAccount("日元现金D", "9000", 2, "JPY");
+    Account f = cashAccount("新加坡现金F", "10.00", 3, "SGD");
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a, c, d, f));
     when(transactions.summarizeByAccount(eq(LEDGER), anyCollection()))
         .thenReturn(
             Map.of(
                 a.getId(), zeroSumsFor(a.getId()),
                 c.getId(), zeroSumsFor(c.getId()),
+                d.getId(), zeroSumsFor(d.getId()),
                 f.getId(), zeroSumsFor(f.getId())));
     when(transactions.existsByAccount(eq(LEDGER), any(UUID.class))).thenReturn(false);
     when(exchangeRates.rateToBase("USD", "CNY", TODAY))
@@ -814,12 +816,17 @@ class AccountServiceTest {
             Optional.of(
                 new ResolvedRate(
                     new BigDecimal("7.20"), LocalDate.of(2026, 12, 29), RateBasis.ON_DATE)));
+    when(exchangeRates.rateToBase("JPY", "CNY", TODAY))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("0.048"), LocalDate.of(2026, 12, 29), RateBasis.ON_DATE)));
     when(exchangeRates.rateToBase("SGD", "CNY", TODAY)).thenReturn(Optional.empty());
 
     AccountListResponse response = service.list(USER, LEDGER, false);
 
-    // 900.00 + 3700.01 = 4600.01，F 的 10.00 不计入
-    assertThat(response.totals().cashBalance()).isEqualByComparingTo("4600.01");
+    // 900.00 + 3700.01 + 432.00 = 5032.01，F 的 10.00 不计入（按 1 计入了会是 5042.01）
+    assertThat(response.totals().cashBalance()).isEqualByComparingTo("5032.01");
     assertThat(itemOf(response, f.getId()).baseBalance()).isNull();
     assertThat(itemOf(response, f.getId()).baseBalanceAsOf()).isNull();
     // 名称进未折算名单，次序照账户列表（这里只有一项）

@@ -577,6 +577,20 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
       assertThat(body.details().get(0).field()).as("第 %d 行", i + 1).isEqualTo(fields.get(i));
       assertThat(body.details().get(0).code()).as("第 %d 行", i + 1).isEqualTo("DIGITS");
     }
+    // 3 位小数过得了 DTO 的 DIGITS（列精度 4 位），被应用服务按币种的小数位拦下（人民币 2 位；F-005 用例 README 第 3 章
+    // 给这条用例补的一行——按币种核的口径本身由 BAL-I05 钉）
+    http.assertError(
+        http.postJson(
+            accountsPath(account.ledgerId()),
+            account.token(),
+            Map.of(
+                "name", "招行",
+                "type", "CREDIT_CARD",
+                "creditLimit", "10000.005",
+                "statementDay", 5,
+                "dueDay", 25)),
+        422,
+        "ACT_AMOUNT_SCALE_EXCEEDED");
     assertThat(accountRows(account.ledgerId())).isZero();
   }
 

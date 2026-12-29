@@ -39,8 +39,8 @@ import tools.jackson.databind.ObjectMapper;
  * 3 章）； CUR-I09、CUR-I10（启停后的补拉、汇率数据全体账本共用）也在本类。
  *
  * <p>夹具照 README 第 1 章：账本 P（个人账本或家庭账本，本位币人民币）、个人账本 Pz；时间拨到 T0（2026-12-29T01:00:00Z， 上海 09:00），“今天”是
- * 2026-12-29。 汇率的行由启用的当场补拉写入（{@code fixed} 替身，决策 04），或按用例期望的表状态直接造（CUR-I05 的三段规则要求表里只有指定的几行，
- * 汇率表是全体账本共用的，用例前先清掉别的用例留下的行）。用例之间互不依赖，各自造数据。
+ * 2026-12-29。 汇率的行由启用的当场补拉写入（{@code fixed} 替身，决策 04；窗口是今天 −3 到今天，设计 1.3 节第 4 步），CUR-I05 另直接插窗口之前的一行
+ * （汇率表是全体账本共用的，用例前先清掉别的用例留下的行）。用例之间互不依赖，各自造数据。
  */
 @IntegrationTest
 @Import(TestClockConfig.class)
@@ -131,21 +131,34 @@ class LedgerExchangeRateEndpointsIntegrationTest extends AbstractIntegrationTest
   @Test
   @DisplayName("三段规则：请求日用最近有数据的顶替是 LATEST、晚于最新也是 LATEST、早于最早是 NONE（CUR-I05）")
   void threeSegmentRulesMapToLatestAndNone() throws Exception {
-    // CUR-I05（需求 18；GR-14、GR-15；设计 1.2.3、2.3 节）：按用例期望的表状态造数——只有 12-25（7.005）和 12-29（7.2）两行；
-    // 启用清单走夹具（经聚合，不触发补拉——补拉会写最近四天，那 12-28 就命中那天的行、三段规则触达不到）
+    // CUR-I05（需求 18；GR-14、GR-15；设计 1.2.3、2.3 节）：启用走设置接口，当场补拉写入今天 −3 到今天的四行（12-26 到
+    // 12-29，都是 7.2；设计 1.3 节第 4 步）；再直接插补拉窗口之前的 12-20（7.005）一行，三段规则的查询都落在窗口之外
     TestClock.set(T0);
     TestAccounts.TestAccount account = testAccounts.create("curl" + suffix());
-    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD");
-    insertRate("USD", "CNY", LocalDate.of(2026, 12, 29), "7.2");
-    insertRate("USD", "CNY", LocalDate.of(2026, 12, 25), "7.005");
+    assertThat(
+            putSettings(
+                    account.token(),
+                    account.ledgerId(),
+                    "{\"enabledCurrencies\":[\"CNY\",\"USD\"]}")
+                .statusCode())
+        .isEqualTo(200);
+    insertRate("USD", "CNY", LocalDate.of(2026, 12, 20), "7.005");
 
+    // 补拉窗口内的日子命中当天的行（ON_DATE）——这是下面把查询日挪到窗口之外的原因
     Map<String, Object> at28 =
         readMap(
             queryRate(
                 account.token(), account.ledgerId(), LocalDate.of(2026, 12, 28), "USD", "CNY"));
-    assertThat(at28.get("basis")).isEqualTo("LATEST");
-    assertThat(at28.get("rate")).isEqualTo("7.005");
-    assertThat(at28.get("rateDate")).isEqualTo("2026-12-25");
+    assertThat(at28.get("basis")).isEqualTo("ON_DATE");
+    assertThat(at28.get("rateDate")).isEqualTo("2026-12-28");
+
+    Map<String, Object> at21 =
+        readMap(
+            queryRate(
+                account.token(), account.ledgerId(), LocalDate.of(2026, 12, 21), "USD", "CNY"));
+    assertThat(at21.get("basis")).isEqualTo("LATEST");
+    assertThat(at21.get("rate")).isEqualTo("7.005");
+    assertThat(at21.get("rateDate")).isEqualTo("2026-12-20");
 
     Map<String, Object> at31 =
         readMap(
@@ -155,14 +168,14 @@ class LedgerExchangeRateEndpointsIntegrationTest extends AbstractIntegrationTest
     assertThat(at31.get("rate")).isEqualTo("7.2");
     assertThat(at31.get("rateDate")).isEqualTo("2026-12-29");
 
-    Map<String, Object> at20 =
+    Map<String, Object> at19 =
         readMap(
             queryRate(
-                account.token(), account.ledgerId(), LocalDate.of(2026, 12, 20), "USD", "CNY"));
-    assertThat(at20.get("basis")).isEqualTo("NONE");
-    assertThat(at20.get("rate")).isNull();
-    assertThat(at20.get("rateDate")).isNull();
-    assertThat(at20.get("requestedDate")).isEqualTo("2026-12-20");
+                account.token(), account.ledgerId(), LocalDate.of(2026, 12, 19), "USD", "CNY"));
+    assertThat(at19.get("basis")).isEqualTo("NONE");
+    assertThat(at19.get("rate")).isNull();
+    assertThat(at19.get("rateDate")).isNull();
+    assertThat(at19.get("requestedDate")).isEqualTo("2026-12-19");
   }
 
   @Test
