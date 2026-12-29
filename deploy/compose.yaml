@@ -65,6 +65,10 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-test}
       # 注册要邀请码（安全设计第 9 章），没有配置接口服务起不来；生成办法见 .env.example
       REGISTRATION_INVITE_CODE: ${REGISTRATION_INVITE_CODE:?请在 .env 里设置 REGISTRATION_INVITE_CODE}
+      # 手机号字段加密的主密钥（安全设计第 9 章，F-006 起）：缺了它接口服务起不来；生成办法是 openssl rand -base64 32
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?请在 .env 里设置 FIELD_ENCRYPTION_KEY}
+      # 字段加密的密钥版本：默认 1 和接口服务自己的默认一致，轮换时在 .env 里调
+      FIELD_ENCRYPTION_KEY_VERSION: ${FIELD_ENCRYPTION_KEY_VERSION}
       # 注册的限流（次/分钟）：默认 5 和接口服务自己的默认一致（Spring 宽松绑定到
       # app.security.rate-limit.register-per-minute），生产不受影响；整套环境跑端到端测试时调大
       APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE: ${APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE:-5}

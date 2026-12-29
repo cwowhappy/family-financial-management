@@ -25,6 +25,8 @@ import org.springframework.test.context.TestPropertySource;
     properties = {
       "spring.flyway.locations=classpath:db/migration,classpath:db/migration/test",
       // 注册的邀请码（app.registration.invite-code 在 test 配置下没有默认值，设计 5.1 节）
-      "app.registration.invite-code=test-invite"
+      "app.registration.invite-code=test-invite",
+      // 字段加密的主密钥（app.security.field-encryption.key 在 test 配置下没有默认值，设计 5.2 节；值是公开的假密钥）
+      "app.security.field-encryption.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
     })
 public @interface IntegrationTest {}

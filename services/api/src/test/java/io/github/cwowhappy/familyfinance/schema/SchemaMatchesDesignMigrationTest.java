@@ -23,9 +23,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 十八张业务表的结构和索引对照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004
- * design/README.md 和 F-005 design/README.md）3.2 节。用例是 ACC-D11、 ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1
- * 条）、CAT-D01（F-003 的 {@code tags} 表，见 test-cases/分类与标签.md）、FAM-D01 的结构核对（F-004 的四张家庭相关的表，见
- * test-cases/家庭.md）和 CUR-D01 的结构核对（F-005 的 {@code exchange_rates} 表，见 test-cases/币种与汇率.md）。
+ * design/README.md、F-005 design/README.md 和 F-006-account-security design/README.md）3.2 节。用例是
+ * ACC-D11、 ACC-D12（数据库规范 6.1； 数据模型 3.7 第 1 条）、CAT-D01（F-003 的 {@code tags} 表，见
+ * test-cases/分类与标签.md）、FAM-D01 的结构核对（F-004 的四张家庭相关的表，见 test-cases/家庭.md）、CUR-D01 的结构核对（F-005 的
+ * {@code exchange_rates} 表，见 test-cases/币种与汇率.md）和 BND-D01 的结构核对（F-006 的 {@code users} 五个新列，见
+ * test-cases/绑定与解绑.md）。
  *
  * <p>期望值在测试资源里照设计 3.2 节逐列抄写（{@code expected-columns.csv}、{@code expected-indexes.csv}），
  * 独立于迁移和数据库的现状，互为核对。
