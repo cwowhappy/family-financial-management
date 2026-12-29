@@ -58,7 +58,11 @@ describe("首页（WEB-U02）", () => {
       if (path === `/ledgers/${LEDGER_ID}/accounts?includeArchived=true`) {
         const accounts: AccountListResponse = {
           items: [anAccount({ balance: "1234.50" })],
-          totals: { cashBalance: "1234.50", creditOutstanding: "0" },
+          totals: {
+            cashBalance: "1234.50",
+            creditOutstanding: "0",
+            unconvertedAccountNames: [],
+          },
         };
         return accounts;
       }

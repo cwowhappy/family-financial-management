@@ -63,7 +63,11 @@ function mockFetches(): void {
           }),
           anAccount({ id: ACCOUNT_D_ID, name: "D", status: "ARCHIVED" }),
         ],
-        totals: { cashBalance: "0", creditOutstanding: "0" },
+        totals: {
+          cashBalance: "0",
+          creditOutstanding: "0",
+          unconvertedAccountNames: [],
+        },
       };
       return accounts;
     }

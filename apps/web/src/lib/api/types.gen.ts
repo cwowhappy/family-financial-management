@@ -12,6 +12,8 @@ export type AccountListResponse = {
 export type AccountResponse = {
     availableCredit: string | null;
     balance: string | null;
+    baseBalance: string | null;
+    baseBalanceAsOf: string | null;
     category: 'CASH' | 'CREDIT';
     createdAt: string;
     creditLimit: string | null;
@@ -37,6 +39,7 @@ export type AccountResponse = {
 export type AccountTotals = {
     cashBalance: string;
     creditOutstanding: string;
+    unconvertedAccountNames: Array<string>;
 };
 
 export type CategoryDefaults = {
@@ -59,6 +62,10 @@ export type CategoryResponse = {
     sortOrder: number;
     status: 'ACTIVE' | 'HIDDEN';
     type: 'INCOME' | 'EXPENSE';
+};
+
+export type ChangeLedgerSettingsRequest = {
+    enabledCurrencies: Array<string>;
 };
 
 export type ChangePasswordRequest = {
@@ -97,6 +104,18 @@ export type CreateTagRequest = {
     name: string;
 };
 
+export type CurrencyListResponse = {
+    items: Array<CurrencyResponse>;
+};
+
+export type CurrencyResponse = {
+    code: string;
+    decimals: number;
+    name: string;
+    numericCode: string;
+    symbol: string | null;
+};
+
 export type CurrentLedgerResponse = {
     currentLedgerId: string;
 };
@@ -108,6 +127,13 @@ export type DissolveFamilyRequest = {
 export type DissolveFamilyResponse = unknown;
 
 export type EmptyResponse = unknown;
+
+export type ExchangeRateResponse = {
+    basis: 'ON_DATE' | 'LATEST' | 'NONE';
+    rate: string | null;
+    rateDate: string | null;
+    requestedDate: string;
+};
 
 export type FamilyResponse = {
     avatar: string;
@@ -247,10 +273,17 @@ export type RecordTransactionRequest = {
     accountId?: string;
     amount: string;
     categoryId?: string;
+    conversionRate?: string;
+    currency?: string;
+    exchangeRate?: string;
     fromAccountId?: string;
     memberProfileId?: string;
     note?: string;
+    recordFee?: boolean;
+    restoreAutoRate?: boolean;
+    settledAmount?: string;
     toAccountId?: string;
+    toAmount?: string;
     transactionDate: string;
     type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
 };
@@ -314,9 +347,18 @@ export type TransactionResponse = {
     baseAmount: string;
     categoryId: string | null;
     categoryName: string | null;
+    /**
+     * 转出币种→转入币种的汇率（表单上那条）：只有转账有
+     */
+    conversionRate: string | null;
     createdAt: string;
     currency: string;
     exchangeRate: string;
+    exchangeRateSource: 'AUTO' | 'MANUAL';
+    /**
+     * 同一次代建的手续费行的标识：只在记一笔的响应里有值，详情和列表里恒为空
+     */
+    feeTransactionId: string | null;
     id: string;
     isPrincipalFlow: boolean;
     ledgerId: string;
@@ -324,9 +366,33 @@ export type TransactionResponse = {
     memberProfileName: string | null;
     note: string | null;
     principalAmount: string | null;
-    source: 'MANUAL' | 'RECURRING_BILL' | 'INVESTMENT_INCOME' | 'INSURANCE_PREMIUM' | 'LOAN_REGISTRATION' | 'BORROWING_REGISTRATION' | 'IMPORT' | 'CROSS_LEDGER' | 'LOAN_REPAYMENT_OFFSET';
+    /**
+     * 引发汇兑损益的转账：只有损益行非空
+     */
+    relatedTransactionId: string | null;
+    /**
+     * 实际扣款金额（账户的币种）：只有外币消费的收入支出有
+     */
+    settledAmount: string | null;
+    source: 'MANUAL' | 'RECURRING_BILL' | 'INVESTMENT_INCOME' | 'INSURANCE_PREMIUM' | 'LOAN_REGISTRATION' | 'BORROWING_REGISTRATION' | 'IMPORT' | 'CROSS_LEDGER' | 'LOAN_REPAYMENT_OFFSET' | 'FX_GAIN_LOSS';
     toAccountId: string | null;
     toAccountName: string | null;
+    /**
+     * 转入金额（转入账户的币种）：只有转账有
+     */
+    toAmount: string | null;
+    /**
+     * 转入腿的本位币金额：只有转账有
+     */
+    toBaseAmount: string | null;
+    /**
+     * 转入腿的币种：只有转账有
+     */
+    toCurrency: string | null;
+    /**
+     * 转入币种→本位币的汇率：只有转账有
+     */
+    toExchangeRate: string | null;
     transactionDate: string;
     type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
     updatedAt: string;
@@ -460,6 +526,22 @@ export type RevokeResponses = {
 };
 
 export type RevokeResponse = RevokeResponses[keyof RevokeResponses];
+
+export type ListCurrenciesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/currencies';
+};
+
+export type ListCurrenciesResponses = {
+    /**
+     * OK
+     */
+    200: CurrencyListResponse;
+};
+
+export type ListCurrenciesResponse = ListCurrenciesResponses[keyof ListCurrenciesResponses];
 
 export type CreateFamilyData = {
     body: CreateFamilyRequest;
@@ -1057,6 +1139,46 @@ export type UnhideCategoryResponses = {
 };
 
 export type UnhideCategoryResponse = UnhideCategoryResponses[keyof UnhideCategoryResponses];
+
+export type GetExchangeRateData = {
+    body?: never;
+    path: {
+        ledgerId: string;
+    };
+    query: {
+        date: string;
+        source: string;
+        target: string;
+    };
+    url: '/api/v1/ledgers/{ledgerId}/exchange-rates';
+};
+
+export type GetExchangeRateResponses = {
+    /**
+     * 汇率和它的依据；取不到时 basis 是 NONE
+     */
+    200: ExchangeRateResponse;
+};
+
+export type GetExchangeRateResponse = GetExchangeRateResponses[keyof GetExchangeRateResponses];
+
+export type UpdateLedgerSettingsData = {
+    body: ChangeLedgerSettingsRequest;
+    path: {
+        ledgerId: string;
+    };
+    query?: never;
+    url: '/api/v1/ledgers/{ledgerId}/settings';
+};
+
+export type UpdateLedgerSettingsResponses = {
+    /**
+     * 保存后的账本
+     */
+    200: LedgerResponse;
+};
+
+export type UpdateLedgerSettingsResponse = UpdateLedgerSettingsResponses[keyof UpdateLedgerSettingsResponses];
 
 export type ListTagsData = {
     body?: never;

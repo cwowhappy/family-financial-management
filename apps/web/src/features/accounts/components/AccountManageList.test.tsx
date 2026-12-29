@@ -89,7 +89,11 @@ describe("账户管理（WEB-U17）", () => {
       <AccountManageList
         accounts={{
           items: theAccounts(),
-          totals: { cashBalance: "0", creditOutstanding: "200" },
+          totals: {
+            cashBalance: "0",
+            creditOutstanding: "200",
+            unconvertedAccountNames: [],
+          },
         }}
       />,
     );
@@ -106,7 +110,11 @@ describe("账户管理（WEB-U17）", () => {
       <AccountManageList
         accounts={{
           items: theAccounts(),
-          totals: { cashBalance: "0", creditOutstanding: "200" },
+          totals: {
+            cashBalance: "0",
+            creditOutstanding: "200",
+            unconvertedAccountNames: [],
+          },
         }}
       />,
     );
@@ -132,7 +140,11 @@ describe("账户管理（WEB-U17）", () => {
       <AccountManageList
         accounts={{
           items: theAccounts(),
-          totals: { cashBalance: "0", creditOutstanding: "200" },
+          totals: {
+            cashBalance: "0",
+            creditOutstanding: "200",
+            unconvertedAccountNames: [],
+          },
         }}
       />,
     );
@@ -163,7 +175,11 @@ describe("账户管理（WEB-U17）", () => {
       <AccountManageList
         accounts={{
           items: theAccounts(),
-          totals: { cashBalance: "0", creditOutstanding: "200" },
+          totals: {
+            cashBalance: "0",
+            creditOutstanding: "200",
+            unconvertedAccountNames: [],
+          },
         }}
       />,
     );

@@ -32,6 +32,9 @@ export function anAccount(
     sortOrder: 0,
     hasTransactions: false,
     balance: "0",
+    // F-005 的折算余额（接口契约：响应侧必填、可空的标 null）
+    baseBalance: null,
+    baseBalanceAsOf: null,
     outstanding: null,
     usedCredit: null,
     availableCredit: null,
@@ -53,6 +56,11 @@ export function anAccountListResponse(
 ): AccountListResponse {
   return {
     items,
-    totals: { cashBalance: "0", creditOutstanding: "0", ...totals },
+    totals: {
+      cashBalance: "0",
+      creditOutstanding: "0",
+      unconvertedAccountNames: [],
+      ...totals,
+    },
   };
 }

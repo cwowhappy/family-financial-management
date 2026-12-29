@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
@@ -17,12 +18,18 @@ vi.mock("@/lib/auth", () => ({ requireUser }));
 /** 渲染添加账户页：表单要读当前账本的上下文，照首页的测试包一层。 */
 async function renderPage() {
   const ui = await NewAccountPage();
+  // 表单里的币种清单用 TanStack Query 取数（F-005），包上关掉重试的提供者
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }

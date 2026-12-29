@@ -8,7 +8,7 @@ import {
   indentLabel,
 } from "@/features/categories/category-tree";
 import { sortProfilesByName } from "@/features/family/profile-sort";
-import { positiveAmount } from "@/lib/amount-rules";
+import { amountRulesForDecimals } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
   AccountResponse,
@@ -130,52 +130,15 @@ export const CategorySelect = AccountSelect;
 export const MemberSelect = AccountSelect;
 
 /**
- * 数字的写法（WEB-U06 的“请输入数字”）：带可选的负号、整数、可选的小数部分；
- * `abc`、`.5`、`1e3` 都不算。负号放行给后面的“大于 0”去报（WEB-U06 规定
- * `-5` 的提示是“金额必须大于 0”），所以这里和 AMOUNT_PATTERN 不一样。
- */
-const NUMERIC_AMOUNT_PATTERN = /^-?\d+(\.\d+)?$/;
-
-/** 整数部分（负号不算在内）。 */
-function integerPartOf(value: string): string {
-  return value.replace(/^-/, "").split(".")[0];
-}
-
-/** 小数位的位数（没有小数点是 0）。 */
-function decimalPlacesOf(value: string): number {
-  const dot = value.indexOf(".");
-  return dot < 0 ? 0 : value.length - dot - 1;
-}
-
-/**
- * 金额的校验（WEB-U06 逐字的文案）：每条输入只出现命中的第一条提示，配合
- * Form.Item 的 `validateFirst` 使用——antd 6.7.5 默认把没通过的规则全显示
- * 出来（实测 `abc` 会同时报“请输入数字”和“金额最多两位小数”），`validateFirst`
- * 遇到第一条没过的就停。顺序照 WEB-U06：空 → 不是数字 → 整数位 → 小数位
- * → 大于 0（整数 15 位、小数两位的上限是设计 4.3）。
+ * 金额的校验（WEB-U06 逐字的文案）：规则由 lib/amount-rules.ts 的工厂按两位
+ * 生成（F-005 设计 4.9——规则只有一份，这里的数字格式、整数/小数位的助手也
+ * 挪到了那边）。导出名和调用方式不变，三个表单的调用点不用改；记一笔、转账
+ * 和编辑表单按交易币种传小数位（Task 10、11）时改成调工厂。每条输入只出现
+ * 命中的第一条提示，配合 Form.Item 的 `validateFirst` 使用——antd 6.7.5 默认
+ * 把没通过的规则全显示出来，`validateFirst` 遇到第一条没过的就停。
  */
 export function amountRules() {
-  return [
-    { required: true, message: "请输入金额" },
-    { pattern: NUMERIC_AMOUNT_PATTERN, message: "请输入数字" },
-    {
-      validator: (_rule: unknown, value?: string) =>
-        !value ||
-        !NUMERIC_AMOUNT_PATTERN.test(value) ||
-        integerPartOf(value).length <= 15
-          ? Promise.resolve()
-          : Promise.reject(new Error("金额的整数部分最多 15 位")),
-    },
-    {
-      validator: (_rule: unknown, value?: string) =>
-        !value ||
-        !NUMERIC_AMOUNT_PATTERN.test(value) ||
-        decimalPlacesOf(value) <= 2
-          ? Promise.resolve()
-          : Promise.reject(new Error("金额最多两位小数")),
-    },
-    positiveAmount("金额必须大于 0"),
-  ];
+  return amountRulesForDecimals(2);
 }
 
 /** 交易日期的校验（TXN-R01、GR-26）：必填、格式、不晚于账本时区的今天。 */
@@ -193,7 +156,13 @@ export function transactionDateRules() {
   ];
 }
 
-/** 编辑接口正文里有的字段：接口错误里能对上输入框的才落到输入框下。 */
+/**
+ * 交易接口的错误明细里能对上输入框的字段名（接口设计 2.4、4.3 节）：明细的
+ * `field` 在这个清单里才落到输入框下，对不上的合成一句落在表单上方。除编辑
+ * 表单现有的字段外，还有记一笔和转账的多币种字段（F-005 Task 4、5 的接口
+ * 明细会带，Task 10、11 用）；`restoreAutoRate`、`recordFee` 是布尔开关，
+ * 明细里不会以字段名出现，不列。
+ */
 export const TRANSACTION_FIELDS = [
   "amount",
   "transactionDate",
@@ -203,6 +172,11 @@ export const TRANSACTION_FIELDS = [
   "toAccountId",
   "memberProfileId",
   "note",
+  "currency",
+  "exchangeRate",
+  "settledAmount",
+  "toAmount",
+  "conversionRate",
 ] as const;
 
 /** 表单提交给修改接口的正文。 */

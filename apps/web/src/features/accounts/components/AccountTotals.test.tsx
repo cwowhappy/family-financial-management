@@ -7,7 +7,12 @@ import { AccountTotals } from "./AccountTotals";
 function someTotals(
   overrides: Partial<AccountTotalsData> = {},
 ): AccountTotalsData {
-  return { cashBalance: "0", creditOutstanding: "0", ...overrides };
+  return {
+    cashBalance: "0",
+    creditOutstanding: "0",
+    unconvertedAccountNames: [],
+    ...overrides,
+  };
 }
 
 describe("首页的两项合计（WEB-U02）", () => {
