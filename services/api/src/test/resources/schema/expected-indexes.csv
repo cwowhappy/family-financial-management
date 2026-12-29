@@ -1,4 +1,4 @@
-# 十七张业务表的索引名的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md 和 F-004 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
+# 十八张业务表的索引名的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004 design/README.md 和 F-005 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
 # 两列：table、index。
 # 设计只写了约束和索引、没写名字的，按数据库规范 2.4 的命名规则取：ux_currencies_code、
 # ux_category_templates_type_name、ux_categories_id_ledger_id、ux_categories_ledger_id_type_parent_id_name（带 COALESCE 的唯一索引）、
@@ -80,3 +80,6 @@ member_profiles,member_profiles_pkey
 member_profiles,ix_member_profiles_family_id
 member_profiles,ux_member_profiles_membership
 member_profiles,ix_member_profiles_created_by
+exchange_rates,exchange_rates_pkey
+exchange_rates,ux_exchange_rates_pair_date
+exchange_rates,ix_exchange_rates_target_currency
