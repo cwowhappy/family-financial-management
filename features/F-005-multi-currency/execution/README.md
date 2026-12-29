@@ -9,7 +9,7 @@
 | 依据的计划版本 | v0.4（Task 15 之后是 v0.2；收尾的整条分支评审补出的三条用例 FX-I21、FX-I22、TRF-I13 落在收尾的修复里，计划跟着升到 v0.3、v0.4） |
 | 整体进度 | 已完成 16 个，共 16 个（2026-12-29 开工，2026-12-30 完成） |
 | 提交的范围 | 分支 `feature/f-005-multi-currency`，从 `main` 的 `dcb8b13` 之后起（`246291c` 是这个 feature 的第一个提交） |
-| PR | 还没有 |
+| PR | [#30](https://github.com/cwowhappy/family-financial-management/pull/30)（`feat: 实现 F-005 多币种与账本设置`）：2026-12-30 四项检查第一次运行就通过，当天用 squash 合并，`main` 上是 `c671c61`；合并后 `main` 的全量运行第一次就通过（端到端 24 条），见[测试与验收](../testing/README.md)第 1 节 |
 
 ### 开工前的核对
 
