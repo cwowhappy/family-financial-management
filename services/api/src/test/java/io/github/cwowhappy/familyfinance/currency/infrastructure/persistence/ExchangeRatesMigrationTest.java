@@ -235,7 +235,6 @@ class ExchangeRatesMigrationTest extends AbstractIntegrationTest {
   @DisplayName("findLatestAtOrBefore：那天、中间、最早返回对应的行，早于最早一条返回空（CUR-D05）")
   void findLatestAtOrBeforeReturnsTheNearestRowAtOrBefore() {
     // CUR-D05（需求 18；设计 1.2.3 节）：rateDate 不晚于请求日期的行里按日期降序取第一条
-    Instant now = Instant.now(clock);
     insertRate(
         UUID.randomUUID(),
         "USD",
