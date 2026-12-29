@@ -51,6 +51,9 @@ import tools.jackson.databind.ObjectMapper;
  * 500.00）、D（现金日元、期初 10000）、F（现金新加坡元）、G（现金美元）； 时间拨到 T0（2026-12-29T01:00:00Z，上海 09:00），“今天”是
  * 2026-12-29。 启用外币经 {@link TestLedgers#enableCurrencies}（不走接口），汇率行直接 {@code upsert}，交易走接口。 响应按
  * {@code Map} 逐字段断言；账户余额按数值比较（控制者更正 4：账户侧按币种位输出在账户的任务里）。 用例之间互不依赖，各自造数据。
+ *
+ * <p>多条用例共用 (USD,CNY,2026-12-29,7.20)、(JPY,CNY,2026-12-29,0.048) 这两行汇率——共享的测试库里同键的行被 {@code upsert}
+ * 成同一个值（评审轻微 5 点名的口径）：断言依赖的是“这一天的值”，不是“只有这一行”。
  */
 @IntegrationTest
 @Import(TestClockConfig.class)
@@ -740,6 +743,182 @@ class TransferCrossCurrencyIntegrationTest extends AbstractIntegrationTest {
     assertThat(transactionRows(account.ledgerId())).as("五个请求都没有保存出交易").isZero();
   }
 
+  // ------------------------------------------- 编辑时的币种对（设计 1.4.6 节 v0.3 的“币种对变了按新建的规则重新解析”）
+
+  @Test
+  @DisplayName("编辑同币种对的 MANUAL 转账、两个都不带：沿用库里的汇率和转入金额、只重算两腿（修复轮 ①）")
+  void editingTransferKeepingPairAndManualSourceKeepsRateAndToAmount() throws Exception {
+    // 修复轮 ①（设计 1.4.6 节：“保持原来源、沿用原值”只在币种对没变时适用）：币种对没变、来源手动、
+    // 只改转出金额 80 → 沿用 0.14 和 14.00（两腿 80.00/100.80、收益 20.80）
+    TestClock.set(T0);
+    P p = pWithUsd("trfn");
+    HttpResponse<String> created =
+        post(
+            p.account(),
+            transferBody(
+                p.cash().getId(), p.usd().getId(), "100.00", DEC_29, Map.of("toAmount", "14.00")));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    String transferId = (String) readMap(created).get("id");
+
+    Map<String, Object> edited =
+        readMap(putTransfer(p, p.cash().getId(), p.usd().getId(), transferId, "80.00", Map.of()));
+
+    assertThat(edited.get("conversionRate")).as("沿用库里的汇率").isEqualTo("0.14");
+    assertThat(edited.get("toAmount")).as("沿用库里的转入金额").isEqualTo("14.00");
+    assertThat(edited.get("exchangeRateSource")).isEqualTo("MANUAL");
+    assertThat(edited.get("toBaseAmount")).as("14.00 × 7.20 = 100.80").isEqualTo("100.80");
+    Map<String, Object> fxRow = fxRowOf(p.account().ledgerId(), transferId);
+    assertThat(fxRow.get("type")).isEqualTo("INCOME");
+    assertThat((BigDecimal) fxRow.get("amount"))
+        .as("100.80 − 80.00 = 20.80")
+        .isEqualByComparingTo("20.80");
+    Map<String, Object> row = transferRowInDb(p.account().ledgerId(), transferId);
+    assertThat(plainRate((String) row.get("conversion_rate"))).as("库里的汇率和响应一致").isEqualTo("0.14");
+    assertThat(new BigDecimal((String) row.get("to_amount"))).isEqualByComparingTo("14.00");
+    assertThat(row.get("exchange_rate_source")).isEqualTo("MANUAL");
+  }
+
+  @Test
+  @DisplayName("编辑同币种对的 AUTO 转账、两个都不带、改日期到 12-24：交叉汇率按新日期重取、转入金额回默认（修复轮 ②）")
+  void editingTransferKeepingPairAndAutoSourceRefetchesForNewDate() throws Exception {
+    // 修复轮 ②（需求 28 的转账版）：币种对没变、来源自动、改日期 12-29 → 12-24（那天写了 7.00）→
+    // 交叉汇率 1 ÷ 7.00 = 0.142857、转入金额回默认 14.29（100 × 0.142857）、来源仍 AUTO
+    TestClock.set(T0);
+    P p = pWithUsd("trfo");
+    upsertRate("USD", "CNY", LocalDate.of(2026, 12, 24), "7.00");
+    HttpResponse<String> created =
+        post(
+            p.account(),
+            transferBody(p.cash().getId(), p.usd().getId(), "100.00", DEC_29, Map.of()));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    String transferId = (String) readMap(created).get("id");
+
+    Map<String, Object> edited =
+        readMap(
+            putTransfer(
+                p,
+                p.cash().getId(),
+                p.usd().getId(),
+                transferId,
+                "100.00",
+                Map.of("transactionDate", "2026-12-24")));
+
+    assertThat(edited.get("transactionDate")).isEqualTo("2026-12-24");
+    assertThat(edited.get("conversionRate")).as("12-24 的交叉汇率 1 ÷ 7.00").isEqualTo("0.142857");
+    assertThat(edited.get("toAmount")).as("转入金额回默认值").isEqualTo("14.29");
+    assertThat(edited.get("exchangeRateSource")).as("来源仍是自动").isEqualTo("AUTO");
+    assertThat(edited.get("toBaseAmount")).as("14.29 × 7.00 = 100.03").isEqualTo("100.03");
+    Map<String, Object> fxRow = fxRowOf(p.account().ledgerId(), transferId);
+    assertThat((BigDecimal) fxRow.get("amount"))
+        .as("两腿 100.00/100.03、收益 0.03")
+        .isEqualByComparingTo("0.03");
+    Map<String, Object> row = transferRowInDb(p.account().ledgerId(), transferId);
+    assertThat(plainRate((String) row.get("conversion_rate"))).isEqualTo("0.142857");
+    assertThat(new BigDecimal((String) row.get("to_amount"))).isEqualByComparingTo("14.29");
+    assertThat(row.get("exchange_rate_source")).isEqualTo("AUTO");
+  }
+
+  @Test
+  @DisplayName("编辑转账换了转入账户、币种对变了、两个都不带：按新币种对重取交叉汇率、转入金额回默认、来源 AUTO（修复轮 ③）")
+  void editingTransferWithChangedPairRefetchesCrossRate() throws Exception {
+    // 修复轮 ③（设计 1.4.6 节：币种对变了不沿用旧值，按新建的规则重新解析）：A→C（人民币→美元）的手动行
+    // 把转入账户换成 D（日元现金）→ 交叉汇率 CNY→JPY = 1 ÷ 0.048 = 20.833333、转入金额 2083（日元 0 位）、来源 AUTO；
+    // 两腿 100.00/99.98（2083 × 0.048 = 99.984 → 99.98）、差额 −0.02 → 损益行从收益换成损失（方向变了删旧建新）
+    TestClock.set(T0);
+    P p = pWithJpyAndUsd("trfp");
+    HttpResponse<String> created =
+        post(
+            p.account(),
+            transferBody(
+                p.cash().getId(), p.usd().getId(), "100.00", DEC_29, Map.of("toAmount", "13.89")));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    String transferId = (String) readMap(created).get("id");
+    String oldFxRowId = fxRowIdOf(p.account().ledgerId(), transferId);
+
+    Map<String, Object> edited =
+        readMap(putTransfer(p, p.cash().getId(), p.jpy().getId(), transferId, "100.00", Map.of()));
+
+    assertThat(edited.get("toCurrency")).isEqualTo("JPY");
+    assertThat(edited.get("conversionRate"))
+        .as("CNY→JPY = 1 ÷ 0.048，6 位 HALF_UP")
+        .isEqualTo("20.833333");
+    assertThat(edited.get("toAmount")).as("100 × 20.833333 = 2083.3333 → 日元 0 位").isEqualTo("2083");
+    assertThat(edited.get("exchangeRateSource")).as("币种对变了、请求没带 → 自动").isEqualTo("AUTO");
+    assertThat(edited.get("toBaseAmount")).as("2083 × 0.048 = 99.984 → 99.98").isEqualTo("99.98");
+    // 损益行：方向变了删旧建新——旧的（收益 0.01）逻辑删，新的（损失 0.02）挂在 D 名下
+    Map<String, Object> newFxRow = fxRowOf(p.account().ledgerId(), transferId);
+    assertThat((String) newFxRow.get("id")).as("方向变了是新的一行").isNotEqualTo(oldFxRowId);
+    assertThat(newFxRow.get("type")).isEqualTo("EXPENSE");
+    assertThat((BigDecimal) newFxRow.get("amount"))
+        .as("100.00 − 99.98")
+        .isEqualByComparingTo("0.02");
+    assertThat(newFxRow.get("accountId")).isEqualTo(p.jpy().getId().toString());
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM transactions WHERE id = ?::uuid AND deleted_at IS NOT NULL",
+                Integer.class,
+                oldFxRowId))
+        .as("旧的收益行逻辑删除")
+        .isEqualTo(1);
+    Map<String, Object> row = transferRowInDb(p.account().ledgerId(), transferId);
+    assertThat(plainRate((String) row.get("conversion_rate"))).isEqualTo("20.833333");
+    assertThat(new BigDecimal((String) row.get("to_amount"))).isEqualByComparingTo("2083");
+    assertThat(row.get("exchange_rate_source")).isEqualTo("AUTO");
+  }
+
+  @Test
+  @DisplayName("同向编辑换了转入账户、又只改日期：损益行还是那一行、账户和日期跟着转账走（修复轮）")
+  void editingTransferSameDirectionMovesFxRowWithTheTransfer() throws Exception {
+    // 修复轮（设计 1.4.5 节的不变量：损益行挂在转账当前的转入账户名下、日期随引发它的转账）：
+    // A→C auto（收益 0.01 挂 C）→ 换转入账户 G、转入金额 14.00（同向、收益 0.80）：还是原来那一行、account_id 变 G；
+    // 再只改日期 12-29 → 12-26（那天写了 7.20，两腿不变）：金额不变也把日期跟着改
+    TestClock.set(T0);
+    P p = pWithUsd("trfq");
+    Account g = cashIn(p.account(), "现金G", "0", "USD");
+    HttpResponse<String> created =
+        post(
+            p.account(),
+            transferBody(p.cash().getId(), p.usd().getId(), "100.00", DEC_29, Map.of()));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    String transferId = (String) readMap(created).get("id");
+    String fxRowId = fxRowIdOf(p.account().ledgerId(), transferId);
+
+    readMap(
+        putTransfer(
+            p, p.cash().getId(), g.getId(), transferId, "100.00", Map.of("toAmount", "14.00")));
+
+    Map<String, Object> afterAccountMove = fxRowOf(p.account().ledgerId(), transferId);
+    assertThat((String) afterAccountMove.get("id")).as("同向编辑不删旧建新").isEqualTo(fxRowId);
+    assertThat(afterAccountMove.get("type")).isEqualTo("INCOME");
+    assertThat((BigDecimal) afterAccountMove.get("amount"))
+        .as("两腿 100.00/100.80、收益 0.80")
+        .isEqualByComparingTo("0.80");
+    assertThat(afterAccountMove.get("accountId")).as("挂在新的转入账户名下").isEqualTo(g.getId().toString());
+
+    upsertRate("USD", "CNY", LocalDate.of(2026, 12, 26), "7.20");
+    Map<String, Object> afterDateMove =
+        readMap(
+            putTransfer(
+                p,
+                p.cash().getId(),
+                g.getId(),
+                transferId,
+                "100.00",
+                Map.of("transactionDate", "2026-12-26")));
+
+    assertThat(afterDateMove.get("transactionDate")).isEqualTo("2026-12-26");
+    assertThat(afterDateMove.get("conversionRate")).as("币种对没变、手动沿用").isEqualTo("0.14");
+    assertThat(afterDateMove.get("toAmount")).isEqualTo("14.00");
+    Map<String, Object> fxRowNow =
+        jdbcTemplate.queryForMap(
+            "SELECT transaction_date::text, account_id::text, deleted_at"
+                + " FROM transactions WHERE id = ?::uuid",
+            fxRowId);
+    assertThat(fxRowNow.get("transaction_date")).as("损益行的日期跟着转账走").isEqualTo("2026-12-26");
+    assertThat(fxRowNow.get("account_id")).as("还是挂在 G 名下").isEqualTo(g.getId().toString());
+    assertThat(fxRowNow.get("deleted_at")).as("还是原来那一行、没删除").isNull();
+  }
+
   // ---------------------------------------------------------------- 造数和请求的辅助
 
   /** 一套“启用了美元的账本”：账本 P（人民币本位币，启用 {CNY, USD}）、现金账户 A（人民币、期初 1000）、C（美元、期初 500）、支出分类。 */
@@ -848,6 +1027,15 @@ class TransferCrossCurrencyIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> response = http.get(txPath(owner.ledgerId(), fxRowId), owner.token());
     assertThat(response.statusCode()).isEqualTo(200);
     return readMap(response);
+  }
+
+  /** 库里转账行的三条（汇率削尾零、金额数值比较——修复轮的用例核“库里和响应一致”用）。 */
+  private Map<String, Object> transferRowInDb(UUID ledgerId, String transferId) {
+    return jdbcTemplate.queryForMap(
+        "SELECT conversion_rate::text, to_amount::text, exchange_rate_source::text"
+            + " FROM transactions WHERE id = ?::uuid AND ledger_id = ?::uuid",
+        transferId,
+        ledgerId.toString());
   }
 
   /** 按转账找损益行并读它的字段：断言“生成的损益行长什么样”的用例用（直接对着库查，含空列）。 */

@@ -457,10 +457,10 @@ public class TransactionService {
    * 改的是同一个实例），{@code copyOfBefore} 的副本只用来比引用。
    *
    * <p>跨币种转账的编辑（F-005 设计 1.4.5、1.4.6 节）：带 {@code conversionRate}、{@code toAmount}
-   * 中的任何一个按手动（都给以转入金额为准）， 两个都没带保持原来源——自动的按新日期重取交叉汇率、转入金额回默认值；手动的沿用库里的两条值、只重算两腿的本位币金额。
-   * 整行重算之后损益行跟着联动（同一个事务里，见 {@link #record}）。 {@code restoreAutoRate} 对转账是 {@code
-   * UNEXPECTED}（恢复自动汇率是编辑外币消费的；补充说明第 9 条）； {@code source = FX_GAIN_LOSS} 的行在这里被 {@code
-   * TXN_FX_NOT_EDITABLE} 拦下（类型不能改的检查之后、加锁之前）。
+   * 中的任何一个按手动（都给以转入金额为准）， 两个都没带时币种对没变才保持原来源——自动的按新日期重取交叉汇率、转入金额回默认值；手动的沿用库里的两条值、只重算两腿的本位币金额；
+   * 币种对变了（转出或转入账户换成不同币种的账户）不沿用旧值，按新建的规则重新解析（重取交叉汇率、转入金额回默认、来源自动）。 整行重算之后损益行跟着联动（同一个事务里，见 {@link
+   * #record}）。 {@code restoreAutoRate} 对转账是 {@code UNEXPECTED}（恢复自动汇率是编辑外币消费的；补充说明第 9 条）； {@code
+   * source = FX_GAIN_LOSS} 的行在这里被 {@code TXN_FX_NOT_EDITABLE} 拦下（类型不能改的检查之后、加锁之前）。
    *
    * @param userId 当前的用户
    * @param ledgerId 归属的账本，从路径里取
@@ -535,7 +535,8 @@ public class TransactionService {
                   accountCurrency,
                   toCurrency,
                   ledger.baseCurrency(),
-                  request.transactionDate());
+                  request.transactionDate(),
+                  transferPairChanged(transaction, locked, accountCurrency, toCurrency));
     } else {
       checkCurrencyAllowed(currency, accountCurrency, ledger.enabledCurrencies());
       // 收入支出编辑不代建手续费（需求 25）；同币种的行也不认汇率三件套（照新建的字段集）
@@ -1078,11 +1079,23 @@ public class TransactionService {
         toExchangeRate);
   }
 
+  /** 转账的两个账户的币种对改了没有（设计 1.4.6 节）：转出或转入任一账户换成不同币种的账户就是变了—— 旧的手动汇率和转入金额属于旧的币种对，变了就不沿用、按新建的规则重新解析。 */
+  private boolean transferPairChanged(
+      Transaction existing, List<Account> locked, String newFromCurrency, String newToCurrency) {
+    String fromCurrency = lockedById(locked, existing.getAccountId()).getCurrencyCode();
+    String toCurrency =
+        existing.getToAccountId().map(id -> lockedById(locked, id).getCurrencyCode()).orElseThrow();
+    return !fromCurrency.equals(newFromCurrency) || !toCurrency.equals(newToCurrency);
+  }
+
   /**
-   * 编辑跨币种转账时两条腿和转出→转入汇率的取值（补充说明第三节）：请求带了 {@code conversionRate}、 {@code toAmount}
-   * 中的任何一个，照新建的后三行按手动处理；两个都没带时保持原来源—— 原来是自动的按（可能改过的）日期重取交叉汇率、转入金额回默认值；原来是手动的沿用库里的 {@code
-   * conversionRate} 和 {@code toAmount}（削掉列补的尾零再沿用，防 {@code checkAmountScale} 把补齐 4 位的列值误判超限），
-   * 只重算两腿的本位币金额。两腿到本位币的汇率都按新日期重取。
+   * 编辑跨币种转账时两条腿和转出→转入汇率的取值（补充说明第三节；设计 1.4.6 节的“币种对变了按新建的规则重新解析”）： 请求带了 {@code
+   * conversionRate}、{@code toAmount} 中的任何一个，照新建的后三行按手动处理（带了就按带的，币种对变没变不影响）；
+   * 两个都没带时——币种对没变才保持原来源：原来是自动的按（可能改过的）日期重取交叉汇率、转入金额回默认值； 原来是手动的沿用库里的 {@code conversionRate} 和
+   * {@code toAmount}（削掉列补的尾零再沿用，防 {@code checkAmountScale} 把补齐 4 位的列值误判超限），只重算两腿的本位币金额。
+   * 币种对变了（转出或转入账户换成不同币种的账户）时旧值属于旧的币种对、不沿用，落到按日期重取的那条——按新币种对重取交叉汇率、 转入金额回默认值、来源改自动。两腿到本位币的汇率都按新日期重取。
+   *
+   * @param pairChanged 转出、转入两个账户的币种对和原来的是否不同（设计 1.4.6 节：变了不沿用旧值）
    */
   private ResolvedTransfer resolveTransferForUpdate(
       RecordTransactionRequest request,
@@ -1091,14 +1104,17 @@ public class TransactionService {
       String fromCurrency,
       String toCurrency,
       String baseCurrency,
-      LocalDate date) {
+      LocalDate date,
+      boolean pairChanged) {
     BigDecimal exchangeRate = rateToBaseOrThrow(fromCurrency, baseCurrency, date);
     BigDecimal toExchangeRate = rateToBaseOrThrow(toCurrency, baseCurrency, date);
     int toCurrencyDecimals = currencies.decimalsOf(toCurrency);
     if (request.conversionRate() == null
         && request.toAmount() == null
+        && !pairChanged
         && existing.getExchangeRateSource() == ExchangeRateSource.MANUAL) {
-      // 手动的按新日期不重取（需求 28 的转账版）：沿用库里的两条值、只重算两腿的本位币金额
+      // 手动的按新日期不重取（需求 28 的转账版）：沿用库里的两条值、只重算两腿的本位币金额；
+      // 只在币种对没变时适用——变了旧值就没有意义（设计 1.4.6 节），落到下面按日期重取的那条
       return new ResolvedTransfer(
           exchangeRate,
           normalized(existing.getConversionRate().orElseThrow()),

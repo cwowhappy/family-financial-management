@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -27,6 +28,9 @@ import org.springframework.stereotype.Component;
  * {@link #lockTargetCategory} 在保存任何一行之前被调，转账没有用户选的分类，这一次 {@code findAllForUpdate} 只有它一个标识；
  * 查不到（被合并或删除了）是空， {@link #apply} 在锁之后经 {@link PresetCategoryLocator#createFromTemplate} 补建。损益行不过
  * {@code policy.checkForRecord}（分类可能隐藏： 系统代建的行不受“分类要状态正常”那条限制），金额按本位币的小数位构造保证。
+ *
+ * <p>并发的两次补建撞唯一索引时后一个请求是 500（事务整体回滚，客户端重试自愈）：窗口是“预置分类被物理删除之后、 同一个账本的两笔跨币种转账并发地补建它”，很窄，M1 不处理（照
+ * {@link PresetCategoryLocator} 类注释的口径）。
  */
 @Component
 public class FxGainLossLinker {
@@ -130,8 +134,12 @@ public class FxGainLossLinker {
       return;
     }
     if (existing.getType() == target.get().type()) {
-      // 同向：金额变了才 change（类型不变；传它自己的分类，金额、账户、日期、成员随转账，来源照旧、汇率 1，TRF-I09 ①）
-      if (existing.getAmount().amount().compareTo(target.get().amount()) != 0) {
+      // 同向：金额变了才改金额；账户、日期、成员跟着转账走——设计 1.4.5 节的不变量是“损益行挂在转账当前的
+      // 转入账户名下、日期随引发它的转账”，转账换了转入账户或改了日期时即使金额不变也要跟着改（评审修复 2 的用例钉住）
+      if (existing.getAmount().amount().compareTo(target.get().amount()) != 0
+          || !existing.getAccountId().equals(toAccountId)
+          || !existing.getTransactionDate().equals(transactionDate)
+          || !Objects.equals(existing.getMemberProfileId().orElse(null), memberProfileId)) {
         existing.change(
             existing.getType(),
             new Money(target.get().amount(), toLegBase.currency()),
@@ -147,7 +155,7 @@ public class FxGainLossLinker {
             null,
             null,
             null,
-            existing.getCategoryId().orElseThrow(),
+            existing.getCategoryId().orElseThrow(() -> new IllegalStateException("汇兑损益行没有分类：数据异常")),
             lockedTargetCategory.map(Category::isPrincipalFlow).orElse(false),
             memberProfileId,
             null,
@@ -190,7 +198,10 @@ public class FxGainLossLinker {
         });
   }
 
-  /** 建一行损益：币种是账本的本位币（两腿的本位币金额的币种）、{@code createdBy} 空（系统生成）、不过策略检查（分类可能隐藏）。 */
+  /**
+   * 建一行损益：币种是账本的本位币（两腿的本位币金额的币种）、{@code createdBy} 空（系统生成）、不过策略检查（分类可能隐藏）。 分类查不到时在这里按预置行补建——
+   * 并发的两次补建撞唯一索引时后一个请求 500（事务整体回滚、重试自愈），窗口见类注释。
+   */
   private Transaction buildRow(
       UUID ledgerId,
       FxSettlementDomainService.FxSettlement target,
