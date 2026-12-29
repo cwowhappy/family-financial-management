@@ -602,6 +602,31 @@ describe("转账表单的跨币种（F-005 WEB-U63）", () => {
     expect(screen.getByText("预计的汇兑损益：损失 11.25")).toBeInTheDocument();
   });
 
+  it("两条腿折算的本位币金额相等（C→A：美元转人民币 100、转入 720.00）：显示“不产生汇兑损益”，没有收益或损失的字样（补充说明第二节第 4 条）", async () => {
+    stubWebU63Rates();
+    const user = userEvent.setup();
+    renderForm(
+      theForm({ accounts: theFxAccounts(), defaults: theFxDefaults() }),
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+    await waitCurrenciesLoaded();
+    await chooseOption(user, "转出账户", "C");
+    await chooseOption(user, "转入账户", "A");
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "100");
+
+    // 转出腿 100.00 × 7.20 = 720.00，转入腿就是 720.00 人民币：差额恰为 0
+    await waitFor(() =>
+      expect(screen.getByLabelText("转入金额")).toHaveValue("720.00"),
+    );
+    expect(
+      screen.getByText("两条腿折算本位币 720.00 / 720.00"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("不产生汇兑损益")).toBeInTheDocument();
+    expect(screen.queryByText(/收益 \d/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/损失 \d/)).not.toBeInTheDocument();
+  });
+
   it("取不到（NONE）且汇率、转入金额都空：显示那句说明、提交按钮禁用；手填汇率后能提交、转入金额跟着算出（WEB-U63、需求第 37 条）", async () => {
     stubRates([
       ["2026-12-28", "CNY", "USD", "NONE"],
