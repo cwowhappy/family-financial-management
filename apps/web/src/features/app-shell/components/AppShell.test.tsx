@@ -124,7 +124,7 @@ describe("应用外壳", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("页头有产品名、六个导航项和账本的名称（F-004 WEB-U01）", () => {
+  it("页头有产品名、七个导航项和账本的名称（F-004 WEB-U01、F-005 WEB-U47）", () => {
     const { ui } = singleLedgerShell();
     renderShell(ui);
 
@@ -147,6 +147,11 @@ describe("应用外壳", () => {
       "href",
       "/settings/categories",
     );
+    // F-005 起有账本设置页：导航在“分类与标签”之后多一项“账本设置”（设计 4.1）
+    expect(screen.getByRole("link", { name: "账本设置" })).toHaveAttribute(
+      "href",
+      "/settings/ledger",
+    );
     // F-004 起有家庭页：导航在“分类与标签”之后多一项“家庭”（设计 4.1）。
     // /family 这个路由到 Task 13 才有，这个任务里点它是 404，这是预期的
     expect(screen.getByRole("link", { name: "家庭" })).toHaveAttribute(
@@ -157,7 +162,7 @@ describe("应用外壳", () => {
       "href",
       "/settings/account",
     );
-    // 导航的顺序：首页、流水、账户、分类与标签、家庭、设置（设计 4.1）
+    // 导航的顺序：首页、流水、账户、分类与标签、账本设置、家庭、设置（设计 4.1）
     const navLinks = Array.from(
       screen.getByRole("navigation").querySelectorAll("a"),
     );
@@ -166,6 +171,7 @@ describe("应用外壳", () => {
       "流水",
       "账户",
       "分类与标签",
+      "账本设置",
       "家庭",
       "设置",
     ]);
@@ -186,6 +192,40 @@ describe("应用外壳", () => {
       "href",
       "/settings/categories",
     );
+  });
+
+  it("WEB-U47：导航在分类与标签后面有账本设置（指向 /settings/ledger），再后面是家庭和设置，共七项", () => {
+    const { ui } = singleLedgerShell();
+    renderShell(ui);
+
+    const navLinks = Array.from(
+      screen.getByRole("navigation").querySelectorAll("a"),
+    );
+    const labels = navLinks.map((link) => link.textContent);
+    expect(labels).toHaveLength(7);
+    expect(labels.indexOf("账本设置")).toBe(labels.indexOf("分类与标签") + 1);
+    expect(labels.indexOf("家庭")).toBe(labels.indexOf("账本设置") + 1);
+    expect(screen.getByRole("link", { name: "账本设置" })).toHaveAttribute(
+      "href",
+      "/settings/ledger",
+    );
+  });
+
+  it("WEB-U66：页头只有账本名称，没有本位币的文字", () => {
+    const ledger = aLedger({ enabledCurrencies: ["CNY", "USD"] });
+    renderShell(
+      <AppShell
+        user={aUser()}
+        ledger={ledger}
+        ledgers={[aLedgerItem(ledger)]}
+        fellBackToPersonal={false}
+      >
+        <p>页面内容</p>
+      </AppShell>,
+    );
+
+    expect(screen.getByText("我的账本")).toBeInTheDocument();
+    expect(screen.queryByText(/本位币/)).not.toBeInTheDocument();
   });
 
   it("把当前账本交给子组件的客户端组件", () => {
