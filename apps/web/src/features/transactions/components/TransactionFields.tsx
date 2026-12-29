@@ -11,7 +11,7 @@ import {
 } from "@/features/categories/category-tree";
 import { decimalsOf } from "@/features/currency/api";
 import { sortProfilesByName } from "@/features/family/profile-sort";
-import { amountRulesForDecimals } from "@/lib/amount-rules";
+import { amountRulesForDecimals, decimalPlacesOf } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
   AccountResponse,
@@ -156,12 +156,6 @@ export function settledAmountRules(decimals: number, currencyName?: string) {
 
 /** 汇率的写法（需求第 40 条）：正数、普通记法；负号在这里就拦下。 */
 const RATE_PATTERN = /^\d+(\.\d+)?$/;
-
-/** 小数位的位数（没有小数点是 0）。 */
-function decimalPlacesOf(value: string): number {
-  const dot = value.indexOf(".");
-  return dot < 0 ? 0 : value.length - dot - 1;
-}
 
 /**
  * 汇率的校验（F-005 设计 4.3、WEB-U56）：非必填——取不到自动汇率时由接口的

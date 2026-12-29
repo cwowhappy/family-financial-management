@@ -1,22 +1,14 @@
 "use client";
 
-import { Alert, Button, Flex, Form, Input, Select, Tag } from "antd";
-import Decimal from "decimal.js";
+import { Alert, Button, Form, Input, Select } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import styles from "@/components/form.module.css";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
-import {
-  currencyNameOf,
-  decimalsOf,
-  useCurrencies,
-  useExchangeRate,
-} from "@/features/currency/api";
 import { TRANSACTION_TYPE_NAMES } from "@/features/transactions/transaction-type-names";
 import { plainAmount } from "@/lib/amount-rules";
 import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
-import { formatAmount } from "@/lib/format-amount";
 import { safeNextPath } from "@/lib/routing";
 import { useFormSubmit } from "@/lib/use-form-submit";
 import type {
@@ -35,18 +27,18 @@ import {
   memberProfileOptions,
   accountOptions,
   convertedAmountOf,
-  exchangeRateRules,
-  settledAmountRules,
   transactionDateRules,
-  TRANSACTION_DATE_PATTERN,
   TRANSACTION_FIELDS,
   type TransactionFormBody,
   type TransactionFormValues,
   withCurrentOption,
 } from "./TransactionFields";
-
-/** 取不到自动汇率时的提示（WEB-U56 的原文）。 */
-const NO_RATE_MESSAGE = "取不到这一天的自动汇率，可以手动填写或稍后重试";
+import {
+  FxRateFields,
+  NO_RATE_MESSAGE,
+  SameNonBaseResult,
+} from "./FxRateFields";
+import { accountCurrencyOf, useFxFields } from "./useFxFields";
 
 /**
  * 编辑已有的一笔流水（设计 4.2、FS-TXN-06）：类型是禁用的控件（接口也不允许
@@ -74,7 +66,8 @@ const NO_RATE_MESSAGE = "取不到这一天的自动汇率，可以手动填写�
  * 时按新日期重新查汇率：自动来源（或正在恢复）的行汇率输入框换成新带出的
  * 值、实扣回新的默认值，手动的保持不变、只重算折算（WEB-U62）。换了账户或
  * 币种（币种对变了）就把两个输入框清空让服务端按新币种对重新解析、来源标
- * “自动”。转账的编辑不碰这些字段（跨币种的转账表单随 Task 11 做）。
+ * “自动”。转账的编辑不碰这些字段（跨币种的转账表单随 Task 11 做）。币种对
+ * 的推导、查询和共用的字段在 useFxFields / FxRateFields（评审重要 2 的抽取）。
  *
  * 这一笔现在用的账户或分类即使后来不可用了（归档、隐藏），也保留为选中的
  * 选项、提交时原样带回（需求第 40 条：接口只检查改动过的引用）。提交成功后
@@ -109,8 +102,6 @@ export function TransactionForm({
   // 交易日期被改过：挂载那次取数（原始日期）不覆盖预填，改过日期之后的每次
   // 重取都刷输入框——改回原值时也一样刷（评审轻微 1）
   const [dateEdited, setDateEdited] = useState(false);
-  // 币种的名称和小数位来自清单的缓存（F-005 设计 4.10）
-  useCurrencies();
 
   const isTransfer = transaction.type === "TRANSFER";
   const cashOptions = accountOptions(accounts);
@@ -149,12 +140,11 @@ export function TransactionForm({
         )
       : undefined;
 
-  // 多币种的账本（启用清单多于一项）才有“币种”这一项（需求第 51 条）
-  const multiCurrency = ledger.enabledCurrencies.length > 1;
-  const base = ledger.baseCurrency;
-  // 账户的币种：账户不在选项里（已归档）时兜底本位币
-  const currencyOf = (id?: string) =>
-    accounts.find((account) => account.id === id)?.currency ?? base;
+  // 币种缺省这一笔的币种（没有就按账户币种，需求第 21 条）
+  const initialCurrency = !isTransfer
+    ? (transaction.currency ??
+      accountCurrencyOf(accounts, ledger.baseCurrency, transaction.accountId))
+    : "";
 
   const initialValues: TransactionFormValues = {
     type: transaction.type,
@@ -172,12 +162,9 @@ export function TransactionForm({
         : undefined,
     transactionDate: transaction.transactionDate,
     note: transaction.note ?? undefined,
-    // 多币种的预填（F-005）：币种缺省这一笔的币种（没有就按账户币种），汇率
-    // 预填去尾零的写法，实扣原样预填（接口按账户币种的小数位输出，本来就能
-    // 过校验；转账不碰这些字段，Task 11 再做）
-    currency: !isTransfer
-      ? (transaction.currency ?? currencyOf(transaction.accountId))
-      : undefined,
+    // 多币种的预填（F-005）：汇率预填去尾零的写法，实扣原样预填（接口按账户
+    // 币种的小数位输出，本来就能过校验；转账不碰这些字段，Task 11 再做）
+    currency: !isTransfer ? initialCurrency : undefined,
     exchangeRate:
       !isTransfer && transaction.exchangeRate
         ? plainAmount(transaction.exchangeRate)
@@ -187,59 +174,23 @@ export function TransactionForm({
       : undefined,
   };
 
-  // 下拉用到的字段的当前值（挂在 preserve 上，初值由 initialValues 兜底）
-  const watchedAccountId = Form.useWatch("accountId", { form, preserve: true });
-  const watchedCurrency = Form.useWatch("currency", { form, preserve: true });
-  const watchedAmount = Form.useWatch("amount", { form, preserve: true });
-  const watchedRate = Form.useWatch("exchangeRate", { form, preserve: true });
-  const watchedDate =
-    Form.useWatch("transactionDate", { form, preserve: true }) ??
-    initialValues.transactionDate;
-
-  // 多币种的推导（F-005 设计 1.4.6）：cur 是交易币种（缺省这一笔的币种），
-  // ac 是账户币种；转账没有这些字段
-  const cur =
-    !isTransfer && multiCurrency
-      ? (watchedCurrency ??
-        transaction.currency ??
-        currencyOf(transaction.accountId))
-      : undefined;
-  const ac = !isTransfer
-    ? currencyOf(watchedAccountId ?? transaction.accountId)
-    : undefined;
-  const isForeignSpend = cur !== undefined && ac !== undefined && cur !== ac;
-  // 同币种、账户币种不是本位币（需求第 26 条）：取不到折算的汇率不能保存
-  const isSameNonBase =
-    cur !== undefined && ac !== undefined && cur === ac && ac !== base;
-  const sourceIsManual = transaction.exchangeRateSource === "MANUAL";
-  // 交易日期的格式合法才按日期查汇率（transactionDateRules 的正则）
-  const dateIsWellFormed = TRANSACTION_DATE_PATTERN.test(watchedDate);
-
-  // 外币消费的汇率（设计 4.10）：键含日期和币种对，改日期自动重查
-  const fxQuery =
-    isForeignSpend && dateIsWellFormed
-      ? { ledgerId: ledger.id, date: watchedDate, source: cur, target: ac }
-      : null;
-  const fxQueryResult = useExchangeRate(fxQuery);
-
-  // 同币种非本位币的折算汇率：账户币种 → 本位币（需求第 26 条）
-  const baseQuery =
-    isSameNonBase && dateIsWellFormed
-      ? { ledgerId: ledger.id, date: watchedDate, source: ac, target: base }
-      : null;
-  const baseQueryResult = useExchangeRate(baseQuery);
-
-  // 折算金额（外币消费）：原币 × 输入框里的汇率按账户币种舍入（需求第 39 条）
-  const converted =
-    isForeignSpend && ac !== undefined
-      ? convertedAmountOf(watchedAmount, watchedRate, ac)
-      : null;
+  // 币种对的推导、两个汇率查询、折算和币种选项（多币种联动的共用部分）；
+  // 转账的编辑（active=false）没有币种对、不挂查询
+  const fx = useFxFields({
+    ledger,
+    accounts,
+    form,
+    active: !isTransfer,
+    initialCurrency,
+    initialAccountId: transaction.accountId,
+    initialDate: transaction.transactionDate,
+  });
 
   // 按日期重取的自动汇率到手时刷新输入框：自动来源（或正在恢复）且用户没改
   // 过汇率的行才覆盖；挂载时原始日期的那次取数不覆盖（保持这一笔的预填），
   // 改了日期才刷——改回原值时也刷（WEB-U62、评审轻微 1）
   useEffect(() => {
-    if (!isForeignSpend || ac === undefined) {
+    if (!fx.isForeignSpend || fx.ac === undefined) {
       return;
     }
     if (!(restoring || transaction.exchangeRateSource === "AUTO")) {
@@ -248,7 +199,7 @@ export function TransactionForm({
     if (rateEdited) {
       return;
     }
-    const data = fxQueryResult.data;
+    const data = fx.fxQueryResult.data;
     if (!data || data.basis === "NONE" || !data.rate) {
       return;
     }
@@ -260,54 +211,30 @@ export function TransactionForm({
       return;
     }
     form.setFieldValue("exchangeRate", plainAmount(data.rate));
-    const defaultSettled = convertedAmountOf(watchedAmount, data.rate, ac);
+    const defaultSettled = convertedAmountOf(
+      fx.watchedAmount,
+      data.rate,
+      fx.ac,
+    );
     if (defaultSettled !== null) {
       form.setFieldValue("settledAmount", defaultSettled);
     }
   }, [
     form,
-    fxQueryResult.data,
-    isForeignSpend,
-    ac,
+    fx.fxQueryResult.data,
+    fx.isForeignSpend,
+    fx.ac,
+    fx.watchedAmount,
     rateEdited,
     restoring,
     dateEdited,
-    watchedAmount,
     transaction.exchangeRateSource,
     transaction.transactionDate,
   ]);
 
-  // 同币种非本位币的本位币折算（需求第 26 条）：取不到不能保存，不提供手动汇率
-  const baseConverted =
-    isSameNonBase && cur !== undefined
-      ? convertedAmountOf(
-          watchedAmount,
-          baseQueryResult.data?.rate ?? undefined,
-          base,
-        )
-      : null;
-  // 需求第 26 条的禁用只留给“取不到汇率”：金额本身没填好时保存会被金额的
-  // 校验拦下，不抢在它前面把按钮禁掉（禁用的原因让用户看得懂，评审轻微 3
-  // 的收窄口径）
-  const amountIsParsable = (() => {
-    if (!watchedAmount) {
-      return false;
-    }
-    let parsed: Decimal;
-    try {
-      parsed = new Decimal(watchedAmount);
-    } catch {
-      return false;
-    }
-    return parsed.isFinite() && parsed.gt(0);
-  })();
-  const cannotSaveWithoutRate =
-    isSameNonBase && amountIsParsable && baseConverted === null;
-
   /** 币种对变了（换账户、换币种）：旧币种对的汇率和实扣没有意义，清空让服务端重新解析。 */
-  const resetRateFields = () => {
-    form.setFieldValue("exchangeRate", undefined);
-    form.setFieldValue("settledAmount", undefined);
+  const resetFxRateFields = () => {
+    fx.resetRateFields();
     setRateEdited(false);
     setSettledEdited(false);
     setRestoring(false);
@@ -321,10 +248,14 @@ export function TransactionForm({
     setRateEdited(false);
     setSettledEdited(false);
     // useExchangeRate 已经在查当前日期的汇率，直接用它
-    const data = fxQueryResult.data;
-    if (data && data.basis !== "NONE" && data.rate && ac !== undefined) {
+    const data = fx.fxQueryResult.data;
+    if (data && data.basis !== "NONE" && data.rate && fx.ac !== undefined) {
       form.setFieldValue("exchangeRate", plainAmount(data.rate));
-      const defaultSettled = convertedAmountOf(watchedAmount, data.rate, ac);
+      const defaultSettled = convertedAmountOf(
+        fx.watchedAmount,
+        data.rate,
+        fx.ac,
+      );
       if (defaultSettled !== null) {
         form.setFieldValue("settledAmount", defaultSettled);
       }
@@ -366,10 +297,10 @@ export function TransactionForm({
       // currency（同记一笔）；外币消费且没在恢复时，只带用户改过的输入框——
       // 预填的自动汇率带上就变成手动的了，自动来源改日期后的实扣由服务端按
       // 新汇率回默认值；正在恢复时带 restoreAutoRate、汇率和实扣都不带
-      if (!isTransfer && multiCurrency && values.currency) {
+      if (!isTransfer && fx.multiCurrency && values.currency) {
         body.currency = values.currency;
       }
-      if (isForeignSpend) {
+      if (fx.isForeignSpend) {
         if (restoring) {
           body.restoreAutoRate = true;
         } else {
@@ -397,17 +328,11 @@ export function TransactionForm({
     },
   });
 
-  // 币种的选项：启用清单，文案是币种名加代码，字典里没有的只显示代码（WEB-U53）
-  const currencyOptions = ledger.enabledCurrencies.map((code) => {
-    const name = currencyNameOf(code);
-    return { value: code, label: name ? `${name} ${code}` : code };
-  });
-
   // 汇率来源的标记：正在恢复或本来就是自动的标“自动”，用户改过（或这一笔
   // 本来就是手动来源）的标“手动”
   const rateTagLabel = restoring
     ? "自动"
-    : rateEdited || sourceIsManual
+    : rateEdited || transaction.exchangeRateSource === "MANUAL"
       ? "手动"
       : "自动";
 
@@ -429,12 +354,20 @@ export function TransactionForm({
         onValuesChange={(changed) => {
           // 换了账户：币种重置成新账户的币种；币种对变了，汇率和实扣清空让
           // 服务端按新币种对重新解析、来源标“自动”（设计 1.4.6 末尾）
-          if (!isTransfer && multiCurrency && changed.accountId !== undefined) {
-            form.setFieldValue("currency", currencyOf(changed.accountId));
-            resetRateFields();
+          if (
+            !isTransfer &&
+            fx.multiCurrency &&
+            changed.accountId !== undefined
+          ) {
+            form.setFieldValue("currency", fx.currencyOf(changed.accountId));
+            resetFxRateFields();
           }
-          if (!isTransfer && multiCurrency && changed.currency !== undefined) {
-            resetRateFields();
+          if (
+            !isTransfer &&
+            fx.multiCurrency &&
+            changed.currency !== undefined
+          ) {
+            resetFxRateFields();
             if (form.getFieldValue("amount")) {
               form.validateFields(["amount"]);
             }
@@ -448,21 +381,20 @@ export function TransactionForm({
               (restoring || transaction.exchangeRateSource === "AUTO") &&
               !rateEdited
             ) {
-              form.setFieldValue("exchangeRate", undefined);
-              form.setFieldValue("settledAmount", undefined);
+              fx.resetRateFields();
             }
           }
           // 改了金额：实扣的默认值跟着折算变（外币消费的行）
           if (
             !isTransfer &&
             changed.amount !== undefined &&
-            isForeignSpend &&
-            ac !== undefined
+            fx.isForeignSpend &&
+            fx.ac !== undefined
           ) {
             const defaultSettled = convertedAmountOf(
               changed.amount,
-              watchedRate,
-              ac,
+              fx.watchedRate,
+              fx.ac,
             );
             if (defaultSettled !== null) {
               form.setFieldValue("settledAmount", defaultSettled);
@@ -472,11 +404,11 @@ export function TransactionForm({
           if (!isTransfer && changed.exchangeRate !== undefined) {
             setRateEdited(true);
             setRestoring(false);
-            if (isForeignSpend && ac !== undefined) {
+            if (fx.isForeignSpend && fx.ac !== undefined) {
               const defaultSettled = convertedAmountOf(
-                watchedAmount,
+                fx.watchedAmount,
                 changed.exchangeRate,
-                ac,
+                fx.ac,
               );
               if (defaultSettled !== null) {
                 form.setFieldValue("settledAmount", defaultSettled);
@@ -552,13 +484,13 @@ export function TransactionForm({
               <AccountSelect options={fromOptions} />
             </Form.Item>
             {/* 多币种的账本才有“币种”这一项，预填这一笔的币种（WEB-U53） */}
-            {multiCurrency && (
+            {fx.multiCurrency && (
               <Form.Item
                 name="currency"
                 label="币种"
                 rules={[{ required: true, message: "请选择币种" }]}
               >
-                <Select options={currencyOptions} virtual={false} />
+                <Select options={fx.currencyOptions} virtual={false} />
               </Form.Item>
             )}
             {/* 家庭账本（给了成员档案）才有这一项，必选；转账没有（WEB-U38） */}
@@ -577,57 +509,33 @@ export function TransactionForm({
             取不到自动汇率（NONE 或请求失败）的提示只给需要自动值的行（恢复中
             或自动来源）——手动来源的行汇率已经手填，这句提示是噪音（评审
             轻微 2 的收窄口径） */}
-        {isForeignSpend && ac !== undefined && (
+        {fx.isForeignSpend && fx.ac !== undefined && (
           <>
             {(restoring || transaction.exchangeRateSource === "AUTO") &&
-              (fxQueryResult.data?.basis === "NONE" ||
-                fxQueryResult.isError) && (
+              (fx.fxQueryResult.data?.basis === "NONE" ||
+                fx.fxQueryResult.isError) && (
                 <Alert type="warning" showIcon title={NO_RATE_MESSAGE} />
               )}
-            <Form.Item
-              name="exchangeRate"
-              label="汇率"
-              rules={exchangeRateRules()}
-              validateFirst
-              extra={
-                converted !== null &&
-                `折算金额 ${formatAmount(converted, { decimals: decimalsOf(ac) })}`
+            <FxRateFields
+              accountCurrency={fx.ac}
+              converted={fx.converted}
+              rateTagLabel={rateTagLabel}
+              suffixExtra={
+                /* 恢复按钮只在手动来源时挂载；正在恢复期间藏起来。suffix 属性
+                    本身不切换，内部子元素的条件挂载不换输入框的节点，是安全的
+                    ——要避免的是把 suffix/prefix 属性在“有元素”和“没有”之间
+                    切换，那才会换掉输入框的 DOM 结构（丢焦点、丢输入） */
+                transaction.exchangeRateSource === "MANUAL" ? (
+                  <Button
+                    size="small"
+                    style={restoring ? { display: "none" } : undefined}
+                    onClick={restoreAutoRate}
+                  >
+                    恢复自动汇率
+                  </Button>
+                ) : null
               }
-            >
-              <Input
-                placeholder="按交易日期自动带出，可手填"
-                aria-describedby="exchange-rate-source"
-                suffix={
-                  <Flex align="center" gap={4}>
-                    {/* 来源 Tag 挂着无障碍描述的锚点（aria-describedby 指向
-                        它，读屏器念得出“自动/手动”） */}
-                    <Tag id="exchange-rate-source">{rateTagLabel}</Tag>
-                    {/* 恢复按钮只在手动来源时挂载；正在恢复期间藏起来。
-                        suffix 属性本身不切换，内部子元素的条件挂载不换输入框
-                        的节点，是安全的——要避免的是把 suffix/prefix 属性在
-                        “有元素”和“没有”之间切换，那才会换掉输入框的 DOM
-                        结构（打到一半丢焦点、丢输入） */}
-                    {sourceIsManual && (
-                      <Button
-                        size="small"
-                        style={restoring ? { display: "none" } : undefined}
-                        onClick={restoreAutoRate}
-                      >
-                        恢复自动汇率
-                      </Button>
-                    )}
-                  </Flex>
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              name="settledAmount"
-              label="实际扣款金额"
-              rules={settledAmountRules(decimalsOf(ac), currencyNameOf(ac))}
-              validateFirst
-            >
-              <Input />
-            </Form.Item>
+            />
           </>
         )}
         <Form.Item
@@ -646,26 +554,21 @@ export function TransactionForm({
         </Form.Item>
         {/* 同币种、账户币种不是本位币（需求第 26 条）：按自动汇率折算出本位币
             金额，取不到时不能保存——这个情形不提供手动汇率 */}
-        {isSameNonBase && baseConverted !== null && (
-          <div className={styles.hint}>
-            {`折算金额 ${formatAmount(baseConverted, { decimals: decimalsOf(base) })}`}
-          </div>
+        {fx.isSameNonBase && (
+          <SameNonBaseResult
+            baseCurrency={fx.base}
+            baseConverted={fx.baseConverted}
+            rateUnavailable={
+              fx.baseQueryResult.data?.basis === "NONE" ||
+              fx.baseQueryResult.isError
+            }
+          />
         )}
-        {isSameNonBase &&
-          (baseQueryResult.data?.basis === "NONE" ||
-            baseQueryResult.isError) && (
-            <Alert
-              type="warning"
-              showIcon
-              title={NO_RATE_MESSAGE}
-              className={styles.hint}
-            />
-          )}
         <Button
           type="primary"
           htmlType="submit"
           loading={pending}
-          disabled={pending || cannotSaveWithoutRate}
+          disabled={pending || fx.cannotSaveWithoutRate}
         >
           保存
         </Button>

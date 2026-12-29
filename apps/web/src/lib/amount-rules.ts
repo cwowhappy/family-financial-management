@@ -64,8 +64,8 @@ function integerPartOf(value: string): string {
   return value.replace(/^-/, "").split(".")[0];
 }
 
-/** 小数位的位数（没有小数点是 0）。 */
-function decimalPlacesOf(value: string): number {
+/** 小数位的位数（没有小数点是 0）；金额的规则和汇率的校验共用这一份。 */
+export function decimalPlacesOf(value: string): number {
   const dot = value.indexOf(".");
   return dot < 0 ? 0 : value.length - dot - 1;
 }
