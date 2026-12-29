@@ -7,17 +7,21 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
-import { ApiError } from "@/lib/api-client";
+import { apiClient, ApiError } from "@/lib/api-client";
 import type {
+  ExchangeRateResponse,
   LedgerResponse,
   TransactionDefaultsResponse,
   TransactionResponse,
 } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { decimalsOf } from "../../currency/api";
 import { recordTransaction } from "../api";
 import { aCategory, aTransaction } from "../test-fixtures";
 import { RecordTransactionForm } from "./RecordTransactionForm";
@@ -30,9 +34,19 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 // 接口的调用一律用替身，不访问真实的接口服务（测试规范第 3 章第 7 条）
 vi.mock("../api", () => ({ recordTransaction: vi.fn() }));
 
-// “今天”固定到 2026-12-28（WEB-U05：日期默认按账本的时区算）
+// 币种清单和汇率走 TanStack Query（F-005）：替身在 apiClient 这一层，真实的
+// fetchCurrencies/useCurrencies/useExchangeRate 参与取数，decimalsOf 等同步
+// 助手读到的就是真实清单（照账户表单测试的写法）
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
+// “今天”固定到 2026-12-28（WEB-U05：日期默认按账本的时区算）；多币种的用例
+// 在各自的 beforeEach 里改成 2026-12-29（WEB-U54 的交易日期）
+const clock = vi.hoisted(() => ({ today: "2026-12-28" }));
 vi.mock("@/lib/ledger-date", () => ({
-  todayInLedgerZone: () => "2026-12-28",
+  todayInLedgerZone: () => clock.today,
 }));
 
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
@@ -58,8 +72,8 @@ const PROFILE_LAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** 造一个启用了人民币的账本。 */
-function aLedger(): LedgerResponse {
+/** 造一个启用了人民币的账本，可覆盖。 */
+function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
   return {
     id: LEDGER_ID,
     name: "我的账本",
@@ -70,7 +84,28 @@ function aLedger(): LedgerResponse {
     enabledCurrencies: ["CNY"],
     familyId: null,
     createdAt: "2026-12-27T08:00:00Z",
+    ...overrides,
   };
+}
+
+/**
+ * 汇率替身的配置（F-005）：键是 “date|source|target”，值是响应对象、“NONE”
+ * （取不到，接口仍 200）或 “FAIL”（请求失败）。
+ */
+type RateStub = ExchangeRateResponse | "NONE" | "FAIL";
+const rateTable = new Map<string, RateStub>();
+
+/** 按用例配置汇率替身（beforeEach 里调用）。 */
+function stubRates(entries: Array<[string, string, string, RateStub]>) {
+  rateTable.clear();
+  for (const [date, source, target, stub] of entries) {
+    rateTable.set(`${date}|${source}|${target}`, stub);
+  }
+}
+
+/** 造一个按日期命中的汇率响应。 */
+function aRate(date: string, rate: string): ExchangeRateResponse {
+  return { requestedDate: date, rate, rateDate: date, basis: "ON_DATE" };
 }
 
 /** WEB-U05 的选项：正常的现金账户 A、B，信用卡 C，已归档的 D。 */
@@ -172,14 +207,24 @@ function theForm(
   );
 }
 
-/** 测试用的渲染：表单要读当前账本的上下文，照账户表单的测试包一层。 */
-function renderForm(ui: ReactElement) {
+/** 测试用的渲染：表单要读当前账本的上下文，币种清单和汇率用 Query 取数，照账户表单的测试包上关掉重试的 QueryClientProvider。 */
+function renderForm(
+  ui: ReactElement,
+  ledgerOverrides: Partial<LedgerResponse> = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider ledger={aLedger(ledgerOverrides)}>
+          {ui}
+        </CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -215,6 +260,46 @@ async function fillValidExpenseAndSubmit(user: UserEvent) {
   await chooseOption(user, "资金账户", "A");
   await chooseOption(user, "分类", "c餐饮");
   await user.click(screen.getByRole("button", { name: "保存" }));
+}
+
+// 币种清单和汇率的取数替身（全文件的 describe 共用）：/currencies 回清单，
+// /ledgers/{id}/exchange-rates 按查询串里的 date、source、target 从替身表里
+// 分流——断言汇率查询的参数就断言 apiClient.get 收到的路径和查询串
+beforeEach(() => {
+  vi.mocked(apiClient.get).mockReset();
+  vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+    if (path === "/currencies") {
+      return aCurrencyList();
+    }
+    const match = path.match(/^\/ledgers\/([^/]+)\/exchange-rates\?(.+)$/);
+    if (match) {
+      const params = new URLSearchParams(match[2]);
+      const stub = rateTable.get(
+        `${params.get("date")}|${params.get("source")}|${params.get("target")}`,
+      );
+      if (stub === undefined) {
+        throw new Error(`汇率替身没有配置这个查询：${path}`);
+      }
+      if (stub === "FAIL") {
+        throw new Error("汇率服务不可用");
+      }
+      if (stub === "NONE") {
+        return {
+          requestedDate: params.get("date"),
+          rate: null,
+          rateDate: null,
+          basis: "NONE",
+        };
+      }
+      return stub;
+    }
+    throw new Error(`未预期的请求：${path}`);
+  });
+});
+
+/** 币种清单到手（写进模块的字典）之后，币种的文案和规则才是对的。 */
+async function waitCurrenciesLoaded() {
+  await waitFor(() => expect(decimalsOf("JPY")).toBe(0));
 }
 
 describe("记一笔表单（WEB-U05、WEB-U06）", () => {
@@ -761,5 +846,423 @@ describe("记一笔表单没有成员档案的时候（F-004 WEB-U35）", () => 
     const body = vi.mocked(recordTransaction).mock.calls[0][1];
     // 强断言：键不存在（toEqual 把缺键和 undefined 视为相等）
     expect("memberProfileId" in body).toBe(false);
+  });
+});
+
+/**
+ * F-005 的多币种（WEB-U53 到 WEB-U57）：账本启用了多个币种时出现“币种”下拉
+ * （默认所选账户的币种），外币消费显示汇率（按交易日期带出）、折算金额和
+ * 实际扣款金额，实扣大于折算出现手续费的勾选框。汇率替身在 apiClient 这一层，
+ * 按日期和币种对分流。
+ */
+describe("记一笔的币种下拉（F-005 WEB-U53）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    clock.today = "2026-12-28";
+  });
+
+  it("账本只启用人民币时没有“币种”这一项，行为和现在一样（WEB-U53、需求第 51 条）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm());
+    await waitCurrenciesLoaded();
+
+    expect(screen.queryByLabelText("币种")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("汇率")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("实际扣款金额")).not.toBeInTheDocument();
+
+    await fillValidExpenseAndSubmit(user);
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(recordTransaction).mock.calls[0][1];
+    for (const key of [
+      "currency",
+      "exchangeRate",
+      "settledAmount",
+      "recordFee",
+    ]) {
+      expect(key in body).toBe(false);
+    }
+  });
+
+  it("启用 [CNY,USD,EUR] 时有“币种”下拉、默认是所选账户的币种、选项恰好三个（WEB-U53）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD", "EUR"] });
+    await waitCurrenciesLoaded();
+
+    const dropdown = screen.getByLabelText("币种");
+    expect(dropdown).toBeInTheDocument();
+    // 默认是所选账户 B 的币种（人民币）；欧元不在字典里，只显示代码
+    expect(screen.getByText("人民币 CNY")).toBeInTheDocument();
+    await user.click(dropdown);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "人民币 CNY",
+      "美元 USD",
+      "EUR",
+    ]);
+  });
+
+  it("只启用人民币的账本记一笔：正文里没有 currency、exchangeRate、settledAmount、recordFee 四个键（需求第 51 条）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm());
+    await waitCurrenciesLoaded();
+
+    await fillValidExpenseAndSubmit(user);
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(recordTransaction).mock.calls[0][1];
+    for (const key of [
+      "currency",
+      "exchangeRate",
+      "settledAmount",
+      "recordFee",
+    ]) {
+      expect(key in body).toBe(false);
+    }
+  });
+});
+
+describe("记一笔的外币消费：汇率、折算与实扣（F-005 WEB-U54）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    clock.today = "2026-12-29";
+    stubRates([["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")]]);
+  });
+
+  /** 填到 WEB-U54 的状态：账户 A、分类 c餐饮、币种美元、金额 100（日期缺省就是 2026-12-29）。 */
+  async function fillUsdExpense(user: UserEvent) {
+    await chooseOption(user, "资金账户", "A");
+    await chooseOption(user, "分类", "c餐饮");
+    await chooseOption(user, "币种", "美元 USD");
+    await user.clear(screen.getByLabelText("金额（USD）"));
+    await user.type(screen.getByLabelText("金额（USD）"), "100");
+  }
+
+  it("选美元带出 7.2：汇率查询的参数恰好是日期和币种对，折算 720.00、实扣预填 720.00、来源标“自动”（WEB-U54）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    // 汇率按交易日期带出，查询恰好一次（同一键 10 分钟内不重发）
+    expect(
+      vi
+        .mocked(apiClient.get)
+        .mock.calls.map(([path]) => String(path))
+        .filter((path) => path.includes("/exchange-rates")),
+    ).toEqual([
+      `/ledgers/${LEDGER_ID}/exchange-rates?date=2026-12-29&source=USD&target=CNY`,
+    ]);
+    expect(screen.getByText("折算金额 720.00")).toBeInTheDocument();
+    expect(screen.getByLabelText("实际扣款金额")).toHaveValue("720.00");
+    expect(screen.getByText("自动")).toBeInTheDocument();
+    expect(screen.queryByText("手动")).not.toBeInTheDocument();
+  });
+
+  it("把汇率改成 7.25：折算 725.00、实扣的默认值跟着变 725.00、来源标“手动”（WEB-U54）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+
+    await user.clear(screen.getByLabelText("汇率"));
+    await user.type(screen.getByLabelText("汇率"), "7.25");
+
+    expect(screen.getByText("折算金额 725.00")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("725.00"),
+    );
+    expect(screen.getByText("手动")).toBeInTheDocument();
+    expect(screen.queryByText("自动")).not.toBeInTheDocument();
+  });
+
+  it("金额改成 200：折算 1450.00、实扣的默认值跟着变（WEB-U54；用例原文印的 1440.00 与它自带的公式 200.00 × 7.25 对不上，按公式断言）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    await user.clear(screen.getByLabelText("汇率"));
+    await user.type(screen.getByLabelText("汇率"), "7.25");
+
+    await user.clear(screen.getByLabelText("金额（USD）"));
+    await user.type(screen.getByLabelText("金额（USD）"), "200");
+
+    // 折算的显示走 formatAmount（千分位）：四位数的折算带逗号
+    expect(await screen.findByText("折算金额 1,450.00")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("1450.00"),
+    );
+  });
+
+  it("提交正文：currency 是 USD、手动汇率 7.25、实扣 1450.00，没有 recordFee 键（WEB-U54；实扣按公式 200.00 × 7.25）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    await user.clear(screen.getByLabelText("汇率"));
+    await user.type(screen.getByLabelText("汇率"), "7.25");
+    await user.clear(screen.getByLabelText("金额（USD）"));
+    await user.type(screen.getByLabelText("金额（USD）"), "200");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(recordTransaction).mock.calls[0][1];
+    expect(body.currency).toBe("USD");
+    // 汇率是用户手改过的：正文带手动值（自动带出的不带——服务端自己取）
+    expect(body.exchangeRate).toBe("7.25");
+    expect(body.settledAmount).toBe("1450.00");
+    expect("recordFee" in body).toBe(false);
+    expect(push).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("记一笔的手续费勾选框（F-005 WEB-U55）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    clock.today = "2026-12-29";
+    stubRates([["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")]]);
+  });
+
+  async function fillUsdExpense(user: UserEvent) {
+    await chooseOption(user, "资金账户", "A");
+    await chooseOption(user, "分类", "c餐饮");
+    await chooseOption(user, "币种", "美元 USD");
+    await user.clear(screen.getByLabelText("金额（USD）"));
+    await user.type(screen.getByLabelText("金额（USD）"), "100");
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+  }
+
+  it("实扣输 720.50 出现勾选框和差额 0.50、默认不勾；720.00 和 719.99 时没有勾选框（WEB-U55）", async () => {
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+    await user.clear(screen.getByLabelText("实际扣款金额"));
+    await user.type(screen.getByLabelText("实际扣款金额"), "720.50");
+
+    const checkbox = await screen.findByRole("checkbox");
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText("把差额（0.50）记一笔手续费")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("实际扣款金额"));
+    await user.type(screen.getByLabelText("实际扣款金额"), "720.00");
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument(),
+    );
+
+    await user.clear(screen.getByLabelText("实际扣款金额"));
+    await user.type(screen.getByLabelText("实际扣款金额"), "719.99");
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("勾上后提交正文带 recordFee: true（WEB-U55）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+    await user.clear(screen.getByLabelText("实际扣款金额"));
+    await user.type(screen.getByLabelText("实际扣款金额"), "720.50");
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(recordTransaction).mock.calls[0][1];
+    expect(body.recordFee).toBe(true);
+  });
+});
+
+describe("记一笔取不到自动汇率的时候（F-005 WEB-U56）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    clock.today = "2026-12-29";
+  });
+
+  const NO_RATE_MESSAGE = "取不到这一天的自动汇率，可以手动填写或稍后重试";
+
+  /** 填到外币消费的状态（汇率接口返回什么由用例配置）。 */
+  async function fillUsdExpense(user: UserEvent) {
+    await chooseOption(user, "资金账户", "A");
+    await chooseOption(user, "分类", "c餐饮");
+    await chooseOption(user, "币种", "美元 USD");
+    await user.clear(screen.getByLabelText("金额（USD）"));
+    await user.type(screen.getByLabelText("金额（USD）"), "100");
+  }
+
+  it("basis 是 NONE：显示提示、汇率框可以手填（WEB-U56）", async () => {
+    stubRates([["2026-12-29", "USD", "CNY", "NONE"]]);
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+
+    expect(await screen.findByText(NO_RATE_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByLabelText("汇率")).toHaveValue("");
+    await user.type(screen.getByLabelText("汇率"), "7.19");
+    expect(screen.getByLabelText("汇率")).toHaveValue("7.19");
+  });
+
+  it("汇率请求失败：同样显示提示（WEB-U56）", async () => {
+    stubRates([["2026-12-29", "USD", "CNY", "FAIL"]]);
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+
+    expect(await screen.findByText(NO_RATE_MESSAGE)).toBeInTheDocument();
+  });
+
+  it("不填汇率也不填实扣提交：422 的说明落在实扣输入框下（WEB-U56）", async () => {
+    stubRates([["2026-12-29", "USD", "CNY", "NONE"]]);
+    vi.mocked(recordTransaction).mockRejectedValue(
+      new ApiError("VALIDATION_FAILED", "提交的内容有不符合要求的地方", {
+        details: [
+          {
+            field: "settledAmount",
+            code: "REQUIRED",
+            message: "实际扣款金额必填",
+          },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    const message = await screen.findByText("实际扣款金额必填");
+    expect(message.closest(".ant-form-item")).toContainElement(
+      screen.getByLabelText("实际扣款金额"),
+    );
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("填了实扣、缺汇率提交：TXN_EXCHANGE_RATE_REQUIRED 的说明落在表单上方（WEB-U56）", async () => {
+    stubRates([["2026-12-29", "USD", "CNY", "NONE"]]);
+    vi.mocked(recordTransaction).mockRejectedValue(
+      new ApiError(
+        "TXN_EXCHANGE_RATE_REQUIRED",
+        "取不到这个日期的汇率，请手动填写汇率或者稍后重试",
+      ),
+    );
+    const user = userEvent.setup();
+    renderForm(theForm(), { enabledCurrencies: ["CNY", "USD"] });
+    await waitCurrenciesLoaded();
+
+    await fillUsdExpense(user);
+    await user.clear(screen.getByLabelText("实际扣款金额"));
+    await user.type(screen.getByLabelText("实际扣款金额"), "500.00");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    const message = await screen.findByText(
+      "取不到这个日期的汇率，请手动填写汇率或者稍后重试",
+    );
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    expect(message.closest(".ant-form-item")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("记一笔：账户币种不是本位币（F-005 WEB-U57）", () => {
+  beforeEach(() => {
+    vi.mocked(recordTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    clock.today = "2026-12-29";
+  });
+
+  /** WEB-U57 的选项：人民币现金 A 和美元现金 C。 */
+  function theFxAccounts() {
+    return [
+      anAccount({ id: ACCOUNT_A_ID, name: "A" }),
+      anAccount({ id: ACCOUNT_C_ID, name: "C", currency: "USD" }),
+    ];
+  }
+
+  /** 默认账户是美元现金 C。 */
+  function theFxDefaults(): TransactionDefaultsResponse {
+    return {
+      expense: { accountId: ACCOUNT_C_ID, categoryId: CATEGORY_FOOD_ID },
+      income: { accountId: null, categoryId: null },
+      transfer: { accountId: ACCOUNT_A_ID },
+      memberProfileId: null,
+    };
+  }
+
+  it("账户 C（USD）、币种缺省美元：没有汇率输入项，按自动汇率显示折算 720.00、能保存（WEB-U57）", async () => {
+    stubRates([["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")]]);
+    const user = userEvent.setup();
+    renderForm(
+      theForm({ accounts: theFxAccounts(), defaults: theFxDefaults() }),
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+    await waitCurrenciesLoaded();
+
+    // 币种缺省是账户的币种（美元）；交易币种和账户相同，金额的标题不带代码
+    expect(screen.getByText("美元 USD")).toBeInTheDocument();
+    expect(screen.getByLabelText("金额")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "100");
+
+    // 没有汇率和实扣的输入项
+    expect(screen.queryByLabelText("汇率")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("实际扣款金额")).not.toBeInTheDocument();
+    // 表单下方显示按自动汇率折算的本位币金额
+    expect(await screen.findByText("折算金额 720.00")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+  });
+
+  it("折算的汇率取不到：显示提示、保存禁用（WEB-U57、需求第 26 条）", async () => {
+    stubRates([["2026-12-29", "USD", "CNY", "NONE"]]);
+    const user = userEvent.setup();
+    renderForm(
+      theForm({ accounts: theFxAccounts(), defaults: theFxDefaults() }),
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+    await waitCurrenciesLoaded();
+
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "100");
+
+    expect(
+      await screen.findByText("取不到这一天的自动汇率，可以手动填写或稍后重试"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
   });
 });

@@ -7,6 +7,7 @@ import { render, screen } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurrencyListResponse } from "@/lib/api/types.gen";
+import { aCurrencyList } from "./test-fixtures";
 
 // 接口的调用一律用替身（测试规范第 3 章第 7 条）：替身在 apiClient 这一层，
 // fetchCurrencies、useCurrencies、decimalsOf、currencyNameOf 都用真的——
@@ -15,35 +16,6 @@ vi.mock("@/lib/api-client", () => ({ apiClient: { get: vi.fn() } }));
 
 async function importCurrencyApi() {
   return await import("./api");
-}
-
-/** 造一份币种清单（接口契约：GET /currencies 的响应）。 */
-function aCurrencyList(): CurrencyListResponse {
-  return {
-    items: [
-      {
-        code: "CNY",
-        name: "人民币",
-        numericCode: "156",
-        decimals: 2,
-        symbol: "¥",
-      },
-      {
-        code: "JPY",
-        name: "日元",
-        numericCode: "392",
-        decimals: 0,
-        symbol: "¥",
-      },
-      {
-        code: "USD",
-        name: "美元",
-        numericCode: "840",
-        decimals: 2,
-        symbol: "$",
-      },
-    ],
-  };
 }
 
 /** 探针组件：调 useCurrencies，数据到手后页面上出现 loaded（清单本身没有可显示的东西）。 */

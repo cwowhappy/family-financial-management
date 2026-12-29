@@ -12,14 +12,11 @@ import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { todayInLedgerZone } from "@/lib/ledger-date";
-import type {
-  AccountResponse,
-  CurrencyListResponse,
-  LedgerResponse,
-} from "@/lib/api/types.gen";
+import type { AccountResponse, LedgerResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAccount, updateAccount } from "../api";
 import { decimalsOf } from "../../currency/api";
+import { aCurrencyList } from "../../currency/test-fixtures";
 import { anAccount } from "../test-fixtures";
 import { AccountForm } from "./AccountForm";
 
@@ -56,35 +53,6 @@ function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
     familyId: null,
     createdAt: "2026-12-27T08:00:00Z",
     ...overrides,
-  };
-}
-
-/** 造一份币种清单（接口契约：GET /currencies 的响应，含 WEB-U64 的日元）。 */
-function aCurrencyList(): CurrencyListResponse {
-  return {
-    items: [
-      {
-        code: "CNY",
-        name: "人民币",
-        numericCode: "156",
-        decimals: 2,
-        symbol: "¥",
-      },
-      {
-        code: "USD",
-        name: "美元",
-        numericCode: "840",
-        decimals: 2,
-        symbol: "$",
-      },
-      {
-        code: "JPY",
-        name: "日元",
-        numericCode: "392",
-        decimals: 0,
-        symbol: "¥",
-      },
-    ],
   };
 }
 

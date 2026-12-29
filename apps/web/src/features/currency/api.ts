@@ -3,6 +3,7 @@ import { apiClient } from "@/lib/api-client";
 import type {
   CurrencyListResponse,
   CurrencyResponse,
+  ExchangeRateResponse,
 } from "@/lib/api/types.gen";
 
 /** 币种清单的缓存键（设计 4.10）：字典只在发版迁移时变，按 queryKey 合并请求。 */
@@ -53,4 +54,56 @@ export function decimalsOf(code: string): number {
 /** 币种的名称；清单没到手或没有这个币种时是 undefined，调用方自己决定显示什么。 */
 export function currencyNameOf(code: string): string | undefined {
   return known?.get(code)?.name;
+}
+
+/** 汇率查询的参数（F-005 设计 4.10）：账本、交易日期和币种对。 */
+export interface ExchangeRateQuery {
+  ledgerId: string;
+  date: string;
+  source: string;
+  target: string;
+}
+
+/** 汇率查询的缓存键（设计 4.10：键含日期和币种对，改日期、换币种对自动重查）。 */
+export function exchangeRateQueryKey(q: ExchangeRateQuery): readonly unknown[] {
+  return ["exchange-rate", q.ledgerId, q.date, q.source, q.target] as const;
+}
+
+/**
+ * 按交易日期取一个币种对的汇率（接口契约：GET
+ * /ledgers/{ledgerId}/exchange-rates，路径不带 /api/v1 前缀）。取不到时接口
+ * 仍返回 200，`basis` 是 NONE、`rate` 和 `rateDate` 为空——表单的正常分支。
+ */
+export function fetchExchangeRate(
+  q: ExchangeRateQuery,
+): Promise<ExchangeRateResponse> {
+  const params = new URLSearchParams({
+    date: q.date,
+    source: q.source,
+    target: q.target,
+  });
+  return apiClient.get<ExchangeRateResponse>(
+    `/ledgers/${q.ledgerId}/exchange-rates?${params.toString()}`,
+  );
+}
+
+/** `q` 为 null 时的占位键：查询处于禁用态，不发请求，也不占用真实键的缓存条目。 */
+const EXCHANGE_RATE_IDLE_KEY = ["exchange-rate", "idle"] as const;
+
+/**
+ * 按日期取汇率（设计 4.10）：键含日期和币种对，同一键 10 分钟内不重发（汇率
+ * 一天一更，同表单反复改金额不发新请求）；失败降级为可手填（4.3 节），不重试
+ * 轰炸。`q` 为 null 时不查询。
+ */
+export function useExchangeRate(
+  q: ExchangeRateQuery | null,
+): UseQueryResult<ExchangeRateResponse, Error> {
+  return useQuery({
+    queryKey: q ? exchangeRateQueryKey(q) : EXCHANGE_RATE_IDLE_KEY,
+    queryFn: () => fetchExchangeRate(q as ExchangeRateQuery),
+    enabled: q !== null,
+    staleTime: 10 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: false,
+  });
 }

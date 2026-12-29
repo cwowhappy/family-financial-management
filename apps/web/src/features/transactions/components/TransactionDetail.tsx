@@ -27,6 +27,10 @@ import { TransactionForm } from "./TransactionForm";
  * 档案（带已归档的），原样交给编辑表单（个人账本不给，WEB-U35）。`next` 是
  * 列表放进地址里的返回地址（需求第 43 条）：保存、删除成功后回到那里，不是
  * 站内路径或缺省时回 `/transactions`。
+ *
+ * 汇兑损益的行（F-005 设计 1.4.5、WEB-U62）进不了编辑：接口对它的改删一律
+ * 拦（`TXN_FX_NOT_EDITABLE`），这里不给编辑表单和删除按钮，详情只读——列表
+ * 里那一行仍是到详情的链接；详情里关联的转账等逐行展示随 Task 12 做。
  */
 export function TransactionDetail({
   transaction,
@@ -119,37 +123,42 @@ export function TransactionDetail({
       : []),
   ];
 
+  // 汇兑损益的行进不了编辑（需求第 34 条）：不给编辑表单和删除按钮
+  const isFxGainLoss = transaction.source === "FX_GAIN_LOSS";
+
   return (
     <Flex vertical gap={16}>
       <Card title="流水详情">
         <Descriptions column={1} items={items} />
       </Card>
-      <Card title="编辑流水">
-        <Flex vertical gap={16}>
-          <TransactionForm
-            transaction={transaction}
-            accounts={accounts}
-            categories={categories}
-            memberProfiles={memberProfiles}
-            next={next}
-          />
-          <Flex align="center" gap={16}>
-            <Popconfirm
-              title="确定删除这一笔流水吗？"
-              okText="确认删除"
-              cancelText="取消"
-              onConfirm={remove}
-            >
-              <Button danger loading={deleting}>
-                删除
-              </Button>
-            </Popconfirm>
-            {deleteError && (
-              <Typography.Text type="danger">{deleteError}</Typography.Text>
-            )}
+      {!isFxGainLoss && (
+        <Card title="编辑流水">
+          <Flex vertical gap={16}>
+            <TransactionForm
+              transaction={transaction}
+              accounts={accounts}
+              categories={categories}
+              memberProfiles={memberProfiles}
+              next={next}
+            />
+            <Flex align="center" gap={16}>
+              <Popconfirm
+                title="确定删除这一笔流水吗？"
+                okText="确认删除"
+                cancelText="取消"
+                onConfirm={remove}
+              >
+                <Button danger loading={deleting}>
+                  删除
+                </Button>
+              </Popconfirm>
+              {deleteError && (
+                <Typography.Text type="danger">{deleteError}</Typography.Text>
+              )}
+            </Flex>
           </Flex>
-        </Flex>
-      </Card>
+        </Card>
+      )}
     </Flex>
   );
 }
