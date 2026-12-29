@@ -1,0 +1,95 @@
+package io.github.cwowhappy.familyfinance.account.api;
+
+import io.github.cwowhappy.familyfinance.account.application.AccountSecurityService;
+import io.github.cwowhappy.familyfinance.account.application.dto.BindPhoneRequest;
+import io.github.cwowhappy.familyfinance.account.application.dto.EmptyResponse;
+import io.github.cwowhappy.familyfinance.account.application.dto.SendPhoneCodeRequest;
+import io.github.cwowhappy.familyfinance.account.application.dto.UnbindByPasswordRequest;
+import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
+import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
+import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 账号安全的接口（F-006 设计 2.2 节）：绑定验证码的发送、绑定手机号、解绑手机号（解绑用动作子路径，决策 15； 成功 200 带更新后的用户，不用
+ * 204）。都是“本人”的资源：用户取自认证结果，接口只读写当前用户自己的绑定。
+ *
+ * <p>编排 {@code AccountSecurityService} 不在事务里——验证码的散列、短信的发送是出网的调用， 必须在事务外面（代码规范 3.8 第 4 条）；事务的边界在
+ * {@code UserService} 的落库方法上（设计 1.5 节）。 发码对“手机号已被别的账号绑定”这样的业务错误也返回统一的错误响应（{@code ACC_} 开头的码一律
+ * 422）。这几条接口不改资金，不要求 {@code Idempotency-Key}（全局约束；重复提交要么幂等、要么是明确的错误， 照 {@code FamilyController}
+ * 对家庭写接口的既有注释口径）。
+ */
+@RestController
+public class AccountSecurityController {
+
+  /** 发绑定验证码（F-006 设计 2.2 节）。 */
+  public static final String PATH_PHONE_CODE = UserController.PATH_ME + "/phone/code";
+
+  /** 绑定手机号（F-006 设计 2.2 节）。 */
+  public static final String PATH_PHONE = UserController.PATH_ME + "/phone";
+
+  /** 解绑手机号（F-006 决策 15 的动作子路径）。 */
+  public static final String PATH_PHONE_UNBIND = UserController.PATH_ME + "/phone/unbind";
+
+  private final AccountSecurityService accountSecurityService;
+
+  public AccountSecurityController(AccountSecurityService accountSecurityService) {
+    this.accountSecurityService = accountSecurityService;
+  }
+
+  /**
+   * 发绑定验证码（需求第 4 条；FS-ACC-01 处理逻辑第 6 步）：成功是 200 的空对象（照退出登录的 {@code EmptyResponse}）。
+   *
+   * @param current 当前的用户
+   * @param request 要绑定的手机号
+   * @param servletRequest 客户端的信息从这里读
+   */
+  @PostMapping(value = PATH_PHONE_CODE, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public EmptyResponse sendPhoneCode(
+      CurrentUser current,
+      @Valid @RequestBody SendPhoneCodeRequest request,
+      HttpServletRequest servletRequest) {
+    accountSecurityService.sendPhoneCode(
+        current.userId(), request, ClientRequests.of(servletRequest));
+    return new EmptyResponse();
+  }
+
+  /**
+   * 绑定手机号（需求第 4 条；FS-ACC-01 处理逻辑第 7 步）：校验验证码、原子消费、落库和审计， 成功 200 带绑定后的用户（本人看到完整的号码）。
+   *
+   * @param current 当前的用户
+   * @param request 要绑定的手机号和收到的验证码
+   * @param servletRequest 客户端的信息从这里读
+   * @return 绑定之后的用户
+   */
+  @PostMapping(value = PATH_PHONE, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public UserResponse bindPhone(
+      CurrentUser current,
+      @Valid @RequestBody BindPhoneRequest request,
+      HttpServletRequest servletRequest) {
+    return accountSecurityService.bindPhone(
+        current.userId(), request, ClientRequests.of(servletRequest));
+  }
+
+  /**
+   * 解绑手机号（需求第 13 条）：当前口令不对或没绑定时是统一的错误响应；成功 200 带解绑后的用户， 解绑不动会话（补充说明第 9 条）。
+   *
+   * @param current 当前的用户
+   * @param request 当前的口令
+   * @param servletRequest 客户端的信息从这里读
+   * @return 解绑之后的用户
+   */
+  @PostMapping(value = PATH_PHONE_UNBIND, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public UserResponse unbindPhone(
+      CurrentUser current,
+      @Valid @RequestBody UnbindByPasswordRequest request,
+      HttpServletRequest servletRequest) {
+    return accountSecurityService.unbindPhone(
+        current.userId(), request, ClientRequests.of(servletRequest));
+  }
+}
