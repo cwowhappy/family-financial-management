@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 2 个，共 13 个（2026-12-30 开工） |
+| 整体进度 | 已完成 3 个，共 13 个（2026-12-30 开工） |
 | 提交的范围 | 分支 `feature/f-006-account-security`，从 `main` 的 `73b7076` 之后起（`811b872` 是这个 feature 的第一个提交：四份文档） |
 | PR | 还没有 |
 
@@ -28,6 +28,7 @@
 | 1、2、3、4 | 写死清单里计划没点名的三处 | 一致，派前补进任务说明：`ExchangeRatesMigrationTest`（CUR-D01）钉着正式目录迁移的上限，每个加迁移的任务跟着加一；`OperatorCommandIntegrationTest` 的命令上下文绕过 `@IntegrationTest`、要手工给密钥的公开假值；`expected-columns.csv` 的列按 `ordinal_position` 逐行比，新增的行按 DDL 的次序落（不按列名排序） |
 | 3 → 4 | 异常类和错误码 | 设计 1.8 节的清单漏了 `ACC_SMS_SEND_FAILED` 的异常类；`User.bindWechat`、`unbindWechat` 在 Task 3 建，它们的两个异常类计划放在 Task 4——Task 3 一共建 10 个（微信的 `WechatTakenException` 留给 Task 4），错误码也加 10 个；设计随文档同步 |
 | 3、4、5 | 契约清单的数量 | 一致。计划里各任务写的“现值加 N”是从 F-005 的 54 起累计算的（55、58、61、63），每个任务在上一任务的基础上加 |
+| 4 | 用例 BND-C02 的步骤和预期 | **发现一处要改**：步骤写“各自的 code 与 state”，预期却是“恰好一个 bound、另一个 taken”——替身里各 code 各派生 openid（BND-U06），各自的 code 撞不到 `wechat_openid` 的约束、两个都会 bound；改成“甲的 code 配甲的 state、甲的 code 配乙的 state”（同一个 code 换出同一个 openid），用例随文档同步 |
 
 ### 整体评审
 
@@ -64,3 +65,13 @@
 - **评审结果**：一轮修复后通过，复审七条全部解决、没有新问题。B 路通过（轻微 5 条，3 条已改：淘汰后补一个中间号码的断言、删一条重言的“实现了两个端口”测试、失败计数后 `consumed_at` 仍空补了直接断言）。A 路重要 1 条：SDK 的 `Client` 还在 `AliyunSmsGateway` 里、装配没有按任务说明把真实现包在外层，报告也没申报偏差——修法是新建 `AliyunSdkSmsSender` 收拢 `Config` 和 `Client` 的构造、窄接口提成公开接口、网关类只剩映射和异常翻译。控制者自查两处：锁文件里混进了 JaCoCo 的代理（`com.aliyun:credentials-java` 的 POM 把它声明成 compile 依赖，会打进生产 jar；实现者和评审都当成既有噪音）——第二个 exclude；`VerificationCode` 的分支覆盖 9/10 正好贴着 90% 的门槛（`isNew()` 的 false 分支）——VC-D02 补一步盖住。A 路的轻微采纳 3 条：两条单语句更新补刷 `updated_at`；`FixedSmsGateway.send` 的写入包进监视器（并发下覆盖和淘汰交错会让一个键永远淘汰不掉）；`SmsConfig` 收成两个 bean、一个实例，去掉三个名字加 `@Primary`。接受不改的轻微：取码控制器用 `@Pattern` 加字符串拼接做规范化（见下）；`ApiEndpointsIntegrationTest.requestIdTravelsWithTheResponse` 现在走 401 的路径（它断言的是 requestId 回带、与状态码无关）；取码接口查不到时的文案和几条 WARN 的措辞是新写的
 - **和计划不一致的地方及原因**：① 新依赖加两处 exclude：`pull-parser`（它的 jar 带 `javax.xml.parsers.SAXParserFactory` 的服务声明，ServiceLoader 选中它顶掉 JDK 的解析器，Logback 设不了安全 feature、整个应用的 XML 解析都废——实现者按任务说明停下来报、控制者查过缓存里各 jar 的服务声明后裁决只排这一个）和 `org.jacoco.agent`（见上）；决策 09 的“影响”随文档同步补一句。② 取码接口的规范化不经 `PhoneNumber`：`ArchitectureRules` 的“接口层不碰领域模型”不许接口层用放行名单外的值对象（名单只有 `TransactionFilter`），控制者的任务说明漏对了这条规则；改成 `@Pattern` 保证形状后补国家码，行为不变、VC-I01 从接口层钉。③ 仓储的 `recordFailedAttempt(UUID id, Instant now)`、`TestEndpointsSecurity` 收窄成 `TestControllers` 自己的五个路径（两处见“开工前的核对”）；`ApiEndpointsIntegrationTest.unknownPathGets404` 因此改成带会话发（未登录访问未知路径现在是 401，由 BND-I02 钉）。④ 计划没点名的写死清单跟着改：`ExchangeRatesMigrationTest` 的迁移上限 21 改 22。⑤ `FixedSmsGateway` 用 `ConcurrentHashMap` 加 `ArrayDeque` 记发出的次序（设计只点了前者，淘汰最早发出的需要次序）；`failNextSend()` 的单元用例先于 VC-I07 落在单元层。⑥ 两个单语句更新（消费、失败计数）同时刷新 `updated_at`
 - **遗留的问题**：设计 1.4 节“阿里云适配器收在窄接口后面”的类名（`AliyunSmsSender`、`AliyunSdkSmsSender`）在文档同步时补上
+
+### Task 3
+
+- **执行人**：子代理（实现者一个、评审者两个、复审者一个），控制者裁决了实现者的三处裁量、独立重跑全量三次、亲手改了四行注释和两个显示名
+- **时间**：2026-12-30 05:22 到 06:29
+- **提交**：`ae0ab21`、`dc9ec7b`（实现——控制器在第一个提交里漏了 `git add`，补了一个提交）、`c7f233f`（评审后的修复轮）、`42f23cb`（控制者改注释和显示名）
+- **测试的命令和结果**：实现者：先红后绿，`./gradlew spotlessApply check` 159 个测试类、1717 条通过。控制者三次独立重跑 `./gradlew spotlessCheck cleanTest check jacocoTestReport`：修复前、修复后、改注释后都是 159 类 1717 条、0 失败，结果文件的时间戳（06:02、06:20、06:28）确认测试重新执行过；修复后整体行 97.8%、分支 94.4%，领域层有分支的类 27 个都在 90% 以上（最低 `MemberProfile` 95.8%）
+- **评审结果**：一轮修复后通过，复审九条全部解决、没有新的严重或重要问题。B 路通过：30 条用例逐句有落点，轻微 6 条（C03 的允许码少一个可达的取值、ENC-D01 缺两个字面断言、BND-I08 的失败行没断掩码、`save` 的 flush 没有测试钉、发码路径的 INFO 日志、`AccountMaintenanceJobsTest` 往新构造器传 7 个 null）。A 路重要 1 条：BND-C03 失败方的允许码集合漏了两个真并发下可达的取值（`findById` 在先到者提交之前、查重在之后 → `ACC_PHONE_TAKEN`；`findById` 在提交之后 → `ACC_PHONE_ALREADY_BOUND`），持续集成里会间歇性红；BND-C01 反倒多含一个不可达的 `ACC_VERIFICATION_CODE_REVOKED`（甲自己的行不会被别人消费，`findLatestUsable` 对甲总有一行可用）——控制者按编排的检查次序自己推了一遍，两路的分析都对。实现者申报三处裁量，裁决：① `User.phone` 的属性转换器改成 `@Converter(autoApply = true)`、实体上不写 `@Convert`——采纳：`ArchitectureRules` 把注解里的类引用算成领域层对基础设施的依赖，不改规则的前提下这是唯一解，全库只有 `User.phone` 一处用 `PhoneNumber`，ENC-D01、D02 证明生效；② `UserRepositoryImpl.save` 里加 `entityManager.flush()`、捕获留在落库方法里——**回退**，捕获挪到编排层 `AccountSecurityService.bindPhone`：用例原文 BND-U08 的落点本来就是编排层，先例 `AuthService.register` 是编排层围着事务方法捕获提交时冒出来的违例（ACC-I58 真并发注册钉着这条路），不给共享的 `save` 加提前写出的契约；③ 60 秒窗口的计数起点挪后一微秒——采纳：仓储的计数含边界、应用时钟截断到微秒，严格等价于左闭右开，VC-I02 钉住恰好 60 秒。轻微采纳：约束测试的清理补 `phone_bound_at`、`BoundPhoneAccounts` 的 javadoc 收成 11 位、ENC-D01 的两个字面断言、BND-I08 失败行的掩码。接受不改：`UserService.register` 的 javadoc（回退之后仍然准确）、INFO 日志、7 个 null。复审指出两处注释漂移（替身的 javadoc 还提已删的开关、搬过去的用例注释里“经接口不可达”和改正后的 C01 注释矛盾）和两条显示名还钉着 INVALID，控制者改掉
+- **和计划不一致的地方及原因**：① 迁移编号对调、② 异常类建 10 个（都见“开工前的核对”）；③ `autoApply`、捕获的位置、加一微秒三处见上；④ 并发用例失败方的错误码按可达分支改正：BND-C01 是 `ACC_VERIFICATION_CODE_INVALID` 或 `ACC_PHONE_TAKEN`，BND-C03 是 `ACC_VERIFICATION_CODE_INVALID`、`ACC_VERIFICATION_CODE_REVOKED`、`ACC_PHONE_TAKEN`、`ACC_PHONE_ALREADY_BOUND` 四个之一——用例原文都只写了 INVALID，随文档同步；⑤ BND-U08 的单元用例落在 `AccountSecurityServiceTest`（用例原文的落点），计划写“翻译写在落库方法里”；⑥ `RateLimitResponses` 抽出（计划没点名）：两个限流过滤器共用 429 的写出，逐字搬、不是复制；⑦ 三个集成测试类在 `@BeforeEach` 清本 feature 自有的表（`verification_codes` 全表、`users` 的手机号三列），审计断言按新造用户的标识计数；⑧ 计划没点名的写死清单：`ExchangeRatesMigrationTest` 的迁移上限 22 改 23；⑨ 发码路径加一条 INFO 日志（VC-I06 的掩码断言需要日志源，运维也需要）
+- **遗留的问题**：“429 先于 403”的过滤器次序没有直接的测试，Task 4 落 BND-I18 时补一步。用例文档有三处要跟着改——BND-U08 的前置（“用户仓储替身在保存时抛”改成“`UserService` 的替身从 `applyPhoneBinding` 抛违例”）和末句（“这个分支经接口不可达”不成立：真并发撞约束时可达，只是 BND-C01 钉不到它）、BND-C01、BND-C03 的预期码——都是已确认文档的改动，列成提案等用户确认后再改，和设计 1.3 节（`@Convert` 改 `autoApply`）、1.6 节（翻译的位置）、决策 06 的“影响”一起在 Task 12 同步
