@@ -93,7 +93,12 @@ public final class BoundWechatAccounts {
         int eq = pair.indexOf('=');
         params.put(pair.substring(0, eq), pair.substring(eq + 1));
       }
-      return new Authorization(params.get("code"), params.get("state"));
+      String code = params.get("code");
+      String state = params.get("state");
+      if (code == null || state == null) {
+        throw new IllegalStateException("授权地址里没有 code 或 state：" + authorizationUrl);
+      }
+      return new Authorization(code, state);
     }
   }
 
