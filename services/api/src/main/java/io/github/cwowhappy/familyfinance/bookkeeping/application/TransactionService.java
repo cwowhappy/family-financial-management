@@ -511,9 +511,12 @@ public class TransactionService {
     AccountSnapshot accountSnapshot = snapshotOf(account);
     AccountSnapshot toAccountSnapshot =
         toAccountId != null ? snapshotOf(lockedById(locked, toAccountId)) : null;
-    // 币种和字段集在锁账户之后、锁分类之前判（F-005 设计 2.4 节）：cur 缺省账户币种
+    // 币种和字段集在锁账户之后、锁分类之前判（F-005 设计 2.4 节）：编辑不带 currency 时沿用这一笔原来的币种，
+    // 不是账户的币种——账本停用了这个币种之后，表单不再渲染币种的下拉、也不带 currency，缺省取账户币种会把
+    // 外币的行静默改成账户币种（需求第 11 条：停用一个币种不影响已有的交易）
     String accountCurrency = account.getCurrencyCode();
-    String currency = request.currency() != null ? request.currency() : accountCurrency;
+    String originalCurrency = transaction.getAmount().currency();
+    String currency = request.currency() != null ? request.currency() : originalCurrency;
     ResolvedTransfer resolvedTransfer = null;
     if (transfer) {
       // 转账不认交易的币种和汇率三件套；两个账户币种相同时也不认跨币种的 toAmount、conversionRate
@@ -539,7 +542,8 @@ public class TransactionService {
                   request.transactionDate(),
                   transferPairChanged(transaction, locked, accountCurrency, toCurrency));
     } else {
-      checkCurrencyAllowed(currency, accountCurrency, ledger.enabledCurrencies());
+      // 没改币种时原来的币种放行，即使账本已经停用了它（需求第 11 条，停用一个币种不影响已有的交易）
+      checkCurrencyAllowed(currency, accountCurrency, ledger.enabledCurrencies(), originalCurrency);
       // 收入支出编辑不代建手续费（需求 25）；同币种的行也不认汇率三件套（照新建的字段集）
       rejectUnexpectedFxFields(request, false, currency.equals(accountCurrency), true);
     }
@@ -1245,13 +1249,25 @@ public class TransactionService {
     }
   }
 
-  /**
-   * 交易的币种必须等于账户的币种，或者是本账本启用的币种（需求 21；F-005 设计 2.4 节）： 都不是时 {@code VALIDATION_FAILED}，明细恰好一条 {@code
-   * currency}/{@code UNEXPECTED}。
-   */
+  /** 新建时的 {@link #checkCurrencyAllowed(String, String, List, String)}：没有“原来的币种”可以放行。 */
   private static void checkCurrencyAllowed(
       String currency, String accountCurrency, List<String> enabledCurrencies) {
-    if (!currency.equals(accountCurrency) && !enabledCurrencies.contains(currency)) {
+    checkCurrencyAllowed(currency, accountCurrency, enabledCurrencies, null);
+  }
+
+  /**
+   * 交易的币种必须等于账户的币种，或者是本账本启用的币种（需求 21；F-005 设计 2.4 节）： 都不是时 {@code VALIDATION_FAILED}，明细恰好一条 {@code
+   * currency}/{@code UNEXPECTED}。编辑时 {@code existingCurrency} 是这一笔原来的币种：没改币种就放行，即使账本已经停用了它（需求第 11
+   * 条，停用一个币种不影响已有的交易）；新建传 {@code null}。
+   */
+  private static void checkCurrencyAllowed(
+      String currency,
+      String accountCurrency,
+      List<String> enabledCurrencies,
+      String existingCurrency) {
+    if (!currency.equals(existingCurrency)
+        && !currency.equals(accountCurrency)
+        && !enabledCurrencies.contains(currency)) {
       String message = "币种必须是账户的币种，或者是本账本启用的币种";
       throw new DomainException(
           GlobalErrorCode.VALIDATION_FAILED,

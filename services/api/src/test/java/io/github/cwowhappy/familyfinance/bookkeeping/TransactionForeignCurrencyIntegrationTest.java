@@ -1117,6 +1117,89 @@ class TransactionForeignCurrencyIntegrationTest extends AbstractIntegrationTest 
     }
   }
 
+  // --------------------------------------- FX-I21、FX-I22：账本停用了币种之后编辑那个币种的已有交易（需求第 11 条；收尾的评审挑出来）
+
+  @Test
+  @DisplayName("账本停用美元后编辑美元的支出、不带 currency：币种、汇率、来源、实扣照旧，只改备注（FX-I21）")
+  void editingForeignRowAfterCurrencyDisabledKeepsCurrencyWhenOmitted() throws Exception {
+    // FX-I21（需求第 11 条；设计 2.4 节、1.4.6 节）：停用美元不影响已有的交易——表单在只启用人民币的账本里
+    // 不渲染币种下拉、也不带 currency；服务端编辑缺省沿用这一笔原来的币种（不是账户币种），
+    // 不把 50.00 USD 静默改成 50.00 CNY、丢掉实扣和来源
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxdc" + suffix());
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD");
+    Account a = cash(account, "现金A", "1000");
+    UUID dining = presetCategoryId(account.ledgerId(), "餐饮");
+    upsertRate("USD", "CNY", DEC_29, "7.20");
+    Map<String, Object> original = manualUsdExpenseOnA(account, a, dining);
+    // 停用美元：账本只剩人民币（没有美元账户，需求第 10 条不拦）
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY");
+
+    HttpResponse<String> updated =
+        http.putRaw(
+            txPath(account.ledgerId(), (String) original.get("id")),
+            account.token(),
+            expenseBody(a.getId(), dining, "50.00", DEC_29, Map.of("note", "停用之后改备注")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+
+    assertThat(updated.statusCode()).as("响应正文：%s", updated.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(updated);
+    assertThat(body.get("currency")).as("币种照旧").isEqualTo("USD");
+    assertThat(body.get("amount")).isEqualTo("50.00");
+    assertThat(body.get("exchangeRate")).as("手动来源的汇率保持原值").isEqualTo("7.25");
+    assertThat(body.get("exchangeRateSource")).isEqualTo("MANUAL");
+    assertThat(body.get("settledAmount")).as("实扣沿用原值").isEqualTo("362.50");
+    assertThat(body.get("baseAmount")).isEqualTo("362.50");
+    assertThat(body.get("note")).isEqualTo("停用之后改备注");
+    assertThat(balanceOf(account, a.getId()))
+        .as("余额不变：期初 1000 − 实扣 362.50")
+        .isEqualByComparingTo("637.50");
+    assertRowMatchesResponse(
+        account.ledgerId(), (String) original.get("id"), "7.25", "MANUAL", "362.50");
+  }
+
+  @Test
+  @DisplayName("账本停用美元后把美元的支出改成没启用的欧元：422、明细 currency；改成启用的人民币照常（FX-I22）")
+  void editingDisabledCurrencyRowToAnotherDisabledCurrencyIsRejected() throws Exception {
+    // FX-I22（需求第 11 条；设计 2.4 节）：没改币种才放行已停用的币种；改成另一个没启用的币种仍按新建的规则拒，
+    // 改成启用的（和账户同币种的人民币）照常变成同币种的行
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxdr" + suffix());
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD");
+    Account a = cash(account, "现金A", "1000");
+    UUID dining = presetCategoryId(account.ledgerId(), "餐饮");
+    upsertRate("USD", "CNY", DEC_29, "7.20");
+    Map<String, Object> original = manualUsdExpenseOnA(account, a, dining);
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY");
+    String path = txPath(account.ledgerId(), (String) original.get("id"));
+
+    HttpResponse<String> rejected =
+        http.putRaw(
+            path,
+            account.token(),
+            expenseBody(a.getId(), dining, "50.00", DEC_29, Map.of("currency", "EUR")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+    ErrorResponse error = http.assertError(rejected, 422, "VALIDATION_FAILED");
+    assertThat(error.details()).hasSize(1);
+    assertThat(error.details().get(0).field()).isEqualTo("currency");
+    assertThat(error.details().get(0).code()).isEqualTo("UNEXPECTED");
+    assertRowMatchesResponse(
+        account.ledgerId(), (String) original.get("id"), "7.25", "MANUAL", "362.50");
+
+    HttpResponse<String> toCny =
+        http.putRaw(
+            path,
+            account.token(),
+            expenseBody(a.getId(), dining, "50.00", DEC_29, Map.of("currency", "CNY")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+    assertThat(toCny.statusCode()).as("响应正文：%s", toCny.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(toCny);
+    assertThat(body.get("currency")).isEqualTo("CNY");
+    assertThat(body.get("exchangeRateSource")).isEqualTo("AUTO");
+    assertThat(body.get("settledAmount")).as("同币种的行没有实扣").isNull();
+    assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("950.00");
+  }
+
   // ---------------------------------------------------------------- 造数和请求的辅助
 
   /** 一套“启用了美元的账本”：账本 P（人民币本位币，启用 {CNY, USD}）、现金账户 A（人民币、期初 1000）、支出分类。 */
