@@ -230,20 +230,11 @@ public class TransactionService {
     ResolvedExchange resolved = null;
     if (transfer) {
       // 转账不认交易的币种和汇率三件套（跨币种转账的字段和编排随那个任务进来）
-      rejectUnexpected(request.currency(), "currency", "转账不认交易的币种");
-      rejectUnexpected(request.exchangeRate(), "exchangeRate", "转账不认手动汇率");
-      rejectUnexpected(request.settledAmount(), "settledAmount", "转账不认实际扣款金额");
-      rejectUnexpected(request.recordFee(), "recordFee", "转账不记手续费");
-      rejectUnexpected(request.restoreAutoRate(), "restoreAutoRate", "转账不认恢复自动汇率");
+      rejectUnexpectedFxFields(request, true, false, false);
     } else {
       checkCurrencyAllowed(currency, accountCurrency, ledger.enabledCurrencies());
       // 同币种的行不认汇率三件套（补充说明第五节的表：新建和编辑同口径，先命中的先报）
-      if (currency.equals(accountCurrency)) {
-        rejectUnexpected(request.exchangeRate(), "exchangeRate", "同币种的交易不认手动汇率");
-        rejectUnexpected(request.settledAmount(), "settledAmount", "同币种的交易没有实际扣款金额");
-        rejectUnexpected(request.recordFee(), "recordFee", "同币种的交易没有手续费可记");
-        rejectUnexpected(request.restoreAutoRate(), "restoreAutoRate", "同币种的交易不认恢复自动汇率");
-      }
+      rejectUnexpectedFxFields(request, false, currency.equals(accountCurrency), false);
       resolved =
           resolveExchangeForRecord(
               request,
@@ -451,22 +442,11 @@ public class TransactionService {
     String currency = request.currency() != null ? request.currency() : accountCurrency;
     if (transfer) {
       // 转账不认交易的币种和汇率三件套（跨币种转账的字段和编排随那个任务进来）
-      rejectUnexpected(request.currency(), "currency", "转账不认交易的币种");
-      rejectUnexpected(request.exchangeRate(), "exchangeRate", "转账不认手动汇率");
-      rejectUnexpected(request.settledAmount(), "settledAmount", "转账不认实际扣款金额");
-      rejectUnexpected(request.recordFee(), "recordFee", "转账不记手续费");
-      rejectUnexpected(request.restoreAutoRate(), "restoreAutoRate", "转账不认恢复自动汇率");
+      rejectUnexpectedFxFields(request, true, false, true);
     } else {
       checkCurrencyAllowed(currency, accountCurrency, ledger.enabledCurrencies());
       // 收入支出编辑不代建手续费（需求 25）；同币种的行也不认汇率三件套（照新建的字段集）
-      if (currency.equals(accountCurrency)) {
-        rejectUnexpected(request.exchangeRate(), "exchangeRate", "同币种的交易不认手动汇率");
-        rejectUnexpected(request.settledAmount(), "settledAmount", "同币种的交易没有实际扣款金额");
-        rejectUnexpected(request.recordFee(), "recordFee", "编辑不记手续费");
-        rejectUnexpected(request.restoreAutoRate(), "restoreAutoRate", "同币种的交易不认恢复自动汇率");
-      } else {
-        rejectUnexpected(request.recordFee(), "recordFee", "编辑不记手续费");
-      }
+      rejectUnexpectedFxFields(request, false, currency.equals(accountCurrency), true);
     }
     // 原来的汇率、来源和实扣在 change 之前从受管的聚合上读（change 改的是同一个实例）
     ResolvedExchange resolved =
@@ -739,6 +719,20 @@ public class TransactionService {
   }
 
   /**
+   * 布尔开关的集外字段：显式传 {@code false} 算没带、不算带了（补充说明第五节： “Boolean.TRUE.equals(x) 算‘带了’，false 算没带”）——
+   * 前端把整个表单对象序列化时会把无操作的 {@code false} 一并带上，这类请求应当放行； 实现自己的行为开关也是这个口径（{@code feeRequested} 用 {@code
+   * Boolean.TRUE.equals}、 {@code restoreAutoRate} 的分支）。只收 {@code Boolean} 的实参：别的字段照上一个重载判空。
+   */
+  private static void rejectUnexpected(Boolean value, String field, String message) {
+    if (Boolean.TRUE.equals(value)) {
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          message,
+          List.of(new ErrorDetail(field, "UNEXPECTED", message)));
+    }
+  }
+
+  /**
    * 键已占用时的分支（设计 1.4 节第 2 步）：指纹相同返回存下的结果，不同抛 {@code IDEMPOTENCY_KEY_REUSED}（409）。
    * 存下的行读不到、或状态码和正文是空的（同一个事务里提交的键不会这样）都是程序错误，抛 {@code IllegalStateException}，不静默。
    */
@@ -911,6 +905,38 @@ public class TransactionService {
    * 交易的币种必须等于账户的币种，或者是本账本启用的币种（需求 21；F-005 设计 2.4 节）： 都不是时 {@code VALIDATION_FAILED}，明细恰好一条 {@code
    * currency}/{@code UNEXPECTED}。
    */
+  /**
+   * F-005 五个新字段的字段集（补充说明第五节的表；新建和编辑共用一处——跨币种转账的任务还要往里加 {@code toAmount}、 {@code
+   * conversionRate}，两份重复会分叉）：转账五个都不认；同币种的收入支出不认汇率三件套和手续费； 外币消费的编辑只拒手续费（需求 25：手续费是独立的一笔，可以单独修改和删除，
+   * 新建和编辑共用一个请求对象，消息按 {@code edit} 取）。两个布尔显式传 {@code false} 算没带（见 {@link #rejectUnexpected(Boolean,
+   * String, String)} 的说明）。 调用处先核 {@code currency}（转账不核它——币种本身就在拒绝之列），这里的次序固定、先命中的先报： 同币种时 {@code
+   * exchangeRate} → {@code settledAmount} → {@code recordFee} → {@code restoreAutoRate}。
+   *
+   * @param request 请求
+   * @param transfer 是否转账
+   * @param sameCurrency 交易的币种是否和账户的币种相同（转账时传什么都不看）
+   * @param edit 是否编辑（recordFee 的消息按它取）
+   */
+  private static void rejectUnexpectedFxFields(
+      RecordTransactionRequest request, boolean transfer, boolean sameCurrency, boolean edit) {
+    if (transfer) {
+      rejectUnexpected(request.currency(), "currency", "转账不认交易的币种");
+      rejectUnexpected(request.exchangeRate(), "exchangeRate", "转账不认手动汇率");
+      rejectUnexpected(request.settledAmount(), "settledAmount", "转账不认实际扣款金额");
+      rejectUnexpected(request.recordFee(), "recordFee", "转账不记手续费");
+      rejectUnexpected(request.restoreAutoRate(), "restoreAutoRate", "转账不认恢复自动汇率");
+      return;
+    }
+    if (sameCurrency) {
+      rejectUnexpected(request.exchangeRate(), "exchangeRate", "同币种的交易不认手动汇率");
+      rejectUnexpected(request.settledAmount(), "settledAmount", "同币种的交易没有实际扣款金额");
+      rejectUnexpected(request.recordFee(), "recordFee", edit ? "编辑不记手续费" : "同币种的交易没有手续费可记");
+      rejectUnexpected(request.restoreAutoRate(), "restoreAutoRate", "同币种的交易不认恢复自动汇率");
+    } else if (edit) {
+      rejectUnexpected(request.recordFee(), "recordFee", "编辑不记手续费");
+    }
+  }
+
   private static void checkCurrencyAllowed(
       String currency, String accountCurrency, List<String> enabledCurrencies) {
     if (!currency.equals(accountCurrency) && !enabledCurrencies.contains(currency)) {

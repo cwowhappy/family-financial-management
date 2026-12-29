@@ -687,7 +687,7 @@ class TransactionForeignCurrencyIntegrationTest extends AbstractIntegrationTest 
   // ---------------------------------------------------------------- FX-I15：手续费两行的幂等
 
   @Test
-  @DisplayName("同一个幂等键发两次：两次正文逐字节相同、feeTransactionId 相同、库里只有两行（FX-I15）")
+  @DisplayName("同一个幂等键发两次：两次响应逐字段相同、feeTransactionId 相同、库里只有两行（FX-I15）")
   void feeCreationIsIdempotent() throws Exception {
     // FX-I15（决策 17；设计 2.4 节）：存进幂等键的正文带着 feeTransactionId，
     // 重放时原交易和手续费两行的标识都不变
@@ -803,6 +803,137 @@ class TransactionForeignCurrencyIntegrationTest extends AbstractIntegrationTest 
     assertThat(transactionRows(p1.account().ledgerId())).isEqualTo(2);
     assertThat(transactionRows(p2.account().ledgerId())).isEqualTo(2);
     assertThat(transactionRows(p3.account().ledgerId())).isEqualTo(2);
+  }
+
+  // ---------------------------------------------------------------- 显式传 false 的可选布尔算没带（补充说明第五节）
+
+  @Test
+  @DisplayName("转账带 recordFee:false：false 算没带，201 照常转账（补充说明第五节）")
+  void transferWithExplicitFalseRecordFeeIsAccepted() throws Exception {
+    // 补充说明第五节：“Boolean.TRUE.equals(x) 算‘带了’，false 算没带”——前端把整个表单对象
+    // 序列化时会把无操作的 false 一并带上，这类请求应当放行；响应和落库与不带这个字段时一致
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxfr" + suffix());
+    Account a = cash(account, "现金A", "1000");
+    Account a2 = cash(account, "现金A2", "0");
+
+    HttpResponse<String> response =
+        post(
+            account, transferBody(a.getId(), a2.getId(), "60", DEC_29, Map.of("recordFee", false)));
+
+    assertThat(response.statusCode()).as("响应正文：%s", response.body()).isEqualTo(201);
+    Map<String, Object> body = readMap(response);
+    assertThat(body.get("type")).isEqualTo("TRANSFER");
+    assertThat(body.get("toAccountId")).isEqualTo(a2.getId().toString());
+    assertThat(body.get("settledAmount")).as("转账没有实扣").isNull();
+    assertThat(body.get("feeTransactionId")).as("false 算没带，不代建手续费").isNull();
+    assertThat(transactionRows(account.ledgerId())).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("同币种的支出带 restoreAutoRate:false：false 算没带，201 和不带时一致（补充说明第五节）")
+  void sameCurrencyExpenseWithExplicitFalseRestoreAutoRateIsAccepted() throws Exception {
+    // 同上：同币种的行不认恢复自动汇率，但显式传 false 算没带、放行
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxfs" + suffix());
+    Account a = cash(account, "现金A", "1000");
+    UUID dining = presetCategoryId(account.ledgerId(), "餐饮");
+
+    HttpResponse<String> response =
+        post(
+            account,
+            expenseBody(a.getId(), dining, "100.00", DEC_29, Map.of("restoreAutoRate", false)));
+
+    assertThat(response.statusCode()).as("响应正文：%s", response.body()).isEqualTo(201);
+    Map<String, Object> body = readMap(response);
+    assertThat(body.get("currency")).isEqualTo("CNY");
+    assertThat(body.get("exchangeRate")).isEqualTo("1");
+    assertThat(body.get("settledAmount")).isNull();
+    assertThat(body.get("exchangeRateSource")).isEqualTo("AUTO");
+    assertThat(transactionRows(account.ledgerId())).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("编辑外币支出带 recordFee:false：false 算没带，200、不代建手续费（补充说明第五节）")
+  void fxEditWithExplicitFalseRecordFeeIsAccepted() throws Exception {
+    // 编辑不代建手续费（需求 25），显式传 false 同样算没带：放行、手续费行不建
+    TestClock.set(T0);
+    P p = pWithUsd("fxft");
+    HttpResponse<String> created =
+        post(
+            p.account(),
+            expenseBody(
+                p.cash().getId(),
+                p.expenseCategory(),
+                "100.00",
+                DEC_29,
+                Map.of("currency", "USD", "settledAmount", "720.00")));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    Map<String, Object> original = readMap(created);
+
+    HttpResponse<String> updated =
+        http.putRaw(
+            txPath(p.account().ledgerId(), (String) original.get("id")),
+            p.account().token(),
+            expenseBody(
+                p.cash().getId(),
+                p.expenseCategory(),
+                "100.00",
+                DEC_29,
+                Map.of("currency", "USD", "settledAmount", "720.00", "recordFee", false)),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+
+    assertThat(updated.statusCode()).as("响应正文：%s", updated.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(updated);
+    assertThat(body.get("settledAmount")).as("和没带这个字段时一致").isEqualTo("720.00");
+    assertThat(body.get("exchangeRateSource")).isEqualTo("AUTO");
+    assertThat(body.get("feeTransactionId")).as("false 算没带，不代建手续费").isNull();
+    assertThat(transactionRows(p.account().ledgerId())).as("库里只有原交易这一行").isEqualTo(1);
+  }
+
+  // ---------------------------------------------------------------- 同币种的行编辑成外币消费、没带实扣
+
+  @Test
+  @DisplayName("同币种的行编辑成外币消费、没带实扣：实扣落成默认值（原币 × 汇率按账户币种舍入）")
+  void editingSameCurrencyRowIntoForeignCurrencyDefaultsSettledAmount() throws Exception {
+    // 控制者核过的口径（Task 4 报告第七节第 2 条）：来源手动、请求没带实扣、原来的实扣是空
+    // （同币种的行改成外币消费）——实扣落成默认值（原币金额 × 汇率，按账户币种的小数位 HALF_UP），
+    // 外币消费的行必须有实扣（设计 2.4 节的口径）
+    TestClock.set(T0);
+    P p = pWithUsd("fxfu");
+    HttpResponse<String> created =
+        post(
+            p.account(),
+            expenseBody(p.cash().getId(), p.expenseCategory(), "100.00", DEC_29, Map.of()));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    Map<String, Object> original = readMap(created);
+    assertThat(original.get("settledAmount")).as("原来的同币种行没有实扣").isNull();
+
+    HttpResponse<String> updated =
+        http.putRaw(
+            txPath(p.account().ledgerId(), (String) original.get("id")),
+            p.account().token(),
+            expenseBody(
+                p.cash().getId(),
+                p.expenseCategory(),
+                "100.00",
+                DEC_29,
+                Map.of("currency", "USD", "exchangeRate", "7.20")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+
+    assertThat(updated.statusCode()).as("响应正文：%s", updated.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(updated);
+    assertThat(body.get("currency")).isEqualTo("USD");
+    assertThat(body.get("exchangeRate")).isEqualTo("7.2");
+    assertThat(body.get("settledAmount")).as("实扣落成默认值 100.00 × 7.20").isEqualTo("720.00");
+    assertThat(body.get("exchangeRateSource")).as("带 exchangeRate 按手动").isEqualTo("MANUAL");
+    assertThat(body.get("baseAmount")).as("账户币种就是本位币，本位币金额等于实扣").isEqualTo("720.00");
+    BigDecimal settledInDb =
+        jdbcTemplate.queryForObject(
+            "SELECT settled_amount FROM transactions WHERE id = ?::uuid",
+            BigDecimal.class,
+            (String) original.get("id"));
+    assertThat(settledInDb).as("库里这一行的 settled_amount 和响应一致").isEqualByComparingTo("720.00");
   }
 
   // ---------------------------------------------------------------- 造数和请求的辅助
@@ -940,6 +1071,23 @@ class TransactionForeignCurrencyIntegrationTest extends AbstractIntegrationTest 
     body.put("amount", amount);
     body.put("accountId", accountId.toString());
     body.put("categoryId", categoryId.toString());
+    body.put("transactionDate", date.toString());
+    body.putAll(extra);
+    return json(body);
+  }
+
+  /** 转账的请求体：额外字段由用例给。 */
+  private String transferBody(
+      UUID fromAccountId,
+      UUID toAccountId,
+      String amount,
+      LocalDate date,
+      Map<String, Object> extra) {
+    LinkedHashMap<String, Object> body = new LinkedHashMap<>();
+    body.put("type", "TRANSFER");
+    body.put("amount", amount);
+    body.put("fromAccountId", fromAccountId.toString());
+    body.put("toAccountId", toAccountId.toString());
     body.put("transactionDate", date.toString());
     body.putAll(extra);
     return json(body);
