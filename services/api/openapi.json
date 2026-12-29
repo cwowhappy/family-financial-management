@@ -749,6 +749,9 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "conversionRate" : {
+            "type" : "string"
+          },
           "currency" : {
             "pattern" : "[A-Z]{3}",
             "type" : "string"
@@ -780,6 +783,9 @@
           },
           "toAccountId" : {
             "format" : "uuid",
+            "type" : "string"
+          },
+          "toAmount" : {
             "type" : "string"
           },
           "transactionDate" : {
@@ -977,6 +983,10 @@
           "categoryName" : {
             "type" : [ "string", "null" ]
           },
+          "conversionRate" : {
+            "description" : "转出币种→转入币种的汇率（表单上那条）：只有转账有",
+            "type" : [ "string", "null" ]
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -1020,6 +1030,11 @@
           "principalAmount" : {
             "type" : [ "string", "null" ]
           },
+          "relatedTransactionId" : {
+            "description" : "引发汇兑损益的转账：只有损益行非空",
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
           "settledAmount" : {
             "description" : "实际扣款金额（账户的币种）：只有外币消费的收入支出有",
             "type" : [ "string", "null" ]
@@ -1035,6 +1050,22 @@
           "toAccountName" : {
             "type" : [ "string", "null" ]
           },
+          "toAmount" : {
+            "description" : "转入金额（转入账户的币种）：只有转账有",
+            "type" : [ "string", "null" ]
+          },
+          "toBaseAmount" : {
+            "description" : "转入腿的本位币金额：只有转账有",
+            "type" : [ "string", "null" ]
+          },
+          "toCurrency" : {
+            "description" : "转入腿的币种：只有转账有",
+            "type" : [ "string", "null" ]
+          },
+          "toExchangeRate" : {
+            "description" : "转入币种→本位币的汇率：只有转账有",
+            "type" : [ "string", "null" ]
+          },
           "transactionDate" : {
             "format" : "date",
             "type" : "string"
@@ -1048,7 +1079,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "exchangeRateSource", "feeTransactionId", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "settledAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
+        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "conversionRate", "createdAt", "currency", "exchangeRate", "exchangeRateSource", "feeTransactionId", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "relatedTransactionId", "settledAmount", "source", "toAccountId", "toAccountName", "toAmount", "toBaseAmount", "toCurrency", "toExchangeRate", "transactionDate", "type", "updatedAt" ],
         "type" : "object"
       },
       "TransferAdminRequest" : {

@@ -38,6 +38,12 @@ import java.util.function.Function;
  * @param baseAmount 本位币金额（GR-13；外币消费是实扣 × 账户币种→本位币）
  * @param settledAmount 实际扣款金额（账户的币种，需求 23）：只有外币消费的收入支出有，其余为 null
  * @param exchangeRateSource 汇率的来源（需求 23）：自动或手动
+ * @param toCurrency 转入腿的币种（需求 32）：只有转账有，其余为 null
+ * @param toAmount 转入金额（转入账户的币种，需求 32）：只有转账有，其余为 null
+ * @param toExchangeRate 转入币种→本位币的汇率（写 {@code toBaseAmount} 用的那条）：只有转账有，其余为 null
+ * @param toBaseAmount 转入腿的本位币金额（需求 32）：只有转账有，其余为 null
+ * @param conversionRate 转出币种→转入币种的汇率（表单上那条，需求 31）：只有转账有，其余为 null
+ * @param relatedTransactionId 引发汇兑损益的转账（需求 34）：只有损益行非空，其余为 null
  * @param principalAmount 本金金额（GR-10），不是本金往来时为 null
  * @param transactionDate 交易日期
  * @param accountId 资金账户：收入的收款账户、支出的付款账户、转账的转出账户
@@ -69,6 +75,36 @@ public record TransactionResponse(
             description = "实际扣款金额（账户的币种）：只有外币消费的收入支出有")
         BigDecimal settledAmount,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ExchangeRateSource exchangeRateSource,
+    @Schema(
+            requiredMode = Schema.RequiredMode.REQUIRED,
+            nullable = true,
+            description = "转入腿的币种：只有转账有")
+        String toCurrency,
+    @Schema(
+            requiredMode = Schema.RequiredMode.REQUIRED,
+            nullable = true,
+            description = "转入金额（转入账户的币种）：只有转账有")
+        BigDecimal toAmount,
+    @Schema(
+            requiredMode = Schema.RequiredMode.REQUIRED,
+            nullable = true,
+            description = "转入币种→本位币的汇率：只有转账有")
+        BigDecimal toExchangeRate,
+    @Schema(
+            requiredMode = Schema.RequiredMode.REQUIRED,
+            nullable = true,
+            description = "转入腿的本位币金额：只有转账有")
+        BigDecimal toBaseAmount,
+    @Schema(
+            requiredMode = Schema.RequiredMode.REQUIRED,
+            nullable = true,
+            description = "转出币种→转入币种的汇率（表单上那条）：只有转账有")
+        BigDecimal conversionRate,
+    @Schema(
+            requiredMode = Schema.RequiredMode.REQUIRED,
+            nullable = true,
+            description = "引发汇兑损益的转账：只有损益行非空")
+        UUID relatedTransactionId,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
         BigDecimal principalAmount,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) LocalDate transactionDate,
@@ -133,6 +169,20 @@ public record TransactionResponse(
             .map(value -> scaled(value, decimalsOf.apply(account.getCurrencyCode())))
             .orElse(null),
         transaction.getExchangeRateSource(),
+        // 转账两腿的五列只有转账行非空（ck_transactions_by_type 兜底），收入支出和损益行都是空
+        transaction.getToCurrency().orElse(null),
+        transaction
+            .getToAmount()
+            .map(
+                value -> scaled(value, decimalsOf.apply(transaction.getToCurrency().orElseThrow())))
+            .orElse(null),
+        transaction.getToExchangeRate().map(TransactionResponse::plainRate).orElse(null),
+        transaction
+            .getToBaseAmount()
+            .map(value -> scaled(value, baseCurrencyDecimals))
+            .orElse(null),
+        transaction.getConversionRate().map(TransactionResponse::plainRate).orElse(null),
+        transaction.getRelatedTransactionId().orElse(null),
         transaction
             .getPrincipalAmount()
             .map(value -> scaled(value, baseCurrencyDecimals))
@@ -172,6 +222,12 @@ public record TransactionResponse(
         baseAmount,
         settledAmount,
         exchangeRateSource,
+        toCurrency,
+        toAmount,
+        toExchangeRate,
+        toBaseAmount,
+        conversionRate,
+        relatedTransactionId,
         principalAmount,
         transactionDate,
         accountId,

@@ -23,6 +23,18 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
   Optional<Transaction> findByIdAndLedgerId(UUID id, UUID ledgerId);
 
   /**
+   * 按转账找它名下还没删除的汇兑损益行（F-005 设计 1.4.5 节的联动）：只取没删除的。条件里 {@code related_transaction_id = ?} 走 {@code
+   * ix_transactions_related_transaction_id} 的前缀； {@code order by … limit 1}
+   * 防数据异常时的多行（没删除的至多一条是联动的保证，这里兜住不让它炸成 NonUniqueResult）。
+   */
+  @Query(
+      "select t from Transaction t where t.ledgerId = :ledgerId"
+          + " and t.relatedTransactionId = :relatedTransactionId and t.deletedAt is null"
+          + " order by t.createdAt desc limit 1")
+  Optional<Transaction> findByLedgerIdAndRelatedTransactionId(
+      @Param("ledgerId") UUID ledgerId, @Param("relatedTransactionId") UUID relatedTransactionId);
+
+  /**
    * 有没有交易（ACT-R01、ACT-R02）：转出或转入都算，含已删除但还没清除的。派生方法名太长，用 JPQL 写清楚 “account_id = ? 或 to_account_id =
    * ?”。
    */
@@ -61,9 +73,13 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
       @Param("fxGainLoss") TransactionSource fxGainLoss,
       @Param("ids") Collection<UUID> ids);
 
-  /** 转入侧的合计：按 to_account_id 分组。只有转账有转入账户（ck_transactions_by_type）， 所以不用再按类型过滤。 */
+  /**
+   * 转入侧的合计：按 to_account_id 分组。只有转账有转入账户（ck_transactions_by_type）， 所以不用再按类型过滤。 合计的是转入金额 {@code
+   * to_amount}（需求 32：转入账户增加转入金额）——跨币种转账的 {@code amount} 是转出腿的数额（转出账户的币种）， 不能用它（Task 5 的 TRF-I02
+   * 钉住：美元账户转入 13.89，余额加 13.89，不是转出的 100）；同币种的行两列相等，行为不变。
+   */
   @Query(
-      "select t.toAccountId as accountId, sum(t.amount) as total"
+      "select t.toAccountId as accountId, sum(t.toAmount) as total"
           + " from Transaction t"
           + " where t.ledgerId = :ledgerId and t.deletedAt is null and t.toAccountId in :ids"
           + " group by t.toAccountId")

@@ -18,9 +18,9 @@ import java.util.UUID;
  * {@code VALIDATION_FAILED} 的 {@code REQUIRED}、多带类型用不到的归 {@code UNEXPECTED}（设计 2.2 节的字段集、2.3 节）。金额用
  * {@code BigDecimal} 接收， JSON 里字符串和数字两种形式都接受（接口设计 2.2 节第 6 条）。类型不能改由聚合的 {@code change} 拦（TXN-R03）。
  *
- * <p>F-005 的五个新字段（设计 2.4 节的表）全部可空，语义照 {@code memberProfileId} 的先例—— 该带的没带是 {@code REQUIRED}，不该带的带了是
+ * <p>F-005 的七个新字段（设计 2.4 节的表）全部可空，语义照 {@code memberProfileId} 的先例—— 该带的没带是 {@code REQUIRED}，不该带的带了是
  * {@code UNEXPECTED}（由应用服务按“新建还是编辑”“币种和账户是否相同”判）； 汇率不加 {@code @Positive}：不是正数的汇率要走到领域兜底（ {@code
- * TXN_EXCHANGE_RATE_INVALID}）。跨币种转账的 {@code toAmount}、{@code conversionRate} 随那个任务再加。
+ * TXN_EXCHANGE_RATE_INVALID}）。跨币种转账的 {@code toAmount}、{@code conversionRate} 只在两个账户币种不同的转账上认。
  *
  * @param type 交易的类型（收入、支出、转账）
  * @param amount 金额，大于 0；整数部分最多 15 位（列 {@code numeric(19,4)}），小数位不超过币种的规定（后者由领域服务按币种字典核，决策 12）
@@ -40,6 +40,10 @@ import java.util.UUID;
  *     recordFee}； 编辑带了是 {@code UNEXPECTED}——手续费是独立的一笔，可以单独修改和删除）
  * @param restoreAutoRate 恢复自动汇率（F-005 设计 1.4.6 节）：编辑外币交易时带了它，汇率换回交易日期的自动值、实扣金额回到默认值、来源改 {@code
  *     AUTO}
+ * @param toAmount 跨币种转账的转入金额（转入账户的币种，需求 31）：用户没给时服务端按“转出金额 × 汇率”算并按转入币种的小数位 {@code HALF_UP}
+ *     舍入后落库，给了就按给的存（小数位按转入币种核）；只有两个账户币种不同的转账认
+ * @param conversionRate 跨币种转账的转出币种→转入币种的汇率（表单上那条，需求 31）：两个账户币种不同时可带；和 {@code toAmount}
+ *     都给时以转入金额为准、汇率被反算覆盖；转账的请求带了 {@code exchangeRate} 是 {@code UNEXPECTED}（那条汇率是“转出币种→本位币”，不是表单上这条）
  */
 public record RecordTransactionRequest(
     @NotNull(message = "交易类型必须提供") TransactionType type,
@@ -63,4 +67,10 @@ public record RecordTransactionRequest(
         @Digits(integer = 15, fraction = Integer.MAX_VALUE, message = "实际扣款金额的整数部分最多 15 位")
         BigDecimal settledAmount,
     Boolean recordFee,
-    Boolean restoreAutoRate) {}
+    Boolean restoreAutoRate,
+    // toAmount 照 settledAmount 的写法；conversionRate 照 exchangeRate 的写法（不加 @Positive，
+    // 不是正数的汇率由领域兜底 TXN_EXCHANGE_RATE_INVALID 拦）
+    @Positive(message = "转入金额必须大于 0")
+        @Digits(integer = 15, fraction = Integer.MAX_VALUE, message = "转入金额的整数部分最多 15 位")
+        BigDecimal toAmount,
+    @Digits(integer = 14, fraction = 6, message = "汇率最多 6 位小数") BigDecimal conversionRate) {}

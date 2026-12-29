@@ -10,12 +10,17 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
+import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import io.github.cwowhappy.familyfinance.shared.domain.model.Money;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
+import io.github.cwowhappy.familyfinance.support.TestLogs;
 import io.github.cwowhappy.familyfinance.support.TestNames;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -57,6 +62,10 @@ class TransactionMaintenanceJobsTest extends AbstractIntegrationTest {
   @Autowired private CategoryRepository categoryRepository;
 
   @Autowired private TestAccounts testAccounts;
+
+  @Autowired private UuidV7Generator idGenerator;
+
+  @Autowired private Clock clock;
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
@@ -155,6 +164,54 @@ class TransactionMaintenanceJobsTest extends AbstractIntegrationTest {
             .getAnnotation(Scheduled.class);
     assertThat(scheduled.cron()).isEqualTo("0 7 4 * * *");
     assertThat(scheduled.zone()).as("定时任务的时区").isEqualTo("Asia/Shanghai");
+  }
+
+  @Test
+  @DisplayName("按批清除删到转账行时，指向它的损益行连带删掉、不报外键违规，日志一条 INFO（TRF-D03）")
+  void purgeDeletesTransferAndItsLinkedFxRowTogether() {
+    // TRF-D03（需求 34；设计 1.4.5、3.3 节）：fk_transactions_related 带 ON DELETE CASCADE——
+    // 同一条按批删除的语句删掉转账行时，指向它的损益行由数据库连带删掉（损益行自己没删除、不匹配删除条件，
+    // 它的消失只能来自级联）；按 PG 的实现，同一条语句里删掉的行对语句末尾才执行的级联触发器不可见，不报外键违规
+    TestClock.set(NOW);
+    TestAccounts.TestAccount account = testAccounts.create("mnm" + TestNames.randomSuffix());
+    UUID fromId = createCashAccount(account);
+    UUID toId = createCashAccount(account);
+    UUID categoryId = presetExpenseCategory(account.ledgerId());
+    // 31 天前删除的转账行（两腿五列齐全）和指向它的损益行（收入 0.01、挂转入账户名下，行本身没删除）
+    Transaction transfer =
+        testAccounts.transfer(
+            account.ledgerId(), account.userId(), fromId, toId, "10", LocalDate.of(2026, 6, 15));
+    transfer.delete(NOW.minus(Duration.ofDays(31)), account.userId());
+    transactionRepository.save(transfer);
+    Transaction fxRow =
+        Transaction.recordExchangeGainLoss(
+            idGenerator.next(),
+            account.ledgerId(),
+            TransactionType.INCOME,
+            Money.of("0.01", "CNY"),
+            LocalDate.of(2026, 6, 15),
+            2,
+            categoryId,
+            toId,
+            transfer.getId(),
+            null,
+            Instant.now(clock));
+    transactionRepository.save(fxRow);
+
+    long infoLines;
+    try (TestLogs logs = TestLogs.capturing()) {
+      maintenanceJobs.purgeDeleted();
+      infoLines =
+          logs.events().stream()
+              .filter(event ->
+                  event.getLevel() == ch.qos.logback.classic.Level.INFO
+                      && TestLogs.textOf(event).contains("清理已删除的交易"))
+              .count();
+    }
+
+    assertThat(transactionExists(transfer.getId())).as("31 天前删除的转账行应被清除").isFalse();
+    assertThat(transactionExists(fxRow.getId())).as("指向它的损益行连带消失（级联，不报外键违规）").isFalse();
+    assertThat(infoLines).as("日志一条 INFO（清了多少笔，照现有任务的写法）").isEqualTo(1);
   }
 
   /** 造一笔已删除的交易，删除时间（和修改时间）是“现在”减给定的天数。 */

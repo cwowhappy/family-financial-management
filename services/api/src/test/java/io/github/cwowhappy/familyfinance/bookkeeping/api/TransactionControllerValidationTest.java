@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.cwowhappy.familyfinance.bookkeeping.application.FxGainLossLinker;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.PresetCategoryLocator;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionDefaultsService;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionService;
@@ -92,6 +93,9 @@ class TransactionControllerValidationTest {
 
   private final PresetCategoryLocator presetCategories = mock(PresetCategoryLocator.class);
 
+  /** 损益联动的替身：切片里走到应用服务的用例都在它的分支之前抛出（字段集、成员档案）。 */
+  private final FxGainLossLinker fxLinker = mock(FxGainLossLinker.class);
+
   private final LedgerAccessService ledgerAccess = mock(LedgerAccessService.class);
 
   /** 账本的应用服务替身和成员档案查询替身：切片里走到应用服务的用例都在账本类型判定之前抛出（F-004）。 */
@@ -117,6 +121,7 @@ class TransactionControllerValidationTest {
             currencies,
             rates,
             presetCategories,
+            fxLinker,
             ledgerAccess,
             ledgers,
             memberProfiles,

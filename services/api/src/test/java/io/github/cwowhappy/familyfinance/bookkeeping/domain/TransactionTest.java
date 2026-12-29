@@ -340,6 +340,75 @@ class TransactionTest {
   }
 
   @Test
+  @DisplayName("转账两腿的补全：同币种 to_currency = 币种、to_amount = 金额、两条汇率都是 1；跨币种两腿各按本位币的小数位舍入（TRF-U02）")
+  void transferCompletesBothLegsAndRoundsEachBaseAmount() {
+    // TRF-U02（需求 32；决策 05；设计 1.4.1、1.4.5 节）：同币种的补全值照 Task 3 的等价值；跨币种的转出腿
+    // 100.00 × 1 = 100.00，转入腿 13.89 × 7.20 = 100.008 → 100.01（两腿各按本位币的小数位 HALF_UP）
+    Transaction sameCurrency =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            null,
+            null,
+            ZHANG,
+            T0);
+
+    assertThat(sameCurrency.getToCurrency()).as("同币种：to_currency = 币种").contains("CNY");
+    assertThat(sameCurrency.getToAmount())
+        .hasValueSatisfying(
+            v -> assertThat(v).as("同币种：to_amount = 金额").isEqualByComparingTo("100"));
+    assertThat(sameCurrency.getConversionRate())
+        .hasValueSatisfying(
+            v -> assertThat(v).as("同币种：conversion_rate 1").isEqualByComparingTo("1"));
+    assertThat(sameCurrency.getToExchangeRate())
+        .hasValueSatisfying(v ->
+            assertThat(v)
+                .as("同币种：to_exchange_rate = exchange_rate")
+                .isEqualByComparingTo(sameCurrency.getExchangeRate()));
+    assertThat(sameCurrency.getBaseAmount()).isEqualByComparingTo("100.00");
+    assertThat(sameCurrency.getToBaseAmount())
+        .hasValueSatisfying(v -> assertThat(v).isEqualByComparingTo("100.00"));
+
+    Transaction crossCurrency =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100.00", "CNY"),
+            BigDecimal.ONE,
+            new BigDecimal("0.138889"),
+            ExchangeRateSource.AUTO,
+            "USD",
+            Money.of("13.89", "USD"),
+            new BigDecimal("7.20"),
+            2,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            null,
+            null,
+            ZHANG,
+            T0);
+
+    assertThat(crossCurrency.getBaseAmount())
+        .as("转出腿：100.00 × 1 = 100.00")
+        .isEqualByComparingTo("100.00");
+    assertThat(crossCurrency.getToBaseAmount())
+        .hasValueSatisfying(v ->
+            assertThat(v).as("转入腿：13.89 × 7.20 = 100.008 → 100.01").isEqualByComparingTo("100.01"));
+  }
+
+  @Test
   @DisplayName("实扣金额和“实扣→本位币”的汇率只给一个：抛 NullPointerException，调用方的程序错误（FX-U01）")
   void settledAmountAndSettledToBaseRateMustComeTogether() {
     // FX-U01（设计 1.4.1 节）：settledAmount 非空时 settledToBaseRate 必填，为空时必须也是空

@@ -79,6 +79,12 @@ class TransactionRepositoryImpl implements TransactionRepository {
   }
 
   @Override
+  public Optional<Transaction> findByLedgerIdAndRelatedTransactionId(
+      UUID ledgerId, UUID relatedTransactionId) {
+    return jpa.findByLedgerIdAndRelatedTransactionId(ledgerId, relatedTransactionId);
+  }
+
+  @Override
   public boolean existsByAccount(UUID ledgerId, UUID accountId) {
     return jpa.countByAccount(ledgerId, accountId) > 0;
   }

@@ -1718,6 +1718,8 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
             null,
             null,
             null,
+            null,
+            null,
             null);
     String rawBody =
         json(

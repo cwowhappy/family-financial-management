@@ -20,11 +20,13 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPage;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionException;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.FeeDifference;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.FxSettlementDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
 import io.github.cwowhappy.familyfinance.currency.application.ExchangeRateQueryService;
@@ -50,6 +52,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -78,6 +81,14 @@ import org.springframework.transaction.annotation.Transactional;
  * PresetCategoryLocator} 找（先按 {@code template_id}、再按 (type, name)、都没有就补建）， 手续费分类的行锁和用户选的分类放在同一次
  * {@code findAllForUpdate} 里（照 {@code CategoryService.merge} 的死锁分析，决策 04 的锁次序）。 编辑的汇率语义照设计 1.4.6
  * 节：带 {@code exchangeRate} 按手动、带 {@code restoreAutoRate} 换回交易日期的自动汇率并实扣回默认、什么都不带保持原来源。
+ *
+ * <p>跨币种转账与汇兑损益（F-005 设计 1.4.5 节，决策 06）：两个账户的币种不同时，{@code conversionRate}（转出→转入） 和 {@code toAmount}
+ * 至少给一个——都给以转入金额为准、汇率反算（6 位 {@code HALF_UP}、来源 {@code MANUAL}）； 都不给用当日自动交叉汇率（来源 {@code
+ * AUTO}），取不到且没给是 {@code TXN_EXCHANGE_RATE_REQUIRED}； 同币种的转账带了这些字段是 {@code
+ * UNEXPECTED}。两腿的本位币金额各按自己币种到本位币的汇率算、 各按本位币的小数位舍入，差额经 {@link FxSettlementDomainService} 算出来、 由
+ * {@link FxGainLossLinker} 在同一个事务里落损益行（保存转账行之前先锁目标分类， 之后建、改、删旧建新或删）；删除转账把损益行一起逻辑删（GR-20）。 {@code
+ * source = FX_GAIN_LOSS} 的行随转账增删改，不能单独修改或删除（{@code TXN_FX_NOT_EDITABLE}）。转账的请求不认 {@code
+ * exchangeRate}——那条汇率是“转出币种→本位币”，表单上那条在 {@code conversionRate}。
  *
  * <p>家庭账本里的流水带成员档案（F-004 设计 1.5 节，决策 07）：必填与否按账本的类型判—— 家庭账本里没带用本人绑定的档案（本人没有绑定是 {@code
  * REQUIRED}），个人账本里带了是 {@code UNEXPECTED}； 带了的引用经 {@code family} 的 {@link MemberProfileAccess}
@@ -119,6 +130,9 @@ public class TransactionService {
   /** 系统代建的行按预置行找分类（F-005 决策 18）：手续费那笔在用户勾选时经它找。 */
   private final PresetCategoryLocator presetCategories;
 
+  /** 汇兑损益行的联动（F-005 决策 06；设计 1.4.5 节）：跨币种转账的增删改经它落损益行，三个入口只调用它（补充说明第 10 条）。 */
+  private final FxGainLossLinker fxLinker;
+
   private final LedgerAccessService ledgerAccess;
 
   private final LedgerService ledgers;
@@ -142,6 +156,7 @@ public class TransactionService {
       CurrencyQueryService currencies,
       ExchangeRateQueryService rates,
       PresetCategoryLocator presetCategories,
+      FxGainLossLinker fxLinker,
       LedgerAccessService ledgerAccess,
       LedgerService ledgers,
       MemberProfileAccess memberProfiles,
@@ -157,6 +172,7 @@ public class TransactionService {
     this.currencies = currencies;
     this.rates = rates;
     this.presetCategories = presetCategories;
+    this.fxLinker = fxLinker;
     this.ledgerAccess = ledgerAccess;
     this.ledgers = ledgers;
     this.memberProfiles = memberProfiles;
@@ -227,10 +243,30 @@ public class TransactionService {
     // 币种和字段集在锁账户之后、锁分类之前判（F-005 设计 2.4 节）：cur 缺省账户币种
     String accountCurrency = account.getCurrencyCode();
     String currency = request.currency() != null ? request.currency() : accountCurrency;
+    Money amount = new Money(request.amount(), currency);
     ResolvedExchange resolved = null;
+    ResolvedTransfer resolvedTransfer = null;
     if (transfer) {
-      // 转账不认交易的币种和汇率三件套（跨币种转账的字段和编排随那个任务进来）
-      rejectUnexpectedFxFields(request, true, false, false);
+      // 转账不认交易的币种和汇率三件套；两个账户币种相同时也不认跨币种的 toAmount、conversionRate
+      // （补充说明第 3 条：同币种的这两条在 currency 之后、其余四条之前，先命中的先报）
+      String toCurrency = toAccountSnapshot.currency();
+      boolean sameCurrency = accountCurrency.equals(toCurrency);
+      rejectUnexpectedFxFields(request, true, sameCurrency, false);
+      resolvedTransfer =
+          sameCurrency
+              ? sameCurrencyTransfer(
+                  amount,
+                  accountCurrency,
+                  toCurrency,
+                  ledger.baseCurrency(),
+                  request.transactionDate())
+              : resolveTransferForRecord(
+                  request,
+                  amount,
+                  accountCurrency,
+                  toCurrency,
+                  ledger.baseCurrency(),
+                  request.transactionDate());
     } else {
       checkCurrencyAllowed(currency, accountCurrency, ledger.enabledCurrencies());
       // 同币种的行不认汇率三件套（补充说明第五节的表：新建和编辑同口径，先命中的先报）
@@ -244,7 +280,6 @@ public class TransactionService {
               currencies.decimalsOf(accountCurrency));
     }
     // 手续费的差额先算再比（决策 17）：差额 ≤ 0 时带了 recordFee 在锁分类之前拦，不在锁里浪费
-    Money amount = new Money(request.amount(), currency);
     BigDecimal feeDifference = null;
     boolean feeRequested = Boolean.TRUE.equals(request.recordFee());
     if (feeRequested) {
@@ -294,13 +329,13 @@ public class TransactionService {
                 idGenerator.next(),
                 ledgerId,
                 amount,
-                BigDecimal.ONE,
-                BigDecimal.ONE,
-                ExchangeRateSource.AUTO,
-                // 转入腿的币种照转入账户的币种存（跨币种转账的两腿编排随那个任务进来）
-                toAccountSnapshot.currency(),
-                amount,
-                BigDecimal.ONE,
+                // 转出腿的 exchange_rate 是“转出币种→本位币”（本行金额的币种→本位币）；表单上那条转出→转入在 conversionRate
+                resolvedTransfer.exchangeRate(),
+                resolvedTransfer.conversionRate(),
+                resolvedTransfer.source(),
+                resolvedTransfer.toCurrency(),
+                resolvedTransfer.toAmount(),
+                resolvedTransfer.toExchangeRate(),
                 baseCurrencyDecimals,
                 request.transactionDate(),
                 request.fromAccountId(),
@@ -327,6 +362,17 @@ public class TransactionService {
                 request.note(),
                 userId,
                 now);
+    Optional<Category> fxTargetCategory = Optional.empty();
+    Money fromLegBase = null;
+    Money toLegBase = null;
+    if (transfer) {
+      // 跨币种转账的损益行：保存转账行之前先把差额和目标方向算好、目标分类锁住（补充说明第四节；
+      // 转账没有用户选的分类，这一次 findAllForUpdate 只有它一个标识，次序照旧先账户、后分类）。
+      // 两腿的本位币金额从聚合上读——transfer 工厂算的和落库的同一算法（各按本位币的小数位舍入）
+      fromLegBase = new Money(transaction.getBaseAmount(), ledger.baseCurrency());
+      toLegBase = new Money(transaction.getToBaseAmount().orElseThrow(), ledger.baseCurrency());
+      fxTargetCategory = fxLinker.lockTargetCategory(ledgerId, toLegBase, fromLegBase);
+    }
     policy.checkForRecord(
         transaction,
         accountSnapshot,
@@ -337,6 +383,22 @@ public class TransactionService {
         toAccountDecimals,
         LedgerDates.today(clock));
     transactions.save(transaction);
+    if (transfer) {
+      // 保存转账行之后同一个事务里落损益行（F-005 设计 1.4.5 节；补充说明第四节的表）：
+      // 没有而差额不是 0 就建、有且同向就改、方向变了删旧建新、差额变 0 就逻辑删
+      fxLinker.apply(
+          ledgerId,
+          transaction.getId(),
+          toLegBase,
+          fromLegBase,
+          fxTargetCategory,
+          request.toAccountId(),
+          memberProfileId,
+          request.transactionDate(),
+          baseCurrencyDecimals,
+          userId,
+          now);
+    }
     UUID feeTransactionId = null;
     if (feeRequested) {
       // 手续费：保存原交易之后同一个事务里再建一笔（F-005 设计 1.4.2 节；决策 17）
@@ -394,6 +456,12 @@ public class TransactionService {
    * 什么都不带保持原来源——自动的按新日期重取并实扣回默认，手动的只重算折算、实扣沿用原值。 原来的汇率、来源和实扣从受管的聚合上直接读（{@code change}
    * 改的是同一个实例），{@code copyOfBefore} 的副本只用来比引用。
    *
+   * <p>跨币种转账的编辑（F-005 设计 1.4.5、1.4.6 节）：带 {@code conversionRate}、{@code toAmount}
+   * 中的任何一个按手动（都给以转入金额为准）， 两个都没带保持原来源——自动的按新日期重取交叉汇率、转入金额回默认值；手动的沿用库里的两条值、只重算两腿的本位币金额。
+   * 整行重算之后损益行跟着联动（同一个事务里，见 {@link #record}）。 {@code restoreAutoRate} 对转账是 {@code
+   * UNEXPECTED}（恢复自动汇率是编辑外币消费的；补充说明第 9 条）； {@code source = FX_GAIN_LOSS} 的行在这里被 {@code
+   * TXN_FX_NOT_EDITABLE} 拦下（类型不能改的检查之后、加锁之前）。
+   *
    * @param userId 当前的用户
    * @param ledgerId 归属的账本，从路径里取
    * @param transactionId 交易的标识，从路径里取
@@ -413,6 +481,11 @@ public class TransactionService {
     }
     if (request.type() != transaction.getType()) {
       throw new TransactionException(TransactionErrorCode.TXN_TYPE_IMMUTABLE, "交易的类型不能修改");
+    }
+    // 汇兑损益随转账增删改，不能单独修改（需求 34；TRF-I08）：查到交易、确认没删除之后，做任何别的检查和加锁之前拦
+    if (transaction.getSource() == TransactionSource.FX_GAIN_LOSS) {
+      throw new TransactionException(
+          TransactionErrorCode.TXN_FX_NOT_EDITABLE, "汇兑损益随转账增删改，不能单独修改或删除");
     }
     checkConditionalRequired(request);
     // 成员档案的规则在锁账户之前判（F-004 设计 1.5 节）：家庭账本里必须带（整体替换），带的是不是“原来的那一份已归档档案”按库里这一笔判
@@ -440,9 +513,29 @@ public class TransactionService {
     // 币种和字段集在锁账户之后、锁分类之前判（F-005 设计 2.4 节）：cur 缺省账户币种
     String accountCurrency = account.getCurrencyCode();
     String currency = request.currency() != null ? request.currency() : accountCurrency;
+    ResolvedTransfer resolvedTransfer = null;
     if (transfer) {
-      // 转账不认交易的币种和汇率三件套（跨币种转账的字段和编排随那个任务进来）
-      rejectUnexpectedFxFields(request, true, false, true);
+      // 转账不认交易的币种和汇率三件套；两个账户币种相同时也不认跨币种的 toAmount、conversionRate
+      // （编辑换了账户、两边变成同币种时走同币种分支，带了这些字段同样拦）
+      String toCurrency = toAccountSnapshot.currency();
+      boolean sameCurrency = accountCurrency.equals(toCurrency);
+      rejectUnexpectedFxFields(request, true, sameCurrency, true);
+      resolvedTransfer =
+          sameCurrency
+              ? sameCurrencyTransfer(
+                  new Money(request.amount(), currency),
+                  accountCurrency,
+                  toCurrency,
+                  ledger.baseCurrency(),
+                  request.transactionDate())
+              : resolveTransferForUpdate(
+                  request,
+                  transaction,
+                  new Money(request.amount(), currency),
+                  accountCurrency,
+                  toCurrency,
+                  ledger.baseCurrency(),
+                  request.transactionDate());
     } else {
       checkCurrencyAllowed(currency, accountCurrency, ledger.enabledCurrencies());
       // 收入支出编辑不代建手续费（需求 25）；同币种的行也不认汇率三件套（照新建的字段集）
@@ -481,23 +574,33 @@ public class TransactionService {
     transaction.change(
         request.type(),
         new Money(request.amount(), currency),
-        transfer ? BigDecimal.ONE : resolved.exchangeRate(),
-        transfer ? ExchangeRateSource.AUTO : resolved.source(),
+        transfer ? resolvedTransfer.exchangeRate() : resolved.exchangeRate(),
+        transfer ? resolvedTransfer.source() : resolved.source(),
         transfer ? null : resolved.settledAmount(),
         transfer ? null : resolved.settledToBaseRate(),
         baseCurrencyDecimals,
         request.transactionDate(),
         accountId,
         toAccountId,
-        transfer ? toAccountSnapshot.currency() : null,
-        transfer ? new Money(request.amount(), accountCurrency) : null,
-        transfer ? BigDecimal.ONE : null,
-        transfer ? BigDecimal.ONE : null,
+        transfer ? resolvedTransfer.toCurrency() : null,
+        transfer ? resolvedTransfer.toAmount() : null,
+        transfer ? resolvedTransfer.toExchangeRate() : null,
+        transfer ? resolvedTransfer.conversionRate() : null,
         request.categoryId(),
         categorySnapshot != null && categorySnapshot.isPrincipalFlow(),
         memberProfileId,
         request.note(),
         now);
+    Optional<Category> fxTargetCategory = Optional.empty();
+    Money fromLegBase = null;
+    Money toLegBase = null;
+    if (transfer) {
+      // 跨币种转账的损益行：整行重算之后差额跟着变，保存之前先把目标方向算好、目标分类锁住
+      // （补充说明第四节；次序照旧先账户、后分类；两腿的本位币金额从改完的聚合上读，和落库的同一算法）
+      fromLegBase = new Money(transaction.getBaseAmount(), ledger.baseCurrency());
+      toLegBase = new Money(transaction.getToBaseAmount().orElseThrow(), ledger.baseCurrency());
+      fxTargetCategory = fxLinker.lockTargetCategory(ledgerId, toLegBase, fromLegBase);
+    }
     policy.checkForChange(
         transaction,
         before,
@@ -509,6 +612,21 @@ public class TransactionService {
         toAccountDecimals,
         LedgerDates.today(clock));
     transactions.save(transaction);
+    if (transfer) {
+      // 保存改后的转账行之后同一个事务里落损益行（F-005 设计 1.4.5 节；编辑跨币种转账整行重算、损益联动）
+      fxLinker.apply(
+          ledgerId,
+          transaction.getId(),
+          toLegBase,
+          fromLegBase,
+          fxTargetCategory,
+          toAccountId,
+          memberProfileId,
+          request.transactionDate(),
+          baseCurrencyDecimals,
+          userId,
+          now);
+    }
     return TransactionResponse.of(
         transaction,
         accountsByName(ledgerId),
@@ -609,6 +727,9 @@ public class TransactionService {
    * 删除流水（FS-TXN-06 处理逻辑第 4 步；GR-18）：逻辑删除。先锁涉及的账户（转账两个）， 已删除的和不存在的是 404（第二次删除是 404，TXN-I50）。
    * 手续费是独立的一笔（不写 related_transaction_id），删除原交易不带动它（决策 17），所以这里不用管。
    *
+   * <p>转账的删除把名下还没删除的汇兑损益行一起逻辑删（F-005 设计 1.4.5 节；GR-20，TRF-I10）， 同一个事务里经 {@link
+   * FxGainLossLinker#deleteLinked}； 损益行本身不能单独删除（需求 34，TRF-I08）：查到交易之后、加锁之前就拦。
+   *
    * @param userId 当前的用户
    * @param ledgerId 归属的账本，从路径里取
    * @param transactionId 交易的标识，从路径里取
@@ -617,12 +738,22 @@ public class TransactionService {
   public void delete(UUID userId, UUID ledgerId, UUID transactionId) {
     ledgerAccess.requireModifyTransaction(userId, ledgerId);
     Transaction transaction = findActiveOrThrow(ledgerId, transactionId);
+    // 汇兑损益随转账增删改，不能单独删除（需求 34；TRF-I08）：做任何别的检查和加锁之前拦
+    if (transaction.getSource() == TransactionSource.FX_GAIN_LOSS) {
+      throw new TransactionException(
+          TransactionErrorCode.TXN_FX_NOT_EDITABLE, "汇兑损益随转账增删改，不能单独修改或删除");
+    }
     LinkedHashSet<UUID> referenced = new LinkedHashSet<>();
     referenced.add(transaction.getAccountId());
     transaction.getToAccountId().ifPresent(referenced::add);
     accounts.findAllForUpdate(ledgerId, referenced);
-    transaction.delete(Instant.now(clock), userId);
+    Instant now = Instant.now(clock);
+    transaction.delete(now, userId);
     transactions.save(transaction);
+    if (transaction.getType() == TransactionType.TRANSFER) {
+      // GR-20：删除转账同一事务里逻辑删损益行（差额为 0 的转账没有损益行，什么都不做）
+      fxLinker.deleteLinked(ledgerId, transaction.getId(), userId, now);
+    }
   }
 
   // ---------------------------------------------------------------- 幂等和校验
@@ -671,6 +802,10 @@ public class TransactionService {
       require(request.categoryId(), "categoryId", "分类必须提供");
       rejectUnexpected(request.fromAccountId(), "fromAccountId", "只有转账有转出账户");
       rejectUnexpected(request.toAccountId(), "toAccountId", "只有转账有转入账户");
+      // 收入支出不认跨币种转账的两个字段（FX-I14；F-005 设计 2.4 节的字段集）：
+      // 和 fromAccountId、toAccountId 同一类——按类型判、不依赖账户的币种，在锁账户之前拦
+      rejectUnexpected(request.toAmount(), "toAmount", "只有转账有转入金额");
+      rejectUnexpected(request.conversionRate(), "conversionRate", "只有转账有转出→转入的汇率");
     }
   }
 
@@ -862,6 +997,147 @@ public class TransactionService {
     return amount.multiply(rate, accountCurrencyDecimals, RoundingMode.HALF_UP);
   }
 
+  // ---------------------------------------------------------------- 跨币种转账的解析（F-005 设计 1.4.5
+  // 节；补充说明第三节）
+
+  /**
+   * 一笔转账落库要用的两条腿的值：转出腿的汇率（转出币种→本位币）、表单上那条转出→转入的汇率、来源、 转入腿的币种、转入金额和转入腿的汇率（转入币种→本位币）。 记一笔和编辑共用（补充说明第
+   * 10 条：解析做成独立的方法，返回一个私有的记录类型）。
+   *
+   * @param exchangeRate 转出币种→本位币的汇率（转出腿的本位币金额用它算）
+   * @param conversionRate 转出币种→转入币种的汇率（表单上那条，需求 31）
+   * @param source 汇率的来源：两个账户币种相同、或请求什么都没给时是自动，带了 {@code conversionRate} 或 {@code toAmount} 是手动
+   * @param toCurrency 转入腿的币种（转入账户的币种）
+   * @param toAmount 转入金额（转入账户的币种）
+   * @param toExchangeRate 转入币种→本位币的汇率（转入腿的本位币金额用它算）
+   */
+  private record ResolvedTransfer(
+      BigDecimal exchangeRate,
+      BigDecimal conversionRate,
+      ExchangeRateSource source,
+      String toCurrency,
+      Money toAmount,
+      BigDecimal toExchangeRate) {}
+
+  /**
+   * 同币种转账的两腿补全（TRF-I01、TRF-I11；设计 1.4.1 节）：两腿相等、差额 0，不生成损益行。 {@code exchangeRate} 是转出币种→本位币（本位币时 1
+   * 不查表，否则按日期取、取不到是 {@code TXN_EXCHANGE_RATE_REQUIRED}）， {@code toExchangeRate} 等于它；{@code
+   * conversionRate} 1、{@code toAmount} 等于金额、来源自动。
+   */
+  private ResolvedTransfer sameCurrencyTransfer(
+      Money amount, String fromCurrency, String toCurrency, String baseCurrency, LocalDate date) {
+    BigDecimal legRate = rateToBaseOrThrow(fromCurrency, baseCurrency, date);
+    return new ResolvedTransfer(
+        legRate, BigDecimal.ONE, ExchangeRateSource.AUTO, toCurrency, amount, legRate);
+  }
+
+  /**
+   * 新建跨币种转账时两条腿和转出→转入汇率的取值（补充说明第三节的表）： {@code conversionRate} 和 {@code toAmount}
+   * 至少给一个——只给汇率按它算转入金额、 只给转入金额反算汇率、 两个都给以转入金额为准（请求里的汇率被反算覆盖），来源手动； 两个都没给用当日自动交叉汇率（来源自动），取不到是 {@code
+   * TXN_EXCHANGE_RATE_REQUIRED}。 两腿到本位币的汇率先取（同币种的腿是 1 不查表），空都是 {@code TXN_EXCHANGE_RATE_REQUIRED}。
+   */
+  private ResolvedTransfer resolveTransferForRecord(
+      RecordTransactionRequest request,
+      Money amount,
+      String fromCurrency,
+      String toCurrency,
+      String baseCurrency,
+      LocalDate date) {
+    BigDecimal exchangeRate = rateToBaseOrThrow(fromCurrency, baseCurrency, date);
+    BigDecimal toExchangeRate = rateToBaseOrThrow(toCurrency, baseCurrency, date);
+    int toCurrencyDecimals = currencies.decimalsOf(toCurrency);
+    if (request.conversionRate() == null && request.toAmount() == null) {
+      BigDecimal conversionRate = crossRateOrThrow(fromCurrency, toCurrency, baseCurrency, date);
+      return new ResolvedTransfer(
+          exchangeRate,
+          conversionRate,
+          ExchangeRateSource.AUTO,
+          toCurrency,
+          FxSettlementDomainService.toAmountOf(amount, conversionRate, toCurrencyDecimals),
+          toExchangeRate);
+    }
+    if (request.toAmount() == null) {
+      // 只给汇率：转入金额按它算默认值（TRF-I04）
+      BigDecimal conversionRate = request.conversionRate();
+      return new ResolvedTransfer(
+          exchangeRate,
+          conversionRate,
+          ExchangeRateSource.MANUAL,
+          toCurrency,
+          FxSettlementDomainService.toAmountOf(amount, conversionRate, toCurrencyDecimals),
+          toExchangeRate);
+    }
+    // 只给转入金额、或两个都给：以转入金额为准，反算覆盖请求里的汇率（TRF-I03、TRF-I05）
+    Money toAmount = new Money(request.toAmount(), toCurrency);
+    return new ResolvedTransfer(
+        exchangeRate,
+        FxSettlementDomainService.conversionRateOf(amount, toAmount),
+        ExchangeRateSource.MANUAL,
+        toCurrency,
+        toAmount,
+        toExchangeRate);
+  }
+
+  /**
+   * 编辑跨币种转账时两条腿和转出→转入汇率的取值（补充说明第三节）：请求带了 {@code conversionRate}、 {@code toAmount}
+   * 中的任何一个，照新建的后三行按手动处理；两个都没带时保持原来源—— 原来是自动的按（可能改过的）日期重取交叉汇率、转入金额回默认值；原来是手动的沿用库里的 {@code
+   * conversionRate} 和 {@code toAmount}（削掉列补的尾零再沿用，防 {@code checkAmountScale} 把补齐 4 位的列值误判超限），
+   * 只重算两腿的本位币金额。两腿到本位币的汇率都按新日期重取。
+   */
+  private ResolvedTransfer resolveTransferForUpdate(
+      RecordTransactionRequest request,
+      Transaction existing,
+      Money amount,
+      String fromCurrency,
+      String toCurrency,
+      String baseCurrency,
+      LocalDate date) {
+    BigDecimal exchangeRate = rateToBaseOrThrow(fromCurrency, baseCurrency, date);
+    BigDecimal toExchangeRate = rateToBaseOrThrow(toCurrency, baseCurrency, date);
+    int toCurrencyDecimals = currencies.decimalsOf(toCurrency);
+    if (request.conversionRate() == null
+        && request.toAmount() == null
+        && existing.getExchangeRateSource() == ExchangeRateSource.MANUAL) {
+      // 手动的按新日期不重取（需求 28 的转账版）：沿用库里的两条值、只重算两腿的本位币金额
+      return new ResolvedTransfer(
+          exchangeRate,
+          normalized(existing.getConversionRate().orElseThrow()),
+          ExchangeRateSource.MANUAL,
+          toCurrency,
+          new Money(normalized(existing.getToAmount().orElseThrow()), toCurrency),
+          toExchangeRate);
+    }
+    if (request.conversionRate() == null && request.toAmount() == null) {
+      // 自动的按新日期重取（需求 28 的转账版）：交叉汇率按新日期取、转入金额回默认值
+      BigDecimal conversionRate = crossRateOrThrow(fromCurrency, toCurrency, baseCurrency, date);
+      return new ResolvedTransfer(
+          exchangeRate,
+          conversionRate,
+          ExchangeRateSource.AUTO,
+          toCurrency,
+          FxSettlementDomainService.toAmountOf(amount, conversionRate, toCurrencyDecimals),
+          toExchangeRate);
+    }
+    if (request.toAmount() == null) {
+      BigDecimal conversionRate = request.conversionRate();
+      return new ResolvedTransfer(
+          exchangeRate,
+          conversionRate,
+          ExchangeRateSource.MANUAL,
+          toCurrency,
+          FxSettlementDomainService.toAmountOf(amount, conversionRate, toCurrencyDecimals),
+          toExchangeRate);
+    }
+    Money toAmount = new Money(request.toAmount(), toCurrency);
+    return new ResolvedTransfer(
+        exchangeRate,
+        FxSettlementDomainService.conversionRateOf(amount, toAmount),
+        ExchangeRateSource.MANUAL,
+        toCurrency,
+        toAmount,
+        toExchangeRate);
+  }
+
   /**
    * 列读出来的值削掉补的尾零（{@code numeric(19,4)} 一律补到 4 位）：沿用原实扣、原汇率之前先还原到 写入时的小数位——金额按币种位核的小数位（{@code
    * checkAmountScale}）才对得上； 削完标度小于 0 就回到 0 位，防 {@code stripTrailingZeros} 的科学记法（照 {@code
@@ -902,21 +1178,29 @@ public class TransactionService {
   }
 
   /**
-   * F-005 五个新字段的字段集（补充说明第五节的表；新建和编辑共用一处——跨币种转账的任务还要往里加 {@code toAmount}、 {@code
-   * conversionRate}，两份重复会分叉）：转账五个都不认；同币种的收入支出不认汇率三件套和手续费； 外币消费的编辑只拒手续费（需求 25：手续费是独立的一笔，可以单独修改和删除，
-   * 新建和编辑共用一个请求对象，消息按 {@code edit} 取）。两个布尔显式传 {@code false} 算没带（见 {@link #rejectUnexpected(Boolean,
-   * String, String)} 的说明）。 调用处先核 {@code currency}（转账不核它——币种本身就在拒绝之列），这里的次序固定、先命中的先报： 同币种时 {@code
-   * exchangeRate} → {@code settledAmount} → {@code recordFee} → {@code restoreAutoRate}。
+   * F-005 七个新字段的字段集（补充说明第三节的表；新建和编辑共用一处，两份重复会分叉）：转账不认 {@code currency}、{@code exchangeRate}、 {@code
+   * settledAmount}、{@code recordFee}、{@code restoreAutoRate}（更正 9：恢复自动汇率是编辑外币消费的，转账的编辑保持原来源），
+   * 两个账户币种相同时也不认跨币种的 {@code toAmount}、{@code conversionRate}（TRF-I01、FX-I14）；
+   * 同币种的收入支出不认汇率三件套和手续费；外币消费的编辑只拒手续费 （需求 25：手续费是独立的一笔，可以单独修改和删除， 新建和编辑共用一个请求对象，消息按 {@code edit}
+   * 取）。两个布尔显式传 {@code false} 算没带（见 {@link #rejectUnexpected(Boolean, String, String)} 的说明）。 调用处先核
+   * {@code currency}（转账不核它——币种本身就在拒绝之列），这里的次序固定、先命中的先报： 转账是 {@code currency} → 同币种时的 {@code
+   * toAmount}、{@code conversionRate} → {@code exchangeRate} → {@code settledAmount} → {@code
+   * recordFee} → {@code restoreAutoRate}； 同币种的收入支出是 {@code exchangeRate} → {@code settledAmount} →
+   * {@code recordFee} → {@code restoreAutoRate}。
    *
    * @param request 请求
    * @param transfer 是否转账
-   * @param sameCurrency 交易的币种是否和账户的币种相同（转账时传什么都不看）
+   * @param sameCurrency 两个账户（或交易与账户）的币种是否相同
    * @param edit 是否编辑（recordFee 的消息按它取）
    */
   private static void rejectUnexpectedFxFields(
       RecordTransactionRequest request, boolean transfer, boolean sameCurrency, boolean edit) {
     if (transfer) {
       rejectUnexpected(request.currency(), "currency", "转账不认交易的币种");
+      if (sameCurrency) {
+        rejectUnexpected(request.toAmount(), "toAmount", "同币种的转账不认转入金额");
+        rejectUnexpected(request.conversionRate(), "conversionRate", "同币种的转账不认转出→转入的汇率");
+      }
       rejectUnexpected(request.exchangeRate(), "exchangeRate", "转账不认手动汇率");
       rejectUnexpected(request.settledAmount(), "settledAmount", "转账不认实际扣款金额");
       rejectUnexpected(request.recordFee(), "recordFee", "转账不记手续费");
