@@ -5,7 +5,6 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
   currencyNameOf,
-  decimalsOf,
   useCurrencies,
   useExchangeRate,
 } from "@/features/currency/api";
