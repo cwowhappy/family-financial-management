@@ -1,9 +1,11 @@
 import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
-import { ApiError } from "@/lib/api-client";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
+import { apiClient, ApiError } from "@/lib/api-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { archiveAccount, unarchiveAccount } from "../api";
 import { anAccount } from "../test-fixtures";
@@ -22,30 +24,41 @@ vi.mock("../api", () => ({
   unarchiveAccount: vi.fn(),
 }));
 
+// 账户行的小数位清单走 TanStack Query（F-005）：替身在 apiClient 这一层
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
 
-/** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
+/** 测试用的渲染：账户行用 Query 取币种清单，包上关掉重试的 QueryClientProvider，关掉波纹动效和两字按钮自动加的空格。 */
 function renderList(ui: ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider
-        ledger={{
-          id: LEDGER_ID,
-          name: "我的账本",
-          type: "PERSONAL",
-          status: "ACTIVE",
-          icon: "wallet",
-          baseCurrency: "CNY",
-          enabledCurrencies: ["CNY"],
-          familyId: null,
-          createdAt: "2026-12-27T08:00:00Z",
-        }}
-      >
-        {ui}
-      </CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider
+          ledger={{
+            id: LEDGER_ID,
+            name: "我的账本",
+            type: "PERSONAL",
+            status: "ACTIVE",
+            icon: "wallet",
+            baseCurrency: "CNY",
+            enabledCurrencies: ["CNY"],
+            familyId: null,
+            createdAt: "2026-12-27T08:00:00Z",
+          }}
+        >
+          {ui}
+        </CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -82,6 +95,8 @@ describe("账户管理（WEB-U17）", () => {
     vi.mocked(archiveAccount).mockReset();
     vi.mocked(unarchiveAccount).mockReset();
     refresh.mockClear();
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
   });
 
   it("顶部有添加账户的入口，指向添加账户的页面", () => {

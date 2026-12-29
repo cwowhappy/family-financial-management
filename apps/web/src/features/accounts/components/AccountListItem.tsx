@@ -8,6 +8,7 @@ import {
   defaultIconFor,
 } from "@/features/accounts/account-icons";
 import { ACCOUNT_TYPE_NAMES } from "@/features/accounts/account-type-names";
+import { decimalsOf, useCurrencies } from "@/features/currency/api";
 import type { AccountResponse } from "@/lib/api/types.gen";
 import { formatAmount } from "@/lib/format-amount";
 
@@ -25,13 +26,41 @@ function amountOf(value: string | null): string {
   return formatAmount(value ?? "—");
 }
 
-/** 现金账户的余额（WEB-U02）：为负时标红。 */
-function cashAmountOf(account: AccountResponse): ReactNode {
-  const amount = amountOf(account.balance);
-  if ((account.balance ?? "").startsWith("-")) {
-    return <Typography.Text type="danger">{amount}</Typography.Text>;
-  }
-  return amount;
+/**
+ * 现金账户的余额（WEB-U02、WEB-U65）：为负时标红。`baseBalance` 非空时余额
+ * 旁边显示折算的本位币金额（“≈ 3,700.01”，小数位按本位币）；折算日期只在
+ * 账户币种不是本位币时显示（`baseBalanceAsOf` 原样，GR-16 的口径）；
+ * `baseBalance` 为空（没有汇率数据）就不显示任何折算内容。
+ */
+function cashAmountOf(
+  account: AccountResponse,
+  baseCurrency: string,
+): ReactNode {
+  const amount = (account.balance ?? "").startsWith("-") ? (
+    <Typography.Text type="danger">{amountOf(account.balance)}</Typography.Text>
+  ) : (
+    amountOf(account.balance)
+  );
+  return (
+    <Flex wrap="wrap" gap={8} align="center" justify="flex-end">
+      {amount}
+      {account.baseBalance !== null && (
+        <Typography.Text type="secondary">
+          ≈{" "}
+          {formatAmount(account.baseBalance, {
+            decimals: decimalsOf(baseCurrency),
+          })}
+        </Typography.Text>
+      )}
+      {account.baseBalance !== null &&
+        account.currency !== baseCurrency &&
+        account.baseBalanceAsOf !== null && (
+          <Typography.Text type="secondary">
+            按 {account.baseBalanceAsOf} 的汇率
+          </Typography.Text>
+        )}
+    </Flex>
+  );
 }
 
 /** 信用卡的额度（WEB-U02、WEB-U03）：欠款、已用、可用；可用为负提示已超限。 */
@@ -48,17 +77,24 @@ function creditAmountOf(account: AccountResponse): ReactNode {
 }
 
 /**
- * 账户列表的一行（设计 4.2）：图标、名称、类型、余额（信用卡是欠款、
- * 已用、可用）。首页的列表、账户管理的正常列表和已归档一栏共用；
- * `actions` 是这一行的动作（账户管理里的编辑、归档等），首页不传。
+ * 账户列表的一行（设计 4.2、4.7）：图标、名称、类型、余额（信用卡是欠款、
+ * 已用、可用）；外币账户的余额旁有折算的本位币金额（WEB-U65）。首页的列表、
+ * 账户管理的正常列表和已归档一栏共用；`actions` 是这一行的动作（账户管理里
+ * 的编辑、归档等），首页不传。`baseCurrency` 由父组件传（更正 2：组件不读
+ * 账本的上下文）；小数位读币种清单（更正 4），这里调一次 `useCurrencies`
+ * 让清单参与取数（同树的调用按 queryKey 合并）。
  */
 export function AccountListItem({
   account,
+  baseCurrency,
   actions,
 }: {
   account: AccountResponse;
+  /** 账本的本位币：折算金额的小数位和“要不要折算日期”的判定用。 */
+  baseCurrency: string;
   actions?: ReactNode;
 }) {
+  useCurrencies();
   return (
     <Flex align="center" justify="space-between" gap={16}>
       <Flex align="center" gap={8}>
@@ -73,7 +109,7 @@ export function AccountListItem({
       <Flex align="center" gap={16}>
         {account.category === "CREDIT"
           ? creditAmountOf(account)
-          : cashAmountOf(account)}
+          : cashAmountOf(account, baseCurrency)}
         {actions && (
           <Flex align="center" gap={8}>
             {actions}

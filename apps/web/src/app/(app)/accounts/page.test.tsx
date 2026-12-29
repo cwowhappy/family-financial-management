@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
@@ -6,6 +7,8 @@ import {
   anAccountListResponse,
 } from "@/features/accounts/test-fixtures";
 import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
+import { apiClient } from "@/lib/api-client";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AccountsPage from "./page";
@@ -23,17 +26,28 @@ vi.mock("@/lib/server-request", () => ({ serverRequest }));
 const requireUser = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth", () => ({ requireUser }));
 
+// 账户行的小数位清单走 TanStack Query（F-005）：替身在 apiClient 这一层
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
 
-/** 渲染账户管理页：列表要读当前账本的上下文，照首页的测试包一层。 */
+/** 渲染账户管理页：列表要读当前账本的上下文，账户行用 Query 取币种清单，照首页的测试包两层。 */
 async function renderPage() {
   const ui = await AccountsPage();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -42,6 +56,8 @@ describe("账户管理页", () => {
   beforeEach(() => {
     serverRequest.mockReset();
     requireUser.mockReset();
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
   });
 
   it("先要求登录，取账户时带 includeArchived=true，渲染列表和添加账户的入口", async () => {

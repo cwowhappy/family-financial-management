@@ -1,5 +1,7 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
 import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
 import type {
@@ -16,6 +18,7 @@ import {
   aTransaction,
   aTransactionListResponse,
 } from "@/features/transactions/test-fixtures";
+import { apiClient } from "@/lib/api-client";
 import TransactionsPage from "./page";
 
 // redirect() 在 Next.js 里靠抛出特殊的错误终止渲染，替身也要抛出（WEB-U28），
@@ -38,6 +41,12 @@ vi.mock("@/lib/server-request", () => ({ serverRequest }));
 const requireUser = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth", () => ({ requireUser }));
 
+// 列表行的小数位清单走 TanStack Query（F-005）：替身在 apiClient 这一层
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
 // “今天”固定到 2026-12-28（按账本的时区算），默认日期范围就是 2026-12-01 到 12-31
 vi.mock("@/lib/ledger-date", () => ({
   todayInLedgerZone: () => "2026-12-28",
@@ -55,7 +64,7 @@ const FAMILY_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3ca0";
 function stubThreeRequests(
   transactionsPath: string,
   list: ReturnType<typeof aTransactionListResponse>,
-  options: { familyLedger?: boolean } = {},
+  options: { familyLedger?: boolean; enabledCurrencies?: string[] } = {},
 ): void {
   const categories: CategoryListResponse = {
     items: [aCategory({ name: "餐饮" })],
@@ -71,7 +80,11 @@ function stubThreeRequests(
         items: [
           options.familyLedger
             ? aLedger({ name: "张家", type: "FAMILY", familyId: FAMILY_ID })
-            : aLedger(),
+            : aLedger(
+                options.enabledCurrencies
+                  ? { enabledCurrencies: options.enabledCurrencies }
+                  : {},
+              ),
         ],
       };
       return ledgers;
@@ -106,7 +119,7 @@ function stubThreeRequests(
   });
 }
 
-/** 渲染流水列表页（可重复的参数传数组），返回渲染结果供 rerender 用。 */
+/** 渲染流水列表页（可重复的参数传数组），返回渲染结果供 rerender 用；列表行用 Query 取币种清单，包上关掉重试的 QueryClientProvider。 */
 async function renderPage(
   searchParams: Record<string, string | string[]> = {},
 ) {
@@ -114,12 +127,15 @@ async function renderPage(
     params: Promise.resolve({}),
     searchParams: Promise.resolve(searchParams),
   });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      {ui}
+      <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -129,6 +145,8 @@ describe("流水列表页", () => {
     serverRequest.mockReset();
     requireUser.mockReset();
     redirect.mockClear();
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
   });
 
   it("先要求登录；三个请求并行发：流水带默认的本月日期，分类带 includeHidden、账户带 includeArchived（WEB-U21 的页面部分；含 F-004 WEB-U35：个人账本不取成员档案、筛选栏没有“成员”）", async () => {
@@ -256,6 +274,20 @@ describe("流水列表页", () => {
     expect(screen.getByText("支出合计 312.50")).toBeInTheDocument();
   });
 
+  it("账本启用多个币种时，合计的标题带本位币（F-005 WEB-U65 的页面部分）；只启用人民币时不带（WEB-U67）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    stubThreeRequests(
+      `/ledgers/${LEDGER_ID}/transactions?dateFrom=2026-12-01&dateTo=2026-12-31&page=1&pageSize=50`,
+      aTransactionListResponse([aTransaction()], 1, 50, 1, "512.50", "312.50"),
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+
+    await renderPage();
+
+    expect(screen.getByText("收入合计（CNY） 512.50")).toBeInTheDocument();
+    expect(screen.getByText("支出合计（CNY） 312.50")).toBeInTheDocument();
+  });
+
   it("没有条件、一笔都没有时显示“本月还没有流水”的空态（WEB-U27）", async () => {
     requireUser.mockResolvedValue(aUser());
     stubThreeRequests(
@@ -375,7 +407,15 @@ describe("流水列表页", () => {
         wave={{ disabled: true }}
         button={{ autoInsertSpace: false }}
       >
-        {bare}
+        <QueryClientProvider
+          client={
+            new QueryClient({
+              defaultOptions: { queries: { retry: false } },
+            })
+          }
+        >
+          {bare}
+        </QueryClientProvider>
       </ConfigProvider>,
     );
     expect(screen.getByLabelText("开始日期")).toHaveValue("2026-12-01");

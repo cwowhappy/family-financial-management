@@ -35,6 +35,7 @@ export function ArchivedAccounts({ items }: { items: AccountResponse[] }) {
               itemRender={(account) => (
                 <AccountListItem
                   account={account}
+                  baseCurrency={ledger.baseCurrency}
                   actions={
                     <>
                       {actionError?.id === account.id && (

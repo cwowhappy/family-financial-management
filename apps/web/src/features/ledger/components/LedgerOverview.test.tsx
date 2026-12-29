@@ -1,12 +1,15 @@
 import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
 import {
   anAccount,
   anAccountListResponse,
 } from "@/features/accounts/test-fixtures";
 import { aFamilyLedger, aLedger } from "@/features/app-shell/test-fixtures";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
+import { apiClient } from "@/lib/api-client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LedgerOverview } from "./LedgerOverview";
 
 // 概览里的四个入口是 next/link 的 Link，要 useRouter：换成替身（这里不测跳转）
@@ -14,22 +17,46 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
 
-/** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
+// 账户列表行里的小数位走 TanStack Query（F-005）：替身在 apiClient 这一层，
+// 真实的 useCurrencies 参与取数（照流水列表测试的写法）
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
+/** 测试用的渲染：币种清单用 Query 取数，包上关掉重试的 QueryClientProvider，关掉波纹动效和两字按钮自动加的空格。 */
 function renderOverview(ui: ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      {ui}
+      <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
     </ConfigProvider>,
   );
 }
 
+/** 缺省传清单里的三种币（`currencies` 是服务端页面取来交给概览的）。 */
+function theCurrencies() {
+  return aCurrencyList().items;
+}
+
 describe("账本概览（WEB-U01、WEB-U02）", () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
+  });
+
   it("显示账本的名称、类型和本位币", () => {
     renderOverview(
-      <LedgerOverview accounts={anAccountListResponse()} ledger={aLedger()} />,
+      <LedgerOverview
+        accounts={anAccountListResponse()}
+        ledger={aLedger()}
+        currencies={theCurrencies()}
+      />,
     );
 
     expect(screen.getByText("我的账本")).toBeInTheDocument();
@@ -40,7 +67,11 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
 
   it("还没有资金账户时显示提示和添加的入口，不显示合计；四个记账入口照旧（WEB-U01）", () => {
     renderOverview(
-      <LedgerOverview accounts={anAccountListResponse()} ledger={aLedger()} />,
+      <LedgerOverview
+        accounts={anAccountListResponse()}
+        ledger={aLedger()}
+        currencies={theCurrencies()}
+      />,
     );
 
     expect(
@@ -79,6 +110,7 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
       <LedgerOverview
         accounts={anAccountListResponse([anAccount({ status: "ARCHIVED" })])}
         ledger={aLedger()}
+        currencies={theCurrencies()}
       />,
     );
 
@@ -107,6 +139,7 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
           creditOutstanding: "0",
         })}
         ledger={aLedger()}
+        currencies={theCurrencies()}
       />,
     );
 
@@ -121,11 +154,12 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
     expect(screen.getByRole("link", { name: "全部流水" })).toBeInTheDocument();
   });
 
-  it("映射表里没有的类型和币种原样显示代码", () => {
+  it("币种清单里没有的币种原样显示代码（清单由服务端页面传进来，不在组件里写死）", () => {
     renderOverview(
       <LedgerOverview
         accounts={anAccountListResponse()}
         ledger={aLedger({ type: "SAMPLE", baseCurrency: "USD" })}
+        currencies={[]}
       />,
     );
 
@@ -138,6 +172,7 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
       <LedgerOverview
         accounts={anAccountListResponse()}
         ledger={aFamilyLedger()}
+        currencies={theCurrencies()}
       />,
     );
 
@@ -146,10 +181,128 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
 
   it("个人账本还是只显示“个人账本”，不带“全体成员可见”（WEB-U42）", () => {
     renderOverview(
-      <LedgerOverview accounts={anAccountListResponse()} ledger={aLedger()} />,
+      <LedgerOverview
+        accounts={anAccountListResponse()}
+        ledger={aLedger()}
+        currencies={theCurrencies()}
+      />,
     );
 
     expect(screen.getByText("个人账本")).toBeInTheDocument();
     expect(screen.queryByText(/全体成员可见/)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * 首页的折算余额与未折算的注明（F-005 WEB-U65）：A（人民币）和 C（美元）的
+ * 余额旁有折算的本位币金额，只有 C 带折算日期（账户币种不是本位币才带）；
+ * F（新加坡元）没有汇率数据，只显示账户币种的余额；两项合计的标题带本位币，
+ * 下方注明未折算的账户。
+ */
+describe("账本概览的折算余额与合计（F-005 WEB-U65）", () => {
+  const ACCOUNT_F_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c53";
+
+  beforeEach(() => {
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
+  });
+
+  /** WEB-U65 的三份账户：A（CNY）、C（USD、有折算日期）、F（SGD、无汇率数据）。 */
+  function theAccounts() {
+    return [
+      anAccount({
+        id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50",
+        name: "钱包现金",
+        currency: "CNY",
+        balance: "900.00",
+        baseBalance: "900.00",
+        baseBalanceAsOf: "2026-12-30",
+      }),
+      anAccount({
+        id: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51",
+        name: "美元现金",
+        currency: "USD",
+        balance: "514.72",
+        baseBalance: "3700.01",
+        baseBalanceAsOf: "2026-12-28",
+      }),
+      anAccount({
+        id: ACCOUNT_F_ID,
+        name: "新加坡元现金",
+        currency: "SGD",
+        balance: "100.00",
+        baseBalance: null,
+        baseBalanceAsOf: null,
+      }),
+    ];
+  }
+
+  it("A、C 的余额旁显示折算金额，只有 C 带折算日期，F 没有折算（WEB-U65）", () => {
+    renderOverview(
+      <LedgerOverview
+        accounts={anAccountListResponse(theAccounts(), {
+          cashBalance: "5032.01",
+          creditOutstanding: "0",
+          unconvertedAccountNames: ["新加坡元现金"],
+        })}
+        ledger={aLedger({ enabledCurrencies: ["CNY", "USD", "SGD"] })}
+        currencies={theCurrencies()}
+      />,
+    );
+
+    // A、C 的余额旁有折算的本位币金额（页面上各只有一份，可全局取）
+    expect(screen.getByText("≈ 900.00")).toBeInTheDocument();
+    expect(screen.getByText("≈ 3,700.01")).toBeInTheDocument();
+    // 折算日期只在账户币种不是本位币时显示：C（美元）有，A（人民币）没有
+    expect(screen.getByText("按 2026-12-28 的汇率")).toBeInTheDocument();
+    expect(screen.queryByText("按 2026-12-30 的汇率")).not.toBeInTheDocument();
+    // F 没有汇率数据：只显示账户币种的余额（100.00 是它独有的数），没有任何折算内容
+    expect(screen.getByText("新加坡元现金")).toBeInTheDocument();
+    expect(screen.queryByText("≈ 100.00")).not.toBeInTheDocument();
+  });
+
+  it("启用多个币种时两项合计的标题带本位币，下方注明未折算的账户（WEB-U65）", () => {
+    renderOverview(
+      <LedgerOverview
+        accounts={anAccountListResponse(theAccounts(), {
+          cashBalance: "5032.01",
+          creditOutstanding: "0",
+          unconvertedAccountNames: ["新加坡元现金"],
+        })}
+        ledger={aLedger({ enabledCurrencies: ["CNY", "USD", "SGD"] })}
+        currencies={theCurrencies()}
+      />,
+    );
+
+    expect(
+      screen.getByText("现金账户余额合计（CNY） 5,032.01"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("信用账户欠款合计（CNY） 0.00"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "1 个账户的余额未折算（没有汇率数据），不计入合计：新加坡元现金",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("只启用人民币（WEB-U67）：合计的标题不带本位币，也没有 ≈、未折算和别的币种代码", () => {
+    renderOverview(
+      <LedgerOverview
+        accounts={anAccountListResponse([anAccount({ balance: "1234.50" })], {
+          cashBalance: "1234.50",
+          creditOutstanding: "0",
+        })}
+        ledger={aLedger()}
+        currencies={theCurrencies()}
+      />,
+    );
+
+    expect(screen.queryByText(/≈/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/未折算/)).not.toBeInTheDocument();
+    // 合计的标题不带本位币（“人民币（CNY）”是本来就有的“本位币”那一行，不算新内容）
+    expect(screen.queryByText(/合计（CNY）/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/USD/)).not.toBeInTheDocument();
   });
 });

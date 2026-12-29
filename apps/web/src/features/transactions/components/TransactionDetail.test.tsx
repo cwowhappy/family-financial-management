@@ -22,7 +22,7 @@ import type {
 } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteTransaction, updateTransaction } from "../api";
-import { aCategory, aTransaction } from "../test-fixtures";
+import { aCategory, aGainLoss, aTransaction } from "../test-fixtures";
 import { TransactionDetail } from "./TransactionDetail";
 
 // 路由的跳转换成替身：成功后去了哪里，看替身收到了什么地址
@@ -833,6 +833,11 @@ describe("编辑表单的汇率（F-005 WEB-U62）", () => {
     });
   }
 
+  /** 编辑卡片（详情卡片的汇率行现在也有来源的 Tag，表单的取它要圈范围）。 */
+  function getEditCard() {
+    return screen.getByText("编辑流水").closest(".ant-card") as HTMLElement;
+  }
+
   /** 渲染启用了人民币和美元的账本下的编辑页。 */
   function renderFxDetail(transaction: TransactionResponse) {
     return renderDetail(
@@ -851,7 +856,9 @@ describe("编辑表单的汇率（F-005 WEB-U62）", () => {
 
     expect(screen.getByLabelText("汇率")).toHaveValue("7.25");
     expect(screen.getByLabelText("实际扣款金额")).toHaveValue("725.00");
-    expect(screen.getByText("手动")).toBeInTheDocument();
+    // 来源的标记在编辑卡片里（详情卡片现在也有一个“手动”的汇率来源 Tag，
+    // 圈在编辑卡里才取得到表单的那一个）
+    expect(within(getEditCard()).getByText("手动")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "恢复自动汇率" }));
 
@@ -861,7 +868,7 @@ describe("编辑表单的汇率（F-005 WEB-U62）", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("实际扣款金额")).toHaveValue("720.00"),
     );
-    expect(screen.getByText("自动")).toBeInTheDocument();
+    expect(within(getEditCard()).getByText("自动")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "恢复自动汇率" }),
     ).not.toBeInTheDocument();
@@ -1147,5 +1154,123 @@ describe("编辑时换账户变成同币种（F-005）", () => {
     const body = vi.mocked(updateTransaction).mock.calls[0][2];
     expect("exchangeRate" in body).toBe(false);
     expect("settledAmount" in body).toBe(false);
+  });
+});
+
+/**
+ * 详情的逐行展示（F-005 WEB-U61）：外币消费逐行显示原币金额（带币种）、
+ * 汇率（旁边标来源）、实际扣款金额（有才显示）、本位币金额；损益行多一行
+ * “关联转账”（链接到转账的详情）；同币种、无实扣的行和现在一样只有“金额”。
+ * 断言都圈在“流水详情”那张卡片里——下面的编辑表单里也有同名的字段。
+ */
+describe("详情的折算逐行与损益行的关联转账（F-005 WEB-U61）", () => {
+  const TXN_X_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c80";
+
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    stubRates([["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")]]);
+  });
+
+  /** 详情卡片的范围（编辑表单里有同名的字段和标签，不圈会取到两份）。 */
+  function detailCard() {
+    return within(
+      screen.getByText("流水详情").closest(".ant-card") as HTMLElement,
+    );
+  }
+
+  it("USD 消费逐行显示原币金额、汇率（标手动）、实际扣款金额、本位币金额（WEB-U61）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({
+          id: TXN_ID,
+          amount: "100.00",
+          currency: "USD",
+          exchangeRate: "7.2",
+          exchangeRateSource: "MANUAL",
+          settledAmount: "720.50",
+          baseAmount: "720.50",
+          transactionDate: "2026-12-29",
+          accountName: "美元现金",
+        })}
+        accounts={[
+          anAccount({ id: ACCOUNT_A_ID, name: "美元现金", currency: "USD" }),
+        ]}
+        categories={expenseCategories()}
+      />,
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+
+    const detail = detailCard();
+    expect(detail.getByText("原币金额")).toBeInTheDocument();
+    expect(detail.getByText("100.00 USD")).toBeInTheDocument();
+    expect(detail.getByText("汇率")).toBeInTheDocument();
+    expect(detail.getByText("7.2")).toBeInTheDocument();
+    expect(detail.getByText("手动")).toBeInTheDocument();
+    expect(detail.getByText("实际扣款金额")).toBeInTheDocument();
+    expect(detail.getByText("本位币金额")).toBeInTheDocument();
+    // 实扣和本位币金额数值相同（720.50），两行各一份
+    expect(detail.getAllByText("720.50")).toHaveLength(2);
+    // 金额那一行被逐行展示替代，标签按顺序是：日期、类型、分类、账户、
+    // 原币金额、汇率、实际扣款金额、本位币金额、备注
+    const labels = detail.getAllByText(
+      /^(日期|类型|分类|账户|原币金额|汇率|实际扣款金额|本位币金额|备注|金额)$/,
+    );
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "日期",
+      "类型",
+      "分类",
+      "账户",
+      "原币金额",
+      "汇率",
+      "实际扣款金额",
+      "本位币金额",
+      "备注",
+    ]);
+  });
+
+  it("损益行多一行“关联转账”，链接到引发它的转账的详情；没有编辑卡片和删除按钮（WEB-U61）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aGainLoss({
+          id: TXN_ID,
+          relatedTransactionId: TXN_X_ID,
+          accountName: "美元现金",
+        })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    const detail = detailCard();
+    expect(detail.getByText("关联转账")).toBeInTheDocument();
+    expect(detail.getByRole("link", { name: "查看转账" })).toHaveAttribute(
+      "href",
+      `/transactions/${TXN_X_ID}`,
+    );
+    // 没有编辑入口（Task 10 做的隐藏，这里核一遍仍在）
+    expect(screen.queryByText("编辑流水")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "删除" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("同币种、无实扣的行和现在一样只有“金额”一行，没有折算的各行（WEB-U61 钉住不变）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    const detail = detailCard();
+    expect(detail.getByText("金额")).toBeInTheDocument();
+    expect(detail.queryByText("原币金额")).not.toBeInTheDocument();
+    expect(detail.queryByText("汇率")).not.toBeInTheDocument();
+    expect(detail.queryByText("实际扣款金额")).not.toBeInTheDocument();
+    expect(detail.queryByText("本位币金额")).not.toBeInTheDocument();
   });
 });

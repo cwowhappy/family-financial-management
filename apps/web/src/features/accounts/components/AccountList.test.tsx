@@ -1,26 +1,44 @@
 import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
+import { apiClient } from "@/lib/api-client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { anAccount, anAccountList } from "../test-fixtures";
 import { AccountList } from "./AccountList";
 
-/** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
+// 账户行的小数位清单走 TanStack Query（F-005）：替身在 apiClient 这一层
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
+/** 测试用的渲染：币种清单用 Query 取数，包上关掉重试的 QueryClientProvider，关掉波纹动效和两字按钮自动加的空格。 */
 function renderList(ui: ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      {ui}
+      <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
     </ConfigProvider>,
   );
 }
 
 describe("首页的账户列表（WEB-U02、WEB-U03）", () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
+  });
+
   it("现金账户显示图标、名称、类型和余额（WEB-U02）", () => {
     renderList(
       <AccountList
+        baseCurrency="CNY"
         items={anAccountList(
           anAccount({ name: "钱包现金", balance: "1234.50" }),
         )}
@@ -37,6 +55,7 @@ describe("首页的账户列表（WEB-U02、WEB-U03）", () => {
   it("储蓄卡按现金账户显示余额，余额为负时标红（WEB-U02）", () => {
     renderList(
       <AccountList
+        baseCurrency="CNY"
         items={anAccountList(
           anAccount({
             name: "工资卡",
@@ -57,6 +76,7 @@ describe("首页的账户列表（WEB-U02、WEB-U03）", () => {
   it("信用卡显示欠款、已用、可用，可用为正时不提示超限（WEB-U02）", () => {
     renderList(
       <AccountList
+        baseCurrency="CNY"
         items={anAccountList(
           anAccount({
             name: "信用卡",
@@ -81,6 +101,7 @@ describe("首页的账户列表（WEB-U02、WEB-U03）", () => {
   it("信用卡的可用额度为负时显示负数并提示已超限（WEB-U03）", () => {
     renderList(
       <AccountList
+        baseCurrency="CNY"
         items={anAccountList(
           anAccount({
             name: "信用卡",
@@ -103,6 +124,7 @@ describe("首页的账户列表（WEB-U02、WEB-U03）", () => {
   it("接口给的图标不在预置集里时，按类型回退到默认的图标，不渲染空白（设计 4.3）", () => {
     renderList(
       <AccountList
+        baseCurrency="CNY"
         items={anAccountList(
           anAccount({ icon: "card" }),
           anAccount({
