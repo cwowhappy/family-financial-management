@@ -126,6 +126,8 @@ class AccountControllerValidationTest {
   @DisplayName("列精度边界上的样本放行（ACT-I50 的边界）：四位小数、带尾零、科学计数法的 JSON 数字都到得了应用服务")
   void boundaryAmountsPassValidation() throws Exception {
     // "0.0001"：小数恰好 4 位；"1.2300"：尾零算在 scale 里仍是 4 位；1E+2：JSON 数字，scale 是 -2（整数部分 3 位）
+    // DTO 的 @Digits(fraction = 4) 是列精度的兜底，币种的规则更严、在应用服务核（BAL-I05）——4 位在集成层会被
+    // ACT_AMOUNT_SCALE_EXCEEDED 拦下，这里替身放行
     // 替身的 create 返回 null：201（空正文）就是“校验放行了”的凭据，被 DIGITS 拦下时是 422
     String[] bodies = {
       "{\"name\":\"现金\",\"openingBalance\":\"0.0001\"}",

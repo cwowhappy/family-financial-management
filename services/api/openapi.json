@@ -24,6 +24,13 @@
           "balance" : {
             "type" : [ "string", "null" ]
           },
+          "baseBalance" : {
+            "type" : [ "string", "null" ]
+          },
+          "baseBalanceAsOf" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
           "category" : {
             "enum" : [ "CASH", "CREDIT" ],
             "type" : "string"
@@ -96,7 +103,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "availableCredit", "balance", "category", "createdAt", "creditLimit", "currency", "dueDay", "hasTransactions", "icon", "id", "ledgerId", "minPaymentRatio", "name", "openingBalance", "openingDate", "outstanding", "sortOrder", "statementDay", "status", "type", "updatedAt", "usedCredit" ],
+        "required" : [ "availableCredit", "balance", "baseBalance", "baseBalanceAsOf", "category", "createdAt", "creditLimit", "currency", "dueDay", "hasTransactions", "icon", "id", "ledgerId", "minPaymentRatio", "name", "openingBalance", "openingDate", "outstanding", "sortOrder", "statementDay", "status", "type", "updatedAt", "usedCredit" ],
         "type" : "object"
       },
       "AccountTotals" : {
@@ -106,9 +113,15 @@
           },
           "creditOutstanding" : {
             "type" : "string"
+          },
+          "unconvertedAccountNames" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
-        "required" : [ "cashBalance", "creditOutstanding" ],
+        "required" : [ "cashBalance", "creditOutstanding", "unconvertedAccountNames" ],
         "type" : "object"
       },
       "CategoryDefaults" : {
@@ -311,6 +324,40 @@
         "required" : [ "name" ],
         "type" : "object"
       },
+      "CurrencyListResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CurrencyResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "items" ],
+        "type" : "object"
+      },
+      "CurrencyResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "decimals" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "numericCode" : {
+            "type" : "string"
+          },
+          "symbol" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "code", "decimals", "name", "numericCode", "symbol" ],
+        "type" : "object"
+      },
       "CurrentLedgerResponse" : {
         "properties" : {
           "currentLedgerId" : {
@@ -333,6 +380,27 @@
       },
       "DissolveFamilyResponse" : { },
       "EmptyResponse" : { },
+      "ExchangeRateResponse" : {
+        "properties" : {
+          "basis" : {
+            "enum" : [ "ON_DATE", "LATEST", "NONE" ],
+            "type" : "string"
+          },
+          "rate" : {
+            "type" : [ "string", "null" ]
+          },
+          "rateDate" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
+          "requestedDate" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "required" : [ "basis", "rate", "rateDate", "requestedDate" ],
+        "type" : "object"
+      },
       "FamilyResponse" : {
         "properties" : {
           "avatar" : {
@@ -1363,6 +1431,24 @@
         "tags" : [ "session-controller" ]
       }
     },
+    "/api/v1/currencies" : {
+      "get" : {
+        "operationId" : "listCurrencies",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CurrencyListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "currency-controller" ]
+      }
+    },
     "/api/v1/families" : {
       "post" : {
         "operationId" : "createFamily",
@@ -2315,6 +2401,57 @@
           }
         },
         "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/exchange-rates" : {
+      "get" : {
+        "operationId" : "getExchangeRate",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "date",
+          "required" : true,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "source",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Z]{3}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "target",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Z]{3}",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExchangeRateResponse"
+                }
+              }
+            },
+            "description" : "汇率和它的依据；取不到时 basis 是 NONE"
+          }
+        },
+        "tags" : [ "ledger-exchange-rate-controller" ]
       }
     },
     "/api/v1/ledgers/{ledgerId}/settings" : {

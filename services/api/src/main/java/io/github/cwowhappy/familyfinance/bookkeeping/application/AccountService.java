@@ -21,6 +21,9 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccoun
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccountException;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.AccountBalanceDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
+import io.github.cwowhappy.familyfinance.currency.application.ExchangeRateQueryService;
+import io.github.cwowhappy.familyfinance.currency.application.ResolvedRate;
+import io.github.cwowhappy.familyfinance.currency.application.dto.CurrencyResponse;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerResponse;
@@ -35,10 +38,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,6 +77,9 @@ public class AccountService {
   /** 币种小数位的只读查询（决策 12）：明细里金额按它显示（设计 2.3 节的例子是 “12.50”）。 */
   private final CurrencyQueryService currencies;
 
+  /** 按日期取汇率的查询（总体架构 3.4 节的客户与供应商行）：余额与合计折算到本位币经它取数（设计 1.4.4 节）。 */
+  private final ExchangeRateQueryService exchangeRates;
+
   private final AccountBalanceDomainService balances;
 
   private final UuidV7Generator idGenerator;
@@ -86,6 +94,7 @@ public class AccountService {
       LedgerAccessService ledgerAccess,
       LedgerService ledgerService,
       CurrencyQueryService currencies,
+      ExchangeRateQueryService exchangeRates,
       AccountBalanceDomainService balances,
       UuidV7Generator idGenerator,
       Clock clock) {
@@ -95,6 +104,7 @@ public class AccountService {
     this.ledgerAccess = ledgerAccess;
     this.ledgerService = ledgerService;
     this.currencies = currencies;
+    this.exchangeRates = exchangeRates;
     this.balances = balances;
     this.idGenerator = idGenerator;
     this.clock = clock;
@@ -165,7 +175,7 @@ public class AccountService {
       throw duplicateName();
     }
     // 刚建的账户不可能有交易：合计四项全 0，不用再查一次
-    return AccountResponse.of(saved, false, zeroSums(saved.getId()), balances);
+    return responseOf(saved, false, zeroSums(saved.getId()), ledger);
   }
 
   /**
@@ -184,6 +194,8 @@ public class AccountService {
       UUID userId, UUID ledgerId, UUID accountId, UpdateAccountRequest request) {
     ledgerAccess.requireManageAccount(userId, ledgerId);
     Instant now = Instant.now(clock);
+    // 本位币和启用的清单从账本取（折算的响应要用；币种要改时的核对也用它，同一次查询）
+    LedgerResponse ledger = ledgerService.getLedger(ledgerId);
     Account account =
         accounts.findByIdForUpdate(ledgerId, accountId).orElseThrow(() -> notFound(accountId));
     // 重名的预查：同一账本里别的账户（含已归档的）有没有这个名称（ACT-I36）
@@ -204,7 +216,7 @@ public class AccountService {
       // 有交易时改币种本身就过不去（ACT-R01），让聚合的 ACT_TYPE_OR_CURRENCY_LOCKED 说话（ACT-I31 的口径）
       if (currencyChanged
           && !hasTransactions
-          && !ledgerService.getLedger(ledgerId).enabledCurrencies().contains(request.currency())) {
+          && !ledger.enabledCurrencies().contains(request.currency())) {
         throw currencyNotEnabled();
       }
       account.changeTypeAndCurrency(
@@ -241,11 +253,11 @@ public class AccountService {
       // 唯一约束兜底：并发把名称改成另一个账户的名称，翻成 ACT_NAME_DUPLICATE（照 create 的写法）
       throw duplicateName();
     }
-    return AccountResponse.of(
+    return responseOf(
         account,
         hasTransactions,
         transactions.summarizeByAccount(ledgerId, List.of(accountId)).get(accountId),
-        balances);
+        ledger);
   }
 
   /**
@@ -260,16 +272,18 @@ public class AccountService {
   public AccountResponse get(UUID userId, UUID ledgerId, UUID accountId) {
     ledgerAccess.requireRead(userId, ledgerId);
     Account account = accounts.findById(ledgerId, accountId).orElseThrow(() -> notFound(accountId));
-    return AccountResponse.of(
+    return responseOf(
         account,
         transactions.existsByAccount(ledgerId, accountId),
         transactions.summarizeByAccount(ledgerId, List.of(accountId)).get(accountId),
-        balances);
+        ledgerService.getLedger(ledgerId));
   }
 
   /**
-   * 账户的列表（FS-ACT-03，ACT-I05 到 I07）：{@code totals} 的两项是账本里全部账户（含已归档）的合计—— 先把全部账户拿去汇总算余额，再按 {@code
-   * includeArchived} 决定 items 里给不给已归档的。 顺序是仓储排好的：sortOrder 升序、创建时间升序。
+   * 账户的列表（FS-ACT-03，ACT-I05 到 I07）：{@code totals} 的两项是账本里全部账户（含已归档）的合计， 本位币口径（需求第 44、45
+   * 条）——各账户的余额或欠款先折算到本位币 （按本位币的小数位舍入）再相加； 折算不出来的账户不计入合计、名称进 {@code
+   * unconvertedAccountNames}（次序照账户列表）。 items 按 {@code includeArchived} 决定含不含已归档的。
+   * 顺序是仓储排好的：sortOrder 升序、创建时间升序。
    *
    * @param userId 当前的用户
    * @param ledgerId 归属的账本，从路径里取
@@ -279,33 +293,62 @@ public class AccountService {
   @Transactional(readOnly = true)
   public AccountListResponse list(UUID userId, UUID ledgerId, boolean includeArchived) {
     ledgerAccess.requireRead(userId, ledgerId);
+    LedgerResponse ledger = ledgerService.getLedger(ledgerId);
+    Map<String, Integer> decimals = decimalsLookup();
+    int baseDecimals = decimalsOf(decimals, ledger.baseCurrency());
     List<Account> all = accounts.findAllByLedgerId(ledgerId, true);
     if (all.isEmpty()) {
+      // 空账本的合计是 0.00、未折算名单是空数组
       return new AccountListResponse(
-          List.of(), new AccountTotals(BigDecimal.ZERO, BigDecimal.ZERO));
+          List.of(), new AccountTotals(zeroOf(baseDecimals), zeroOf(baseDecimals), List.of()));
     }
     List<UUID> allIds = all.stream().map(Account::getId).toList();
     Map<UUID, TransactionSums> sums = transactions.summarizeByAccount(ledgerId, allIds);
+    LocalDate today = LedgerDates.today(clock);
+    // 同币种的账户共享一次汇率查询（一个列表里同币种只查一次，更正 7）
+    Map<String, Optional<ResolvedRate>> rateCache = new HashMap<>();
     List<AccountResponse> items = new ArrayList<>(all.size());
+    List<String> unconverted = new ArrayList<>();
     BigDecimal cashTotal = BigDecimal.ZERO;
     BigDecimal creditTotal = BigDecimal.ZERO;
     for (Account account : all) {
+      TransactionSums accountSums = sums.get(account.getId());
+      BaseConversion conversion =
+          convert(
+              account,
+              convertedAmount(account, accountSums),
+              ledger.baseCurrency(),
+              baseDecimals,
+              today,
+              rateCache);
       AccountResponse response =
           AccountResponse.of(
               account,
               transactions.existsByAccount(ledgerId, account.getId()),
-              sums.get(account.getId()),
-              balances);
-      if (account.isCash()) {
-        cashTotal = cashTotal.add(response.balance());
+              accountSums,
+              balances,
+              decimals::get,
+              baseDecimals,
+              conversion == null ? null : conversion.baseBalance(),
+              conversion == null ? null : conversion.asOfDate());
+      if (conversion == null) {
+        // 折不出来的账户不计入合计，名称进未折算名单（次序照账户列表）
+        unconverted.add(account.getName());
+      } else if (account.isCash()) {
+        cashTotal = cashTotal.add(conversion.baseBalance());
       } else {
-        creditTotal = creditTotal.add(response.outstanding());
+        creditTotal = creditTotal.add(conversion.baseBalance());
       }
       if (includeArchived || account.isActive()) {
         items.add(response);
       }
     }
-    return new AccountListResponse(List.copyOf(items), new AccountTotals(cashTotal, creditTotal));
+    return new AccountListResponse(
+        List.copyOf(items),
+        new AccountTotals(
+            cashTotal.setScale(baseDecimals, RoundingMode.HALF_UP),
+            creditTotal.setScale(baseDecimals, RoundingMode.HALF_UP),
+            List.copyOf(unconverted)));
   }
 
   /**
@@ -460,6 +503,88 @@ public class AccountService {
         || (creditLimit != null && creditLimit.scale() > decimals)) {
       throw amountScaleExceeded();
     }
+  }
+
+  /**
+   * 带折算的账户响应（F-005 设计 1.4.4 节）：{@code baseBalance} 是余额或欠款折算的本位币金额、 {@code baseBalanceAsOf}
+   * 是折算用的日期；折不出来的账户两个字段都是空。 {@code get}、{@code create}、{@code update} 的单账户响应走这里（多一两次查询可以接受）。
+   */
+  private AccountResponse responseOf(
+      Account account, boolean hasTransactions, TransactionSums sums, LedgerResponse ledger) {
+    Map<String, Integer> decimals = decimalsLookup();
+    int baseDecimals = decimalsOf(decimals, ledger.baseCurrency());
+    BaseConversion conversion =
+        convert(
+            account,
+            convertedAmount(account, sums),
+            ledger.baseCurrency(),
+            baseDecimals,
+            LedgerDates.today(clock),
+            new HashMap<>());
+    return AccountResponse.of(
+        account,
+        hasTransactions,
+        sums,
+        balances,
+        decimals::get,
+        baseDecimals,
+        conversion == null ? null : conversion.baseBalance(),
+        conversion == null ? null : conversion.asOfDate());
+  }
+
+  /** 折算的金额：现金账户是余额（BR-06），信用卡是欠款（BR-07——页面上它旁边显示的“余额”就是欠款）。 */
+  private BigDecimal convertedAmount(Account account, TransactionSums sums) {
+    return account.isCash()
+        ? balances.cashBalance(account, sums)
+        : balances.outstanding(account, sums);
+  }
+
+  /**
+   * 单个金额折算到本位币（更正 7；GR-16）：按账户币种缓存一次查到的汇率（同币种等于本位币时 {@code rateToBase} 自己返回 1 不查表）； 折算 = amount ×
+   * rate，按本位币的小数位 {@code HALF_UP}（{@code Money.multiply} 的口径，决策 09）。 折不出（这个币种到本位币一条汇率都没有）返回 {@code
+   * null}。
+   */
+  private BaseConversion convert(
+      Account account,
+      BigDecimal amount,
+      String baseCurrency,
+      int baseCurrencyDecimals,
+      LocalDate today,
+      Map<String, Optional<ResolvedRate>> rateCache) {
+    Optional<ResolvedRate> resolved =
+        rateCache.computeIfAbsent(
+            account.getCurrencyCode(), code -> exchangeRates.rateToBase(code, baseCurrency, today));
+    return resolved
+        .map(rate ->
+            new BaseConversion(
+                new Money(amount, account.getCurrencyCode())
+                    .multiply(rate.rate(), baseCurrencyDecimals, RoundingMode.HALF_UP)
+                    .amount(),
+                rate.asOfDate()))
+        .orElse(null);
+  }
+
+  /** 折算的结果（更正 7）：本位币金额和折算用的日期。 */
+  private record BaseConversion(BigDecimal baseBalance, LocalDate asOfDate) {}
+
+  /** 币种字典一次读出、拼成小数位的表（更正 7）：{@code decimalsOf} 每调一次查一次库，列表里用它省查询。 */
+  private Map<String, Integer> decimalsLookup() {
+    return currencies.listAll().stream()
+        .collect(Collectors.toMap(CurrencyResponse::code, CurrencyResponse::decimals));
+  }
+
+  /** 小数位的表里取一个币种：字典由迁移预置，查不到是装配或数据的问题（照 {@code CurrencyQueryService.decimalsOf} 的口径）。 */
+  private static int decimalsOf(Map<String, Integer> decimals, String code) {
+    Integer value = decimals.get(code);
+    if (value == null) {
+      throw new IllegalStateException("币种不在字典里：" + code);
+    }
+    return value;
+  }
+
+  /** 合计的零值：按本位币的小数位（空账本的合计是 0.00）。 */
+  private static BigDecimal zeroOf(int scale) {
+    return BigDecimal.ZERO.setScale(scale);
   }
 
   /** 名称重复的异常（FS-ACT-01 异常第 1 条）。 */

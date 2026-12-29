@@ -49,6 +49,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -580,12 +581,11 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "期初余额和信用额度按账户币种的小数位核：美元 4 位、日元 1 位、美元额度 3 位都是 422 ACT_AMOUNT_SCALE_EXCEEDED（BAL-I05 的 422 分支）")
+  @DisplayName("期初余额和信用额度按账户币种的小数位核：超位的三个分支 422、放行的两个分支按币种位输出（BAL-I05，分两步变绿在此变绿）")
   void createWithOverCurrencyScaleAmountsIsRejected() throws Exception {
-    // BAL-I05（需求 38；设计 1.4.3 节）：DTO 的 @Digits(fraction = 4) 保留、列精度的兜底，币种的规则更严、先触发；
-    // 前置：账本启用 CNY、USD、JPY（经 TestLedgers 走聚合，设置接口到 F-005 的账本设置任务才有）。
-    // 201 的两个放行分支（美元期初 "1000.50"、日元 "-1000"）随接口金额按币种输出的任务（F-005 Task 7）落——这条用例分两步变绿
+    // BAL-I05（需求 38；设计 1.4.3 节）：DTO 的 @Digits(fraction = 4) 保留、列精度的兜底，币种的规则更严、在应用服务核；
+    // 前置：账本启用 CNY、USD、JPY（经 TestLedgers 走聚合）。422 的三个分支在 Task 3 拦下；
+    // 201 的两个放行分支（美元期初 "1000.50"、日元 "-1000"，都是字符串断言）随接口金额按币种输出在本任务落——这条用例分两步变绿
     TestAccounts.TestAccount account = testAccounts.create("balc" + suffix());
     testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD", "JPY");
     List<Map<String, Object>> bodies = new ArrayList<>();
@@ -615,7 +615,22 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
           422,
           "ACT_AMOUNT_SCALE_EXCEEDED");
     }
-    assertThat(accountRows(account.ledgerId())).isZero();
+    // 201 的两个放行分支：金额恰好在币种的小数位上，按账户币种的小数位输出
+    HttpResponse<String> usdOpening =
+        http.postJson(
+            accountsPath(account.ledgerId()),
+            account.token(),
+            Map.of("name", "美元现金", "currency", "USD", "openingBalance", "1000.50"));
+    assertThat(usdOpening.statusCode()).isEqualTo(201);
+    assertThat(readMap(usdOpening).get("openingBalance")).isEqualTo("1000.50");
+    HttpResponse<String> jpyOpening =
+        http.postJson(
+            accountsPath(account.ledgerId()),
+            account.token(),
+            Map.of("name", "日元现金", "currency", "JPY", "openingBalance", "-1000"));
+    assertThat(jpyOpening.statusCode()).isEqualTo(201);
+    assertThat(readMap(jpyOpening).get("openingBalance")).isEqualTo("-1000");
+    assertThat(accountRows(account.ledgerId())).isEqualTo(2);
   }
 
   // ---------------------------------------------------------------- 2.3 GET /accounts/{accountId}
@@ -1736,6 +1751,11 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
         .findFirst()
         .orElseThrow()
         .getId();
+  }
+
+  /** 响应的正文解析成 Map（BAL-I05 的 201 分支按字符串断言金额的写法）。 */
+  private Map<String, Object> readMap(HttpResponse<String> response) throws Exception {
+    return objectMapper.readValue(response.body(), new TypeReference<Map<String, Object>>() {});
   }
 
   /** 账本在 accounts 表里的行数（ACT-I10、I19 的“没有多出来的行”）。 */
