@@ -56,6 +56,7 @@ class MoneyTest {
           0.048,    1000,  2, 48.00
           7.826087, 1000,  2, 7826.09
           0.048,    10000, 0, 480
+          7.1234567, 100,  3, 712.346
           """)
   @DisplayName("折算：乘以系数，按传入的小数位 HALF_UP 舍入——中间值不舍入、只在落值时舍入（FX-U04）")
   void multiplyRoundsHalfUpAtTheGivenScale(

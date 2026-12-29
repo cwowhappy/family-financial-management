@@ -648,7 +648,7 @@ class TransactionsMultiCurrencyMigrationTest extends AbstractIntegrationTest {
     return new Scene(ledgerId, accountA, accountB, categoryId);
   }
 
-  /** 直接插一行合规的转账行（人民币两腿：to 金额 1000、转入腿汇率 1、conversion_rate 1，损益行的指向目标）。 */
+  /** 直接插一行合规的同币种转账行（人民币两腿：金额 100、转入腿汇率 1、conversion_rate 1，损益行的指向目标）。 */
   private void insertTransferRow(Scene scene, UUID transferId) {
     insertTransactionRow(
         transferId,
@@ -664,9 +664,9 @@ class TransactionsMultiCurrencyMigrationTest extends AbstractIntegrationTest {
         scene.accountA(),
         scene.accountB(),
         "CNY",
-        new BigDecimal("1000"),
+        new BigDecimal("100"),
         BigDecimal.ONE,
-        new BigDecimal("1000.00"),
+        new BigDecimal("100.00"),
         BigDecimal.ONE,
         null);
   }

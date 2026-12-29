@@ -15,6 +15,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Optional;
@@ -220,9 +221,11 @@ public class Ledger {
    * changeSettings} 的口径），响应层的输出排序在账本设置的任务里钉死。
    */
   public Set<String> getEnabledCurrencies() {
-    return enabledCurrencies.stream()
-        .map(EnabledCurrency::getCurrencyCode)
-        .collect(Collectors.toCollection(LinkedHashSet::new));
+    Set<String> codes =
+        enabledCurrencies.stream()
+            .map(EnabledCurrency::getCurrencyCode)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    return Collections.unmodifiableSet(codes);
   }
 
   public LedgerStatus getStatus() {
