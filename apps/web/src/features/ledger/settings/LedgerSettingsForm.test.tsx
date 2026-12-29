@@ -101,6 +101,9 @@ describe("账本设置表单（WEB-U48、WEB-U49、WEB-U50、WEB-U51、WEB-U52�
     expect(screen.getByText("张家")).toBeInTheDocument();
     expect(screen.getByText("随家庭名称")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "保存" })).toBeInTheDocument();
+    // 本位币和启用的币种照显示，多选可以改（用例原文）
+    expect(screen.getByText("人民币（CNY）")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "启用的币种" })).toBeEnabled();
   });
 
   it("选项是清单的全量，勾上两个币种保存：接口被调一次、正文是勾选的集合，成功后刷新（WEB-U50）", async () => {
@@ -150,6 +153,27 @@ describe("账本设置表单（WEB-U48、WEB-U49、WEB-U50、WEB-U51、WEB-U52�
     expect(await screen.findByText("本位币不能停用")).toBeInTheDocument();
     expect(updateLedgerSettings).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("把勾选全部清空再保存：只报“至少要有一个”，不叠“本位币不能停用”，接口不被调（WEB-U50）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateLedgerSettings).mockResolvedValue(aLedger());
+    renderForm(
+      <LedgerSettingsForm
+        ledger={aLedger({ enabledCurrencies: ["CNY"] })}
+        currencies={CURRENCIES}
+      />,
+    );
+
+    await toggleOption(user, "人民币 CNY");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(
+      await screen.findByText("启用的币种至少要有一个"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("本位币不能停用")).not.toBeInTheDocument();
+    expect(updateLedgerSettings).not.toHaveBeenCalled();
   });
 
   it("停用在用的币种失败：两条明细连成一句显示在表单上方，勾选保持、不刷新（WEB-U51）", async () => {
@@ -234,6 +258,9 @@ describe("账本设置表单（WEB-U48、WEB-U49、WEB-U50、WEB-U51、WEB-U52�
       );
 
       expect(screen.getByText("家庭账本")).toBeInTheDocument();
+      // 名称、本位币照显示（成员能看到设置），只是不能改
+      expect(screen.getByText("张家")).toBeInTheDocument();
+      expect(screen.getByText("人民币（CNY）")).toBeInTheDocument();
       expect(
         screen.getByRole("combobox", { name: "启用的币种" }),
       ).toBeDisabled();

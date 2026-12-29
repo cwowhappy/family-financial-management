@@ -155,9 +155,12 @@ export function LedgerSettingsForm({
             rules={[
               { required: true, message: "启用的币种至少要有一个" },
               {
-                // 和接口侧 SET_BASE_CURRENCY_NOT_ENABLED 同一个意思，前端先拦一次
+                // 和接口侧 SET_BASE_CURRENCY_NOT_ENABLED 同一个意思，前端先拦一次；
+                // 全部清空时只报上面“至少要有一个”那一条，不叠这一句
                 validator: (_rule, value?: string[]) =>
-                  value?.includes(ledger.baseCurrency)
+                  !value ||
+                  value.length === 0 ||
+                  value.includes(ledger.baseCurrency)
                     ? Promise.resolve()
                     : Promise.reject(new Error("本位币不能停用")),
               },
