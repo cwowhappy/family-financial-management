@@ -339,7 +339,7 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
       .locator("#toAccountId_list")
       .getByRole("option", { name: "美元现金", exact: true })
       .click();
-    await page.getByLabel("金额").fill("100");
+    await page.getByLabel("金额", { exact: true }).fill("100");
     await expect(page.getByLabel("汇率")).toHaveValue("0.138889");
     await expect(page.getByLabel("转入金额")).toHaveValue("13.89");
     await expect(
