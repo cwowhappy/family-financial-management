@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.2 |
+| 版本 | v0.3 |
 | 日期 | 2026-12-29 |
 | 状态 | 已通过（2026-12-29） |
 
@@ -309,13 +309,14 @@ F-005 写账本的行的路径有两处，对账本的行加排它锁（`findFor
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `currency` | String | 交易的币种；缺省账户币种。必须等于账户币种或为本账本启用的币种，否则 `VALIDATION_FAILED`（明细 `currency`） |
-| `exchangeRate` | BigDecimal | 手动汇率（外币消费是原币→账户币种；转账是转出→转入）。大于 0、最多 6 位小数（需求第 40 条） |
+| `exchangeRate` | BigDecimal | 手动汇率，只属于外币消费（原币→账户币种）。大于 0、最多 6 位小数（需求第 40 条）；转账带了是 `UNEXPECTED`（转账的转出→转入汇率用 `conversionRate`） |
 | `settledAmount` | BigDecimal | 实际扣款金额（账户币种）；币种与账户不同时必填（缺了 `REQUIRED`），大于 0 |
 | `recordFee` | Boolean | 差额记一笔手续费（只对外币消费有意义；差额 ≤ 0 时带了是 `VALIDATION_FAILED` 明细 `recordFee`） |
 | `toAmount` | BigDecimal | 跨币种转账的转入金额；用户没给时服务端按“转出金额 × 汇率”算并按转入币种的小数位 `HALF_UP` 舍入后落库，给了就按给的存（小数位按转入币种核） |
+| `conversionRate` | BigDecimal | 手动汇率，只属于跨币种转账（转出→转入，需求第 31 条）。带了按手动处理（来源 `MANUAL`），`toAmount` 没给时按它算；两个都给以转入金额为准、汇率反算。大于 0、最多 6 位小数；同币种转账和收入支出带了是 `UNEXPECTED` |
 | `restoreAutoRate` | Boolean | 恢复自动汇率（1.4.6 节） |
 
-字段集规则：交易的币种等于账户币种时，`currency` 以外的五个新字段带了是 `UNEXPECTED`（照“转账带了分类”的先例）；转账行编辑时不认 `settledAmount`、`recordFee`；收入支出行编辑时不认 `toAmount`。转账的跨币种分支：`conversionRate`、`toAmount` 都缺且自动汇率取不到是 `TXN_EXCHANGE_RATE_REQUIRED`；同币种转账带这些字段是 `UNEXPECTED`。
+字段集规则：交易的币种等于账户币种时，`currency` 以外的六个新字段带了是 `UNEXPECTED`（照“转账带了分类”的先例）；转账行编辑时不认 `settledAmount`、`recordFee`；收入支出行编辑时不认 `toAmount`。转账的跨币种分支：`conversionRate`、`toAmount` 都缺且自动汇率取不到是 `TXN_EXCHANGE_RATE_REQUIRED`；同币种转账带这些字段是 `UNEXPECTED`。
 
 `TransactionResponse` 加字段：`settledAmount`（可空）、`exchangeRateSource`（`AUTO`、`MANUAL`）、`toCurrency`、`toAmount`、`toBaseAmount`、`conversionRate`（转账行必填语义、收支行空）、`relatedTransactionId`（汇兑损益行指向转账）。金额字段的输出按币种的小数位（2.5 节）；汇率字段（`exchangeRate`、`toExchangeRate`、`conversionRate`）在组装层削掉列补的零再输出——`numeric(24,10)` 的列读出来一律 10 位小数，现状的 `exchangeRate` 就输出 `"1.0000000000"` 这样十位的字符串（TransactionResponse.java:96 原样透传，V0010:10），削尾零后按普通记法输出、不带多余的零，输入侧仍是最多 6 位小数（需求第 40 条）。`TransactionListResponse`、详情、筛选（金额区间照旧按账户币种的原币金额比，不跨币种——区间筛选对混合币种的意义由流水列表的折算列承担，不在 M1 扩）不变。
 
@@ -686,3 +687,4 @@ profile 与替身的对应（D04）：`application-test.yml` 是 profile=test �
 |---|---|---|
 | v0.1 | 2026-12-29 | 首次写成，评审通过；过程和问题清单见[设计评审](评审.md) |
 | v0.2 | 2026-12-29 | 按实现更正三处（产品负责人 2026-12-29 确认；计划不动，和计划不一致的地方记在[执行记录](../execution/README.md)）：1.4.1 节 `record`、`transfer`、`recordExchangeGainLoss` 的参数表按落地的签名改——`record` 多 `settledToBaseRate`、`baseCurrencyDecimals`，`transfer` 多 `baseCurrencyDecimals`，`recordExchangeGainLoss` 多 `transactionDate`、`baseCurrencyDecimals`，`applyAmount` 那句同步；3.2 节 `ix_transactions_related_transaction_id` 改成 `(related_transaction_id, ledger_id)`（`fk_transactions_related` 是复合外键，`foreignKeyColumnsAreIndexed` 要求它的列恰好是某个索引开头的列，ACC-D11），`ck_transactions_by_type` 的示意块换成 V0018 的正式文本；3.1、3.3 节补 V0019 的索引 `ix_categories_template_id`（数据库规范 6.1） |
+| v0.3 | 2026-12-29 | 2.4 节请求表的更正（产品负责人 2026-12-29 确认）：转账的“转出→转入”汇率是 `conversionRate`——表里补这一行，`exchangeRate` 的说明改成只属于外币消费（原币→账户币种），转账带 `exchangeRate` 是 `UNEXPECTED`；原来把两种语义写在 `exchangeRate` 一行里，和同一节的字段集规则、响应清单（转账行的 `exchangeRate` 是“转出币种→本位币”）对不上。“`currency` 以外的新字段”从五个改成六个 |
