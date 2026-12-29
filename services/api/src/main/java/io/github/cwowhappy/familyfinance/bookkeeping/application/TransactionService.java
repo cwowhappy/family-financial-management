@@ -544,7 +544,8 @@ public class TransactionService {
       rejectUnexpectedFxFields(request, false, currency.equals(accountCurrency), true);
     }
     // 原来的汇率、来源和实扣在 change 之前从受管的聚合上读（change 改的是同一个实例）；
-    // 币种对变没变（交易的币种或账户的币种和原来不同，设计 1.4.6 节）由原来账户的币种算出来，copyOfBefore 也用它
+    // 币种对变没变（交易的币种或账户的币种和原来不同，设计 1.4.6 节）由原来账户的币种算出来，copyOfBefore 也用它。
+    // 这个值只给收入支出的 resolveExchangeForUpdate 用；转账的币种对看两个账户（transferPairChanged），另行判
     String originalAccountCurrency =
         lockedById(locked, transaction.getAccountId()).getCurrencyCode();
     boolean pairChanged =
