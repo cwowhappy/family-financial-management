@@ -9,7 +9,7 @@
 | 依据的计划版本 | v0.1（Task 18 的文档同步之后是 v0.2：第 7 节加了 Task 12a、12b 两行） |
 | 整体进度 | 已完成 19 个，共 19 个 |
 | 提交的范围 | 分支 `feature/f-004-family`，从 `main` 的 `067f89a` 之后起（`f5ad566` 是这个 feature 的第一个提交） |
-| PR | 还没有 |
+| PR | [#28](https://github.com/cwowhappy/family-financial-management/pull/28)（`feat: 实现 F-004 家庭与成员`）：2026-12-29 四项检查第一次运行就通过，当天用 squash 合并，`main` 上是 `62511ec`；合并后 `main` 的全量运行第一次就通过（端到端 21 条），见[测试与验收](../testing/README.md)第 1 节 |
 
 ### 开工前的核对
 
