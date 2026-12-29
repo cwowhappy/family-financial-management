@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.cwowhappy.familyfinance.shared.domain.FieldCipher;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
-import jakarta.persistence.EntityManagerFactory;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -15,14 +14,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.hibernate.engine.spi.SessionFactoryImplementor;
-import org.hibernate.resource.beans.spi.ManagedBeanRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.orm.jpa.hibernate.SpringBeanContainer;
 
 /**
  * users 表上手机号盲索引列和微信标识列的唯一约束（迁移 V0021）。用例是 BND-D01（需求第 34、38、39 条；决策 06；设计 3.2 节），见
@@ -43,15 +39,13 @@ class UsersPhoneWechatConstraintsTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  @Autowired private EntityManagerFactory entityManagerFactory;
-
   @Test
   @DisplayName("同一个手机号盲索引的第二行被 ux_users_phone_blind_index 拒绝（BND-D01）")
   void duplicatePhoneBlindIndexViolatesTheUniqueConstraint() {
     // BND-D01（需求第 38 条；决策 06）：两个账号同时绑同一个手机号的最后一道兜底就是这条约束；
     // 两次加密的密文列不同（随机初始向量），盲索引对规范形式恒等
     String blindIndex = fieldCipher.blindIndex(PHONE);
-    UUID first = newUser(fieldCipher.encrypt(PHONE), blindIndex, null);
+    newUser(fieldCipher.encrypt(PHONE), blindIndex, null);
 
     assertThatThrownBy(() -> newUser(fieldCipher.encrypt(PHONE), blindIndex, null))
         .isInstanceOf(DataIntegrityViolationException.class)
@@ -61,7 +55,6 @@ class UsersPhoneWechatConstraintsTest extends AbstractIntegrationTest {
         jdbcTemplate.queryForObject(
             "SELECT count(*) FROM users WHERE phone_blind_index = ?", Integer.class, blindIndex);
     assertThat(rows).isEqualTo(1);
-    assertThat(first).isNotNull();
   }
 
   @Test
@@ -69,7 +62,7 @@ class UsersPhoneWechatConstraintsTest extends AbstractIntegrationTest {
   void duplicateWechatOpenidViolatesTheUniqueConstraint() {
     // BND-D01（需求第 39 条）：微信标识明文存、加唯一约束
     String openid = "openid-" + UUID.randomUUID();
-    UUID first = newUser(null, null, openid);
+    newUser(null, null, openid);
 
     assertThatThrownBy(() -> newUser(null, null, openid))
         .isInstanceOf(DataIntegrityViolationException.class)
@@ -79,13 +72,12 @@ class UsersPhoneWechatConstraintsTest extends AbstractIntegrationTest {
         jdbcTemplate.queryForObject(
             "SELECT count(*) FROM users WHERE wechat_openid = ?", Integer.class, openid);
     assertThat(rows).isEqualTo(1);
-    assertThat(first).isNotNull();
   }
 
   @Test
   @DisplayName("多行盲索引与微信标识为 NULL 的用户互不冲突（BND-D01；PostgreSQL 唯一约束不拦 NULL）")
   void multipleRowsWithNullColumnsCoexist() {
-    // BND-D01：没绑定的行互不干扰；密文列不设约束（决策 06），解绑后再绑同一个号不受它影响
+    // BND-D01：没绑定的行互不干扰
     List<UUID> inserted = new ArrayList<>();
     assertThatCode(
             () -> {
@@ -108,19 +100,30 @@ class UsersPhoneWechatConstraintsTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Hibernate 的 BeanContainer 是 Spring 的：属性转换器经 Spring 构造注入 FieldCipher")
-  void hibernateIsWiredWithSpringsBeanContainer() {
-    // 设计 1.3 节的验证：转换器由 Hibernate 实例化，Spring Boot 自动注册的 SpringBeanContainer 让它能拿到 FieldCipher 的
-    // bean；
-    // 转换器随 User 实体真正读写一次的验证（ENC-D01/D02）留给 Task 3
-    var sessionFactory = entityManagerFactory.unwrap(SessionFactoryImplementor.class);
+  @DisplayName("密文列上没有约束：同一个密文、不同盲索引的两行共存（BND-D01）")
+  void identicalCiphertextWithDistinctBlindIndexesCoexist() {
+    // BND-D01 末句“解绑后再绑同一个号不受密文列影响（密文列不设约束）”：密文带随机初始向量，
+    // 同一个号码两次加密的列值不同、盲索引相同；这里直接用同一个密文列值造两行（不同盲索引），
+    // 都插得进去——唯一约束只在盲索引列上，密文列不设约束（决策 06）。
+    // 盲索引用别的号码算（盲索引对规范形式恒等，不能用 PHONE 的，否则和上一条用例的行撞约束）
+    String ciphertext = fieldCipher.encrypt(PHONE);
+    List<UUID> inserted = new ArrayList<>();
+    assertThatCode(
+            () -> {
+              inserted.add(newUser(ciphertext, fieldCipher.blindIndex("+8613900000005"), null));
+              inserted.add(newUser(ciphertext, fieldCipher.blindIndex("+8613900000006"), null));
+            })
+        .doesNotThrowAnyException();
 
-    assertThat(
-            sessionFactory
-                .getServiceRegistry()
-                .getService(ManagedBeanRegistry.class)
-                .getBeanContainer())
-        .isInstanceOf(SpringBeanContainer.class);
+    List<String> ids = inserted.stream().map(UUID::toString).toList();
+    Integer rows =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM users WHERE phone_ciphertext = ? AND id::text IN (?, ?)",
+            Integer.class,
+            ciphertext,
+            ids.get(0),
+            ids.get(1));
+    assertThat(rows).isEqualTo(2);
   }
 
   /**

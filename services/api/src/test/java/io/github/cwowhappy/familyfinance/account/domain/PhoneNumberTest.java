@@ -43,8 +43,9 @@ class PhoneNumberTest {
   }
 
   @Test
-  @DisplayName("ofE164 只收恰好 +86 加 11 位，互相不放宽（VC-U01）")
+  @DisplayName("ofE164 只收恰好 +86 加 11 位，互相不放宽")
   void ofE164AcceptsOnlyExactlyPlus86And11Digits() {
+    // 设计 1.3 节：两个工厂互相不放宽（VC-U01 的表里没有 ofE164 这一步）
     assertThat(PhoneNumber.ofE164("+8613812345678").value()).isEqualTo("+8613812345678");
     assertThatIllegalArgumentException().isThrownBy(() -> PhoneNumber.ofE164("13812345678"));
     assertThatIllegalArgumentException().isThrownBy(() -> PhoneNumber.ofE164(" +8613812345678"));
