@@ -3,7 +3,9 @@ package io.github.cwowhappy.familyfinance.ledger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 /**
  * 账本应用服务的编排：家庭账本的创建和查找、能访问的账本列表（PER-U06）、账本置为已删除。 仓储、预置分类的应用服务、访问判定和端口（{@link
@@ -126,5 +129,41 @@ class LedgerServiceTest {
     verify(ledgers).save(saved.capture());
     assertThat(saved.getValue().getStatus()).isEqualTo(LedgerStatus.DELETED);
     assertThat(saved.getValue().getUpdatedAt()).isEqualTo(t1);
+  }
+
+  @Test
+  @DisplayName("renameFamilyLedger：先锁行再改名再保存，保存的是改过名的聚合（SET-U06）")
+  void renameFamilyLedgerLocksRenamesThenSaves() {
+    // SET-U06（需求 7；决策 16；设计 1.3、1.6 节）：排它锁在改名和保存之前（锁的次序是家庭行在前、账本行在后）；
+    // 用 InOrder 钉调用次序，聚合是真实例，保存时名字应已改
+    Ledger p = Ledger.createFamily(UUID.randomUUID(), UUID.randomUUID(), F1, "张家", ZHANG, T0);
+    when(ledgers.findByFamilyId(F1)).thenReturn(Optional.of(p));
+    when(ledgers.findForUpdate(p.getId())).thenReturn(Optional.of(p));
+    Instant t1 = T0.plusSeconds(60);
+
+    service.renameFamilyLedger(F1, "新张家", t1);
+
+    InOrder inOrder = inOrder(ledgers);
+    inOrder.verify(ledgers).findForUpdate(p.getId());
+    ArgumentCaptor<Ledger> saved = ArgumentCaptor.forClass(Ledger.class);
+    inOrder.verify(ledgers).save(saved.capture());
+    assertThat(saved.getValue().getName()).isEqualTo("新张家");
+    assertThat(saved.getValue().getUpdatedAt()).isEqualTo(t1);
+    // 家庭账本找到了就不走按标识的读取
+    verify(ledgers, never()).findById(any());
+  }
+
+  @Test
+  @DisplayName("renameFamilyLedger：家庭没有账本抛 IllegalStateException，不碰仓储的锁和保存（SET-U06）")
+  void renameFamilyLedgerWithoutLedgerThrowsIllegalState() {
+    // SET-U06（更正 6）：每个家庭都有账本（createFamily 和 createFamilyLedger 在同一个用例里），
+    // 查不到是数据问题，抛 IllegalStateException，不用 404 的 DomainException
+    when(ledgers.findByFamilyId(F1)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.renameFamilyLedger(F1, "新张家", T1))
+        .isInstanceOf(IllegalStateException.class);
+
+    verify(ledgers, never()).findForUpdate(any());
+    verify(ledgers, never()).save(any());
   }
 }

@@ -34,7 +34,10 @@ public record LedgerResponse(
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant createdAt,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) UUID familyId) {
 
-  /** 从聚合抄出字段。启用的币种是聚合给的只读副本，这里转成列表。 */
+  /**
+   * 从聚合抄出字段。启用的币种按代码字典序输出（F-005 设计 2.5 节钉死的排序，原来是聚合集合的插入序）； 聚合自己的 {@code getEnabledCurrencies()}
+   * 仍是聚合集合的次序，不受这里影响。
+   */
   public static LedgerResponse of(Ledger ledger) {
     return new LedgerResponse(
         ledger.getId(),
@@ -42,7 +45,7 @@ public record LedgerResponse(
         ledger.getType(),
         ledger.getIcon(),
         ledger.getBaseCurrency(),
-        List.copyOf(ledger.getEnabledCurrencies()),
+        ledger.getEnabledCurrencies().stream().sorted().toList(),
         ledger.getStatus(),
         ledger.getCreatedAt(),
         ledger.getFamilyId().orElse(null));

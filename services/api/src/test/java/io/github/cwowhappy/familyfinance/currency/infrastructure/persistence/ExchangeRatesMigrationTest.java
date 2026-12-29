@@ -10,6 +10,7 @@ import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +29,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -72,6 +76,24 @@ class ExchangeRatesMigrationTest extends AbstractIntegrationTest {
     String describe() {
       return description + "（应违反 " + constraintName + "）";
     }
+  }
+
+  @Test
+  @DisplayName("正式目录的迁移到 20 为止：F-005 的全部迁移在本 feature 收口（CUR-D01）")
+  void officialMigrationsEndAtV0020() throws IOException {
+    // CUR-D01（设计 3.1 节；账本设置.md）：FamiliesMigrationTest 已核对正式目录的版本从 1 起连续、没有空洞，
+    // 这里只钉 N 是 20——最后一个迁移是 V0020（放宽审计动作约束、audit_logs 加 detail）
+    PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+    Resource[] officialMigrations = resolver.getResources("classpath*:db/migration/V*.sql");
+    List<Integer> officialVersions =
+        Arrays.stream(officialMigrations)
+            .map(Resource::getFilename)
+            .map(name -> Integer.valueOf(name.substring(1, name.indexOf('_'))))
+            .sorted()
+            .toList();
+
+    assertThat(officialVersions).hasSize(20);
+    assertThat(officialVersions.get(officialVersions.size() - 1)).isEqualTo(20);
   }
 
   @Test

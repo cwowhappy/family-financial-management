@@ -11,6 +11,7 @@ import io.github.cwowhappy.familyfinance.account.domain.PasswordHashGateway;
 import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
+import io.github.cwowhappy.familyfinance.account.infrastructure.JacksonAuditDetailSerializer;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,6 +27,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 运维命令重置密码的编排（FS-ACC-01 找回密码第 11 步）。用例是 ACC-U20，见 test-cases/账号安全.md。
@@ -71,7 +73,11 @@ class PasswordResetServiceTest {
         new UserService(
             users,
             sessionService,
-            new AuditLogService(auditLogs, idGenerator, new RetentionProperties(365, 7)),
+            new AuditLogService(
+                auditLogs,
+                idGenerator,
+                new RetentionProperties(365, 7),
+                new JacksonAuditDetailSerializer(new ObjectMapper())),
             null,
             idGenerator);
     service = new PasswordResetService(hashGateway, users, userService, clock);

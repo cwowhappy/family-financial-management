@@ -34,6 +34,8 @@ class AuditLogServiceTest {
 
   private static final UUID FAMILY = UUID.randomUUID();
 
+  private static final UUID LEDGER = UUID.randomUUID();
+
   private static final UUID LOG_ID = UUID.randomUUID();
 
   private static final ClientInfo CLIENT = new ClientInfo("192.0.2.1", "测试的客户端");
@@ -44,11 +46,13 @@ class AuditLogServiceTest {
 
   private final RetentionProperties retention = mock(RetentionProperties.class);
 
+  private final AuditDetailSerializer detailSerializer = mock(AuditDetailSerializer.class);
+
   private AuditLogService service;
 
   @BeforeEach
   void setUp() {
-    service = new AuditLogService(auditLogs, idGenerator, retention);
+    service = new AuditLogService(auditLogs, idGenerator, retention, detailSerializer);
     when(idGenerator.next()).thenReturn(LOG_ID);
     when(auditLogs.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
   }
@@ -122,6 +126,40 @@ class AuditLogServiceTest {
     assertThat(saved.getResult()).isEqualTo(AuditResult.SUCCESS);
     assertThat(saved.getUserId()).isEqualTo(USER);
     assertThat(saved.getIpAddress()).isEqualTo(CLIENT.ipAddress());
+  }
+
+  @Test
+  @DisplayName("账本设置被修改：记 LEDGER_SETTINGS_CHANGED，对象是账本的标识，正文由序列化器写（清单先排序再交给它）")
+  void recordLedgerSettingsChangedLogsSettingsChangedOnLedger() {
+    // F-005 决策 14、设计 5.6 节（SET-I07 在集成层钉正文的形状）：两个清单都按代码字典序（传进来的集合先排序再写），
+    // 序列化经端口走（应用层不依赖 Jackson，架构规则）
+    when(detailSerializer.toJson(any())).thenReturn("{\"before\":{},\"after\":{}}");
+
+    service.recordLedgerSettingsChanged(
+        USER,
+        LEDGER,
+        new java.util.LinkedHashSet<>(java.util.List.of("USD", "CNY")),
+        new java.util.LinkedHashSet<>(java.util.List.of("EUR", "CNY", "USD")),
+        CLIENT,
+        T0);
+
+    ArgumentCaptor<Object> body = ArgumentCaptor.forClass(Object.class);
+    verify(detailSerializer).toJson(body.capture());
+    @SuppressWarnings("unchecked")
+    java.util.Map<String, Object> detailBody = (java.util.Map<String, Object>) body.getValue();
+    assertThat(detailBody).containsOnlyKeys("before", "after");
+    assertThat(detailBody.get("before"))
+        .isEqualTo(java.util.Map.of("enabledCurrencies", java.util.List.of("CNY", "USD")));
+    assertThat(detailBody.get("after"))
+        .isEqualTo(java.util.Map.of("enabledCurrencies", java.util.List.of("CNY", "EUR", "USD")));
+
+    AuditLog saved = savedAuditLog();
+    assertThat(saved.getAction()).isEqualTo(AuditAction.LEDGER_SETTINGS_CHANGED);
+    assertThat(saved.getTarget()).isEqualTo(LEDGER.toString());
+    assertThat(saved.getResult()).isEqualTo(AuditResult.SUCCESS);
+    assertThat(saved.getUserId()).isEqualTo(USER);
+    assertThat(saved.getIpAddress()).isEqualTo(CLIENT.ipAddress());
+    assertThat(saved.getDetail()).contains("{\"before\":{},\"after\":{}}");
   }
 
   /** save 收到的那一条审计日志。 */

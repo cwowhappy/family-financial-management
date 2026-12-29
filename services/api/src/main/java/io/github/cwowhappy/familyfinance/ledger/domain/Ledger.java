@@ -3,6 +3,9 @@ package io.github.cwowhappy.familyfinance.ledger.domain;
 import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerSettingsException;
 import io.github.cwowhappy.familyfinance.ledger.domain.exception.SetErrorCode;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -17,6 +20,7 @@ import jakarta.persistence.Transient;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -45,6 +49,9 @@ public class Ledger {
 
   /** 默认的本位币和启用的币种：人民币（FS-ACC-02 第 1 步）。 */
   public static final String DEFAULT_BASE_CURRENCY = "CNY";
+
+  /** 名称的上限，和迁移的列宽一致（列 {@code varchar(20)}，V0006）。 */
+  private static final int NAME_MAX_CODE_POINTS = 20;
 
   @Id private UUID id;
 
@@ -289,6 +296,24 @@ public class Ledger {
     this.updatedAt = now;
   }
 
+  /**
+   * 改名称（F-005 的设计 1.3 节；决策 16；SET-U04）：家庭账本的名称随家庭改名用——{@code FamilyService.update} 在家庭保存之后经 {@code
+   * LedgerService.renameFamilyLedger} 调它（锁的次序是家庭行在前、账本行在后，设计 1.6 节）。
+   * 个人账本不开放改名不是聚合的规则（聚合不知道自己该不该改名），是“没有入口”： 设置的请求对象没有名称字段、{@code renameFamilyLedger} 只按家庭找账本。
+   *
+   * <p>名称核对照 {@code Category.checkName} 的写法：去掉首尾空白后非空、不超过 20 个字（列 {@code varchar(20)}，V0006）；
+   * 核对不过时抛 {@code DomainException}（挂 {@code VALIDATION_FAILED}，明细 {@code name}/{@code
+   * NOT_BLANK}、{@code SIZE}），对象不变； 通过时 {@code name}、{@code updatedAt} 改，其余不碰。
+   *
+   * @param name 新名称，去掉首尾空白后非空、最多 20 个码点
+   * @param now 修改的时刻，修改时间取它
+   */
+  public void rename(String name, Instant now) {
+    Objects.requireNonNull(now, "当前时间不能为空");
+    this.name = checkName(name);
+    this.updatedAt = now;
+  }
+
   /** 创建人，系统生成的示例账本为空。 */
   public Optional<UUID> getCreatedBy() {
     return Optional.ofNullable(createdBy);
@@ -341,5 +366,24 @@ public class Ledger {
     if (!enabled) {
       throw new IllegalArgumentException("本位币必须在启用的币种里");
     }
+  }
+
+  /** 核对名称：去掉首尾空白后 1 到 20 个字（列 varchar(20)，V0006；接口边缘还有 Bean Validation 兜着，这里再拦一遍）。 */
+  private static String checkName(String name) {
+    Objects.requireNonNull(name, "名称不能为空");
+    String trimmed = name.trim();
+    if (trimmed.isBlank()) {
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          "名称不能为空",
+          List.of(new ErrorDetail("name", "NOT_BLANK", "名称不能为空")));
+    }
+    if (trimmed.codePointCount(0, trimmed.length()) > NAME_MAX_CODE_POINTS) {
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          "名称最多 20 个字",
+          List.of(new ErrorDetail("name", "SIZE", "名称最多 20 个字")));
+    }
+    return trimmed;
   }
 }

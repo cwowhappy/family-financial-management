@@ -164,4 +164,30 @@ public class LedgerService {
     ledger.delete(now);
     ledgers.save(ledger);
   }
+
+  /**
+   * 家庭改名时同步改家庭账本的名称（需求第 7 条；决策 16；设计 1.3 节）： {@code FamilyService.update} 在家庭保存之后调它——排它锁在家庭行之后（账本行
+   * {@code findForUpdate}，设计 1.6 节的次序：家庭行在前、账本行在后）， {@code @Transactional} 加入调用方的事务。名称的规则在聚合的
+   * {@code Ledger#rename}（家庭名已过聚合的核对，这里不会再拦）。 个人账本没有改名的入口：设置请求没有名称字段，本方法只按家庭找账本。
+   *
+   * <p>查不到家庭账本抛 {@link IllegalStateException}：每个家庭都有账本（{@code createFamilyLedger} 和建家庭在同一个用例里），
+   * 取不到是数据问题，不是用户的业务错误。
+   *
+   * @param familyId 家庭的标识
+   * @param name 新名称（取家庭的名称）
+   * @param now 修改的时刻（和家庭保存的同一个时刻）
+   */
+  @Transactional
+  public void renameFamilyLedger(UUID familyId, String name, Instant now) {
+    Ledger ledger =
+        ledgers
+            .findByFamilyId(familyId)
+            .orElseThrow(() -> new IllegalStateException("家庭没有家庭账本：" + familyId));
+    Ledger locked =
+        ledgers
+            .findForUpdate(ledger.getId())
+            .orElseThrow(() -> new IllegalStateException("账本不存在：" + ledger.getId()));
+    locked.rename(name, now);
+    ledgers.save(locked);
+  }
 }

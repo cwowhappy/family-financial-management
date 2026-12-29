@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -45,6 +46,13 @@ public class AuditLog {
   @Column(name = "ip_address", length = 45)
   private String ipAddress;
 
+  /**
+   * 动作的正文（F-005 决策 14；设计 5.6 节）：JSON 文本，由 {@code AuditLogService} 序列化好传入—— 账本设置改动的正文只带改前改后启用的币种 （列由
+   * V0020 加的 {@code detail text}）。其余动作没有正文，为空。
+   */
+  @Column(name = "detail", columnDefinition = "text")
+  private String detail;
+
   /** 动作发生的时间，清理按它删（设计 3.2 节）。 */
   @Column(name = "created_at", nullable = false)
   private Instant createdAt;
@@ -72,6 +80,24 @@ public class AuditLog {
       AuditResult result,
       String ipAddress,
       Instant at) {
+    // 没有正文的动作走这里，正文为空；带正文的（LEDGER_SETTINGS_CHANGED）用下面的重载
+    return record(id, userId, action, target, result, ipAddress, null, at);
+  }
+
+  /**
+   * 记一条带正文的审计日志（F-005 决策 14；设计 5.6 节）：其余同上面的工厂， {@code detail} 是序列化好的 JSON 文本（账本设置改动的改前改后）。
+   *
+   * @param detail 动作的正文，JSON 文本；没有正文传 null
+   */
+  public static AuditLog record(
+      UUID id,
+      UUID userId,
+      AuditAction action,
+      String target,
+      AuditResult result,
+      String ipAddress,
+      String detail,
+      Instant at) {
     Objects.requireNonNull(id, "标识不能为空");
     Objects.requireNonNull(action, "动作不能为空");
     Objects.requireNonNull(target, "对象不能为空");
@@ -84,6 +110,7 @@ public class AuditLog {
     log.target = truncate(target);
     log.result = result;
     log.ipAddress = ipAddress;
+    log.detail = detail;
     log.createdAt = at;
     log.updatedAt = at;
     return log;
@@ -111,6 +138,11 @@ public class AuditLog {
 
   public String getIpAddress() {
     return ipAddress;
+  }
+
+  /** 动作的正文（JSON 文本），没有正文的动作为空。 */
+  public Optional<String> getDetail() {
+    return Optional.ofNullable(detail);
   }
 
   /** 动作发生的时间。 */

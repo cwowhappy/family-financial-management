@@ -121,6 +121,18 @@ public class LedgerAccessService {
   }
 
   /**
+   * 要求对账本有修改设置的权限（MANAGE_LEDGER_SETTINGS）：照 {@link #requireManageAccount}
+   * 的写法在应用层固定一档（权限的取值在领域层，别的模块不引用）。 403 的口径照旧：成员、别的用户、别的家庭一律 403 且不带数据（设计 2.7 节）。
+   *
+   * @param userId 当前的用户
+   * @param ledgerId 要访问的账本
+   */
+  @Transactional(readOnly = true)
+  public void requireManageLedgerSettings(UUID userId, UUID ledgerId) {
+    requireAccess(userId, ledgerId, LedgerPermission.MANAGE_LEDGER_SETTINGS);
+  }
+
+  /**
    * 要求对账本有记账的权限（RECORD_TRANSACTION）：照 {@link #requireManageAccount} 的写法在应用层固定一档（权限的取值在领域层，别的模块不引用）。
    *
    * @param userId 当前的用户

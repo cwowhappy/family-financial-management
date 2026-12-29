@@ -8,6 +8,10 @@ import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,11 +31,18 @@ public class AuditLogService {
 
   private final RetentionProperties retention;
 
+  /** 正文（{@code detail}）的 JSON 序列化经端口走（应用层不依赖 Jackson，架构规则）。 */
+  private final AuditDetailSerializer detailSerializer;
+
   public AuditLogService(
-      AuditLogRepository auditLogs, UuidV7Generator idGenerator, RetentionProperties retention) {
+      AuditLogRepository auditLogs,
+      UuidV7Generator idGenerator,
+      RetentionProperties retention,
+      AuditDetailSerializer detailSerializer) {
     this.auditLogs = auditLogs;
     this.idGenerator = idGenerator;
     this.retention = retention;
+    this.detailSerializer = detailSerializer;
   }
 
   /** 登录成功（FS-ACC-01 登录第 6 步）。注册成功就是登录，也走这一条。 */
@@ -130,6 +141,33 @@ public class AuditLogService {
   }
 
   /**
+   * 账本设置被修改（启停币种，需求第 47 条；F-005 决策 14、设计 5.6 节）。对象是账本的标识（{@code target varchar(64)} 只够放标识），
+   * 改前改后启用的币种落在 {@code detail} 正文里：两个清单都按代码字典序（传进来的集合先排序再写）， 本位币不在改动范围里、正文不带。个人账本的设置变更同样记（审计归
+   * {@code account}，不区分账本类型）。
+   */
+  @Transactional
+  public void recordLedgerSettingsChanged(
+      UUID userId,
+      UUID ledgerId,
+      Set<String> enabledCurrenciesBefore,
+      Set<String> enabledCurrenciesAfter,
+      ClientInfo client,
+      Instant now) {
+    // 正文只有改前改后启用的币种（设计 5.6 节）：before/after 两块，清单按代码字典序
+    Map<String, Object> detailBody = new LinkedHashMap<>();
+    detailBody.put("before", Map.of("enabledCurrencies", sorted(enabledCurrenciesBefore)));
+    detailBody.put("after", Map.of("enabledCurrencies", sorted(enabledCurrenciesAfter)));
+    record(
+        userId,
+        AuditAction.LEDGER_SETTINGS_CHANGED,
+        AuditResult.SUCCESS,
+        ledgerId.toString(),
+        client,
+        detailSerializer.toJson(detailBody),
+        now);
+  }
+
+  /**
    * 清理过期的审计日志（安全与隐私规范第 7 章第 3 条，设计 5.2 节）：删除发生时间早于 “{@code now} 减 {@code
    * app.retention.audit-log-days} 天”的记录。返回删除的行数。
    */
@@ -138,13 +176,25 @@ public class AuditLogService {
     return auditLogs.deleteCreatedBefore(now.minus(Duration.ofDays(retention.auditLogDays())));
   }
 
-  /** 落一条记录。动作的对象（用户名或家庭的标识）超过 64 个码点由聚合截断（外部输入也能记进去）。 */
+  /** 落一条记录（没有正文）。动作的对象（用户名或家庭的标识）超过 64 个码点由聚合截断（外部输入也能记进去）。 */
   private void record(
       UUID userId,
       AuditAction action,
       AuditResult result,
       String target,
       ClientInfo client,
+      Instant now) {
+    record(userId, action, result, target, client, null, now);
+  }
+
+  /** 落一条记录，正文的 JSON 文本由调用方序列化好传入（账本设置改动用，其余动作传 null）。 */
+  private void record(
+      UUID userId,
+      AuditAction action,
+      AuditResult result,
+      String target,
+      ClientInfo client,
+      String detail,
       Instant now) {
     auditLogs.save(
         AuditLog.record(
@@ -154,6 +204,12 @@ public class AuditLogService {
             target,
             result,
             client != null ? client.ipAddress() : null,
+            detail,
             now));
+  }
+
+  /** 启用的币种的清单按代码字典序（设计 5.6 节：正文里的两个清单都先排序再写）。 */
+  private static List<String> sorted(Set<String> enabledCurrencies) {
+    return enabledCurrencies.stream().sorted().toList();
   }
 }

@@ -222,7 +222,7 @@ class PasswordServiceTest {
     private final List<AuditResult> recordedResults = new ArrayList<>();
 
     RecordingAuditLogService() {
-      super(null, null, null);
+      super(null, null, null, null);
     }
 
     @Override

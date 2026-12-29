@@ -1,6 +1,8 @@
 package io.github.cwowhappy.familyfinance.ledger.domain.exception;
 
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
+import java.util.List;
 
 /**
  * 账本设置的业务规则不满足时抛出（F-005 设计 1.3、1.8 节）。
@@ -14,5 +16,11 @@ public class LedgerSettingsException extends DomainException {
   /** 用给定的错误码和说明构造。 */
   public LedgerSettingsException(SetErrorCode errorCode, String message) {
     super(errorCode, message);
+  }
+
+  /** 用给定的错误码、说明和明细构造（{@code SET_CURRENCY_IN_USE} 的明细带在用的账户名）。 */
+  public LedgerSettingsException(
+      SetErrorCode errorCode, String message, List<ErrorDetail> details) {
+    super(errorCode, message, details);
   }
 }

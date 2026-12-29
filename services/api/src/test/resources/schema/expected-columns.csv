@@ -30,6 +30,7 @@ audit_logs,result,text,NO
 audit_logs,ip_address,varchar(45),YES
 audit_logs,created_at,timestamptz,NO
 audit_logs,updated_at,timestamptz,NO
+audit_logs,detail,text,YES
 currencies,id,uuid,NO
 currencies,code,varchar(3),NO
 currencies,numeric_code,varchar(3),NO

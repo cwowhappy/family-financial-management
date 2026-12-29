@@ -6,6 +6,8 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerSettingsException;
 import io.github.cwowhappy.familyfinance.ledger.domain.exception.SetErrorCode;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -293,5 +295,58 @@ class LedgerTest {
         familyId,
         UUID.randomUUID(),
         T0);
+  }
+
+  @Test
+  @DisplayName("rename：名称变了、修改时间是传入的时刻，其余字段不碰（SET-U04）")
+  void renameChangesNameAndUpdatedAtOnly() {
+    // SET-U04（需求 7；决策 16；设计 1.3 节）：rename 只服务于家庭改名这条路径，
+    // 通过时 name、updatedAt 改，其余不碰
+    Ledger ledger =
+        Ledger.createFamily(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "张家", UUID.randomUUID(), T0);
+    ledger.changeSettings(new LinkedHashSet<>(List.of("CNY", "USD")), T0.plusSeconds(30));
+    Instant t1 = T0.plusSeconds(60);
+
+    ledger.rename("新张家", t1);
+
+    assertThat(ledger.getName()).isEqualTo("新张家");
+    assertThat(ledger.getUpdatedAt()).isEqualTo(t1);
+    assertThat(ledger.getType()).isEqualTo(LedgerType.FAMILY);
+    assertThat(ledger.getIcon()).isEqualTo("default");
+    assertThat(ledger.getBaseCurrency()).isEqualTo("CNY");
+    assertThat(ledger.getEnabledCurrencies()).containsExactly("CNY", "USD");
+    assertThat(ledger.getStatus()).isEqualTo(LedgerStatus.ACTIVE);
+    assertThat(ledger.getFamilyId()).isPresent();
+    assertThat(ledger.getCreatedAt()).isEqualTo(T0);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("namesThatViolateTheRules")
+  @DisplayName("rename：名称为空或超过 20 个字抛 VALIDATION_FAILED（明细 name/NOT_BLANK、SIZE），对象不变（SET-U04）")
+  void renameRejectsBlankOrTooLongName(String description, String name, String detailCode) {
+    // SET-U04（设计 1.3 节：名称非空、不超过 20 个字，列 varchar(20)，V0006）；
+    // 明细的写法照 Category.checkName（VALIDATION_FAILED，明细 name/NOT_BLANK、SIZE）；核对不过时对象不变
+    Ledger ledger =
+        Ledger.createFamily(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "张家", UUID.randomUUID(), T0);
+    Instant t2 = T0.plusSeconds(120);
+
+    assertThatThrownBy(() -> ledger.rename(name, t2))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            thrown -> {
+              assertThat(thrown.getErrorCode()).isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+              assertThat(thrown.getDetails()).hasSize(1);
+              assertThat(thrown.getDetails().get(0).field()).isEqualTo("name");
+              assertThat(thrown.getDetails().get(0).code()).isEqualTo(detailCode);
+            });
+    assertThat(ledger.getName()).as(description).isEqualTo("张家");
+    assertThat(ledger.getUpdatedAt()).isEqualTo(T0);
+  }
+
+  static Stream<Arguments> namesThatViolateTheRules() {
+    return Stream.of(
+        arguments("名称是空白", "  ", "NOT_BLANK"), arguments("名称是 21 个字", "字".repeat(21), "SIZE"));
   }
 }

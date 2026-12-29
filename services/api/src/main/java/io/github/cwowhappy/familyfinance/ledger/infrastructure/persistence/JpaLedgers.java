@@ -2,11 +2,13 @@ package io.github.cwowhappy.familyfinance.ledger.infrastructure.persistence;
 
 import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerStatus;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +19,17 @@ interface JpaLedgers extends JpaRepository<Ledger, UUID> {
   @Override
   @EntityGraph(attributePaths = "enabledCurrencies")
   Optional<Ledger> findById(UUID id);
+
+  /**
+   * 锁住并取回账本（设计 1.6 节）：悲观写锁加在方法声明上（照 {@code JpaFamilies} 的 {@code findByIdForUpdate}）， 不用原生 SQL。
+   * 这个版本（Spring Data JPA 4.1.4 带的 Hibernate ORM 7.4）里 {@code PESSIMISTIC_WRITE} 经 {@code
+   * PostgreSQLDialect.getForUpdateString()} 发到 PostgreSQL 的是 {@code for no key update}：
+   * 挡得住同一行的并发修改，又不连引用它的外键插入、唯一约束检查。要在事务里调用才生效，锁在事务结束才放开。 聚合带着 {@code EnabledCurrency} 的集合（{@code
+   * orphanRemoval}），锁查询不用 fetch join—— 锁之后访问集合会再发一条查询，在事务里没问题。
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select l from Ledger l where l.id = :id")
+  Optional<Ledger> findByIdForUpdate(@Param("id") UUID id);
 
   /** 用户自己的账本，启用的币种一起取；状态由调用方传（只取 ACTIVE）。 */
   @EntityGraph(attributePaths = "enabledCurrencies")

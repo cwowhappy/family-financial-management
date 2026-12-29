@@ -178,6 +178,19 @@
         "required" : [ "icon", "id", "isPassiveIncome", "isPreset", "isPrincipalFlow", "name", "parentId", "sortOrder", "status", "type" ],
         "type" : "object"
       },
+      "ChangeLedgerSettingsRequest" : {
+        "properties" : {
+          "enabledCurrencies" : {
+            "items" : {
+              "type" : "string"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [ "enabledCurrencies" ],
+        "type" : "object"
+      },
       "ChangePasswordRequest" : {
         "properties" : {
           "currentPassword" : {
@@ -2302,6 +2315,43 @@
           }
         },
         "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/settings" : {
+      "put" : {
+        "operationId" : "updateLedgerSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeLedgerSettingsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LedgerResponse"
+                }
+              }
+            },
+            "description" : "保存后的账本"
+          }
+        },
+        "tags" : [ "ledger-settings-controller" ]
       }
     },
     "/api/v1/ledgers/{ledgerId}/tags" : {

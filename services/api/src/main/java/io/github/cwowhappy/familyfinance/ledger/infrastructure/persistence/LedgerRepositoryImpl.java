@@ -68,6 +68,13 @@ class LedgerRepositoryImpl implements LedgerRepository {
   }
 
   @Override
+  public Optional<Ledger> findForUpdate(UUID id) {
+    // 不在这里包事务：@Lock 要在事务里才生效，锁在事务结束才放开，自己开一个短事务查完锁就没了。
+    // 事务的边界在应用服务的公开方法上（设计 1.6 节），有外层事务时这里照调即得
+    return jpa.findByIdForUpdate(id);
+  }
+
+  @Override
   public List<Ledger> findAllActive() {
     log.debug("查询全部状态正常的账本（启用的币种跟着回来）");
     return jpa.findAllByStatusFetchingCurrencies(LedgerStatus.ACTIVE);
