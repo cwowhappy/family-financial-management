@@ -3,6 +3,8 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateView;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -22,5 +24,10 @@ class CategoryTemplateRepositoryImpl implements CategoryTemplateRepository {
   @Override
   public List<CategoryTemplateView> findAllOrdered() {
     return jpa.findAllOrdered();
+  }
+
+  @Override
+  public Optional<CategoryTemplateView> findById(UUID id) {
+    return jpa.findViewById(id);
   }
 }

@@ -10,6 +10,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Objects;
 
@@ -123,6 +124,7 @@ public class TransactionPolicyDomainService {
       boolean checkToAccountUsable,
       boolean checkCategoryUsable) {
     checkSnapshotsMatchReferences(transaction, toAccount, category);
+    checkExchangeRate(transaction);
     checkAccount(transaction, account, checkAccountUsable);
     if (toAccount != null) {
       checkAccount(transaction, toAccount, checkToAccountUsable);
@@ -158,6 +160,28 @@ public class TransactionPolicyDomainService {
     }
     if (!transaction.getCategoryId().isPresent() && category != null) {
       throw new NullPointerException("交易没有分类，分类的快照必须是空");
+    }
+  }
+
+  /**
+   * 汇率的领域兜底（需求 40；F-005 设计 2.4 节）：手动汇率必须是正数、削掉尾零后最多 6 位小数， 超了抛 {@code TXN_EXCHANGE_RATE_INVALID}——
+   * 接口层的 {@code @Digits(fraction = 6)} 先拦 7 位小数的，0 和负数走到这里（FX-I07 的前两行）。 转账行的 {@code
+   * conversionRate}、{@code toExchangeRate} 同样核（它们由聚合保证非空）。 收入支出行的 {@code exchangeRate} 非空（列 NOT
+   * NULL）。
+   */
+  private static void checkExchangeRate(Transaction transaction) {
+    checkRate(transaction.getExchangeRate());
+    if (transaction.getType() == TransactionType.TRANSFER) {
+      checkRate(transaction.getConversionRate().orElseThrow());
+      checkRate(transaction.getToExchangeRate().orElseThrow());
+    }
+  }
+
+  /** 一条汇率：大于 0、削掉尾零后最多 6 位小数（需求 40）；错因不区分，都是同一个码。 */
+  private static void checkRate(BigDecimal rate) {
+    if (rate.signum() <= 0 || rate.stripTrailingZeros().scale() > 6) {
+      throw new TransactionException(
+          TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID, "汇率必须是正数，最多 6 位小数");
     }
   }
 

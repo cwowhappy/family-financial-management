@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -24,6 +25,21 @@ interface JpaCategories extends JpaRepository<Category, UUID> {
 
   /** 按账本和标识读一个分类：不在这一账本里时为空（账本的隔离，设计 2.5 节）。 */
   Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id);
+
+  /** 按账本和预置行的标识读一个分类（F-005 决策 18）：系统代建的行按链接找回分类，状态不看。 */
+  Optional<Category> findByLedgerIdAndTemplateId(UUID ledgerId, UUID templateId);
+
+  /**
+   * 按账本、类型和名称读一个一级分类（{@code parent_id is null}，F-005 决策 18）：回填之前就改了名的老账本 按 (type, name)
+   * 兜底找；账本、类型、父分类、名称上有唯一索引，最多一行。
+   */
+  @Query(
+      "select c from Category c where c.ledgerId = :ledgerId and c.type = :type"
+          + " and c.parentId is null and c.name = :name")
+  Optional<Category> findTopLevelByLedgerIdAndTypeAndName(
+      @Param("ledgerId") UUID ledgerId,
+      @Param("type") CategoryType type,
+      @Param("name") String name);
 
   /**
    * 锁住并取回账本里指定的这些分类（设计 1.5 节；决策 04）：悲观写锁加在方法声明上（先例：{@code JpaAccounts#findAllForUpdate}），不用原生 SQL。

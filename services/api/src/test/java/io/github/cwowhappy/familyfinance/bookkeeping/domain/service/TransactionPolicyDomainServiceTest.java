@@ -171,6 +171,114 @@ class TransactionPolicyDomainServiceTest {
             thrown -> assertThat(thrown.getErrorCode().code()).isEqualTo(expectedErrorCode));
   }
 
+  /**
+   * 汇率的领域兜底（需求 40；F-005 设计 2.4 节）：不是正数、削掉尾零后小数位超过 6 的汇率抛 {@code TXN_EXCHANGE_RATE_INVALID}； 接口层的
+   * {@code @Digits(fraction = 6)} 先拦 7 位小数的，0 和负数走到这里。 FX-I07 的前两行由这里兜住，第三行（7 位小数）由 {@code
+   * TransactionControllerValidationTest} 的接口校验拦。
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("rateRows")
+  @DisplayName("汇率的领域兜底：非正数和超过 6 位小数的汇率抛 TXN_EXCHANGE_RATE_INVALID，合规的通过")
+  void exchangeRateMustBePositiveWithAtMostSixDecimals(
+      String description, Transaction transaction, boolean transfer, String expectedErrorCode) {
+    // 收入支出传分类的快照、转账传转入账户的快照（快照要和交易的引用对得上，checkSnapshotsMatchReferences 拦）
+    ThrowingCallable check =
+        transfer
+            ? () ->
+                SERVICE.checkForRecord(
+                    transaction, accountA(), accountB(OPENING_DATE), null, 2, 2, 2, TODAY)
+            : () ->
+                SERVICE.checkForRecord(
+                    transaction, accountA(), null, foodCategory(), 2, 2, 2, TODAY);
+    if (expectedErrorCode == null) {
+      assertThatCode(check::call).doesNotThrowAnyException();
+      return;
+    }
+    assertThatThrownBy(check::call)
+        .isInstanceOfSatisfying(
+            TransactionException.class,
+            thrown -> assertThat(thrown.getErrorCode().code()).isEqualTo(expectedErrorCode));
+  }
+
+  static Stream<Arguments> rateRows() {
+    return Stream.of(
+        // FX-I07 的前两行：0 和负数走到领域兜底（接口层没有 @Positive）
+        arguments(
+            "汇率是 0",
+            expenseWithRate(new BigDecimal("0")),
+            false,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        arguments(
+            "汇率是 −1",
+            expenseWithRate(new BigDecimal("-1")),
+            false,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        // 削掉尾零后 7 位小数（接口层漏进来时领域兜住）
+        arguments(
+            "汇率是 7.1234567",
+            expenseWithRate(new BigDecimal("7.1234567")),
+            false,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        arguments(
+            "汇率是 7.123456（最多 6 位小数）", expenseWithRate(new BigDecimal("7.123456")), false, null),
+        // 转账行对 conversionRate、toExchangeRate 同样核（F-005 设计 2.4 节）
+        arguments(
+            "转账的 conversionRate 是 0",
+            transferWithRates(BigDecimal.ONE, new BigDecimal("0"), BigDecimal.ONE),
+            true,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        arguments(
+            "转账的 toExchangeRate 是 −1",
+            transferWithRates(BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("-1")),
+            true,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()));
+  }
+
+  /** 汇率兜底用的一笔外币消费：100 美元记在人民币账户上，汇率由用例给。 */
+  private static Transaction expenseWithRate(BigDecimal exchangeRate) {
+    return Transaction.record(
+        UUID.randomUUID(),
+        LEDGER_P,
+        TransactionType.EXPENSE,
+        Money.of("100", "USD"),
+        exchangeRate,
+        ExchangeRateSource.MANUAL,
+        Money.of("725.00", "CNY"),
+        BigDecimal.ONE,
+        2,
+        LocalDate.of(2026, 12, 20),
+        ACCOUNT_A,
+        CATEGORY_FOOD,
+        false,
+        null,
+        null,
+        null,
+        NOW);
+  }
+
+  /** 汇率兜底用的一笔转账：三条汇率由用例给（转出→本位币、转出→转入、转入→本位币）。 */
+  private static Transaction transferWithRates(
+      BigDecimal exchangeRate, BigDecimal conversionRate, BigDecimal toExchangeRate) {
+    return Transaction.transfer(
+        UUID.randomUUID(),
+        LEDGER_P,
+        Money.of("100", "CNY"),
+        exchangeRate,
+        conversionRate,
+        ExchangeRateSource.AUTO,
+        "CNY",
+        Money.of("100", "CNY"),
+        toExchangeRate,
+        2,
+        LocalDate.of(2026, 12, 20),
+        ACCOUNT_A,
+        ACCOUNT_B,
+        null,
+        null,
+        null,
+        NOW);
+  }
+
   static Stream<Arguments> recordChecks() {
     AccountSnapshot creditCard =
         new AccountSnapshot(

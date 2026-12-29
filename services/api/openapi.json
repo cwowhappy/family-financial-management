@@ -749,6 +749,13 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "currency" : {
+            "pattern" : "[A-Z]{3}",
+            "type" : "string"
+          },
+          "exchangeRate" : {
+            "type" : "string"
+          },
           "fromAccountId" : {
             "format" : "uuid",
             "type" : "string"
@@ -760,6 +767,15 @@
           "note" : {
             "maxLength" : 200,
             "minLength" : 0,
+            "type" : "string"
+          },
+          "recordFee" : {
+            "type" : "boolean"
+          },
+          "restoreAutoRate" : {
+            "type" : "boolean"
+          },
+          "settledAmount" : {
             "type" : "string"
           },
           "toAccountId" : {
@@ -971,6 +987,15 @@
           "exchangeRate" : {
             "type" : "string"
           },
+          "exchangeRateSource" : {
+            "enum" : [ "AUTO", "MANUAL" ],
+            "type" : "string"
+          },
+          "feeTransactionId" : {
+            "description" : "同一次代建的手续费行的标识：只在记一笔的响应里有值，详情和列表里恒为空",
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -993,6 +1018,10 @@
             "type" : [ "string", "null" ]
           },
           "principalAmount" : {
+            "type" : [ "string", "null" ]
+          },
+          "settledAmount" : {
+            "description" : "实际扣款金额（账户的币种）：只有外币消费的收入支出有",
             "type" : [ "string", "null" ]
           },
           "source" : {
@@ -1019,7 +1048,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
+        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "exchangeRateSource", "feeTransactionId", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "settledAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
         "type" : "object"
       },
       "TransferAdminRequest" : {

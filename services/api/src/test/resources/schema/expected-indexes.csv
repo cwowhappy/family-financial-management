@@ -41,6 +41,7 @@ categories,ix_categories_ledger_id
 categories,ix_categories_parent_id_ledger_id
 categories,ix_categories_created_by
 categories,ux_categories_ledger_id_type_parent_id_name
+categories,ix_categories_template_id
 accounts,accounts_pkey
 accounts,ux_accounts_id_ledger_id
 accounts,ix_accounts_ledger_id

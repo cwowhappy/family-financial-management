@@ -23,6 +23,9 @@ import java.util.UUID;
  *
  * <p>归属的账本和父分类只持标识：父分类必须在同一个账本里（BR-08），由数据库的复合外键兜底（设计 3.2 节）， 领域层不需要知道账本和父分类的聚合。
  *
+ * <p>从预置行复制出的分类带着预置行的标识（{@code templateId}，V0019；F-005 决策 18）：系统代建的行（手续费、汇兑损益， 设计 1.4.2
+ * 节“系统代建的行怎么找分类”）按这个链接找回分类——分类可以改名、隐藏、合并、删除， 按名字找会落空；用户自己建的分类这一列是空。
+ *
  * <p>标识在构造时由应用生成（决策 13），主键由应用赋值，所以和账本聚合一样带一个瞬态的“是否已保存”标记， 仓储的实现据此选 persist 或 merge。 写方法（{@link
  * #create}、{@link #change}、{@link #hide}、{@link #unhide}）的时间由调用方传入，
  * 聚合里不存时钟，{@code @PrePersist}、{@code @PostLoad} 只补“已保存”的标记。
@@ -65,6 +68,14 @@ public class Category {
   @Column(name = "is_preset", nullable = false)
   private boolean preset;
 
+  /**
+   * 预置行的标识（外键 template_id，V0019；F-005 决策 18）：复制预置分类时写入（{@link #copyOfTemplate}）， 用户自己建的是空（{@link
+   * #create} 不写）；改名、隐藏、取消隐藏都不碰它（系统代建的行按这个链接找回分类，设计 1.4.2 节）。 只持标识、不建关联，照 {@code ledgerId}、{@code
+   * parentId} 的写法。
+   */
+  @Column(name = "template_id")
+  private UUID templateId;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false)
   private CategoryStatus status;
@@ -88,7 +99,8 @@ public class Category {
   protected Category() {}
 
   /**
-   * 从预置分类复制（BR-09；设计 3.3 节）：一级分类，图标为空，预置标记为真，状态正常，创建人为空， 排序和两个标记照种子行。
+   * 从预置分类复制（BR-09；设计 3.3 节）：一级分类，图标为空，预置标记为真，状态正常，创建人为空， 排序和两个标记照种子行；预置行的标识写进 {@code
+   * templateId}（F-005 决策 18，系统代建的行按它找回分类）。
    *
    * @param id 分类的标识，由应用生成（决策 13）
    * @param ledgerId 归属的账本
@@ -111,6 +123,7 @@ public class Category {
     category.passiveIncome = template.passiveIncome();
     category.principalFlow = template.principalFlow();
     category.preset = true;
+    category.templateId = template.id();
     category.status = CategoryStatus.ACTIVE;
     category.sortOrder = template.sortOrder();
     category.createdBy = null;
@@ -261,6 +274,11 @@ public class Category {
   /** 是否预置的。 */
   public boolean isPreset() {
     return preset;
+  }
+
+  /** 预置行的标识，用户自己建的分类为空（F-005 决策 18：系统代建的行按它找回分类）。 */
+  public Optional<UUID> getTemplateId() {
+    return Optional.ofNullable(templateId);
   }
 
   public CategoryStatus getStatus() {

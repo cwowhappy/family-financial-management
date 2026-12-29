@@ -161,10 +161,28 @@ public class TestAccounts {
       CreditTerms terms,
       String openingBalance,
       LocalDate openingDate) {
+    return createAccount(ledgerId, userId, name, type, "CNY", terms, openingBalance, openingDate);
+  }
+
+  /**
+   * 同 {@link #createAccount(UUID, UUID, String, AccountType, CreditTerms, String,
+   * LocalDate)}，币种由用例指定 （F-005 的外币用例用）：账本要先启用这个币种（{@code TestLedgers.enableCurrencies}），
+   * 期初余额和条款都按它（夹具直接用仓储建账户，不过应用服务的“币种必须启用”那道检查， 但 {@code accounts} 的币种外键指向字典，代码必须在币种种子里）。
+   */
+  public Account createAccount(
+      UUID ledgerId,
+      UUID userId,
+      String name,
+      AccountType type,
+      String currency,
+      CreditTerms terms,
+      String openingBalance,
+      LocalDate openingDate) {
     Objects.requireNonNull(ledgerId, "账本不能为空");
     Objects.requireNonNull(userId, "用户不能为空");
     Objects.requireNonNull(name, "名称不能为空");
     Objects.requireNonNull(type, "类型不能为空");
+    Objects.requireNonNull(currency, "币种不能为空");
     Objects.requireNonNull(openingBalance, "期初余额不能为空");
     Objects.requireNonNull(openingDate, "期初日期不能为空");
     Instant now = Instant.now(clock);
@@ -174,10 +192,10 @@ public class TestAccounts {
             ledgerId,
             name,
             type,
-            "CNY",
+            currency,
             null,
             nextSortOrder(ledgerId),
-            Money.of(openingBalance, "CNY"),
+            Money.of(openingBalance, currency),
             openingDate,
             terms,
             userId,

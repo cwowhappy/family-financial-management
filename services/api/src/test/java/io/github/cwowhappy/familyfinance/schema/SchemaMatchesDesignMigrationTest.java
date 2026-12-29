@@ -77,6 +77,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "fk_categories_ledger_id",
           "fk_categories_created_by",
           "fk_categories_parent_id_ledger_id",
+          "fk_categories_template",
           "fk_accounts_ledger_id",
           "fk_accounts_currency_code",
           "fk_accounts_created_by",
@@ -172,7 +173,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   void foreignKeyColumnsAreIndexed() {
     // ACC-D11（数据库规范 6.1 第 1 条）：外键的列要有索引，主键和唯一约束自带的索引算在内。
     // 外键照设计 3.2 节是这 41 个（V0018 给 transactions 加了 to_currency_code、related 两条，V0016 给 exchange_rates
-    // 加了两条）；
+    // 加了两条，V0019 给 categories 加了 template 一条）；
     // 每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
     List<Map<String, Object>> foreignKeys =
         jdbcTemplate.queryForList(

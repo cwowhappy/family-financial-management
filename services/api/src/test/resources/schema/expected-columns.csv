@@ -81,6 +81,7 @@ categories,sort_order,integer,NO
 categories,created_by,uuid,YES
 categories,created_at,timestamptz,NO
 categories,updated_at,timestamptz,NO
+categories,template_id,uuid,YES
 accounts,id,uuid,NO
 accounts,ledger_id,uuid,NO
 accounts,name,varchar(20),NO
