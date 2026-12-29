@@ -22,4 +22,13 @@ public interface UserRepository {
 
   /** 按一批标识读用户：标识对应用户不存在的就不在结果里，返回的次序不做保证。 */
   List<User> findByIds(Collection<UUID> ids);
+
+  /**
+   * 按手机号的盲索引查用户（F-006 设计 2.2 节）：绑定和找回的发码按它查重“号码是否已被别的账号绑定”。 索引对 E.164 的规范形式恒等（决策
+   * 06），查重和唯一约束用的是同一个值。
+   */
+  Optional<User> findByPhoneBlindIndex(String phoneBlindIndex);
+
+  /** 按微信的标识查用户（F-006 设计 2.2 节）：微信回调时核对“这个微信是否已被其它账号绑定”（Task 4）。 */
+  Optional<User> findByWechatOpenid(String openid);
 }

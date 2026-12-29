@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneAlreadyBoundException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneNotBoundException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBoundException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,6 +27,12 @@ class UserTest {
 
   /** 修改发生时拨到的时刻。 */
   private static final Instant T1 = Instant.parse("2026-01-02T00:00:00Z");
+
+  /** T2：BND-U03 里第二次绑微信的时刻。 */
+  private static final Instant T2 = Instant.parse("2026-01-03T00:00:00Z");
+
+  /** T3：BND-U03 里解绑微信的时刻。 */
+  private static final Instant T3 = Instant.parse("2026-01-04T00:00:00Z");
 
   /** T0 加 14 分钟，还在锁定期里。 */
   private static final Duration FOURTEEN_MINUTES = Duration.ofMinutes(14);
@@ -232,6 +242,71 @@ class UserTest {
     assertThat(user.getUpdatedAt()).isEqualTo(T1);
   }
 
+  @Test
+  @DisplayName("绑定手机号：写入值对象、盲索引和绑定时刻，修改时间是绑定时刻；已绑定再绑被聚合拦下（BND-U01）")
+  void bindPhoneWritesFieldsAndRejectsSecondBinding() {
+    // BND-U01（需求第 8 条；FS-ACC-01 处理逻辑第 7 步；设计 1.2.2 节）
+    User user = newRegisteredUser();
+    user.bindPhone(PhoneNumber.of("13900000002"), "盲索引-0002", T1);
+
+    assertThat(user.getPhone()).isEqualTo(PhoneNumber.of("13900000002"));
+    assertThat(user.getPhone().value()).isEqualTo("+8613900000002");
+    assertThat(user.getPhoneBlindIndex()).isEqualTo("盲索引-0002");
+    assertThat(user.getPhoneBoundAt()).isEqualTo(T1);
+    assertThat(user.getUpdatedAt()).isEqualTo(T1);
+    assertThat(user.getCreatedAt()).isEqualTo(T0);
+
+    // 已绑定再绑抛 PhoneAlreadyBoundException，聚合里还是原来的号码
+    assertThatThrownBy(() -> user.bindPhone(PhoneNumber.of("13900000009"), "盲索引-0009", T1))
+        .isInstanceOf(PhoneAlreadyBoundException.class);
+    assertThat(user.getPhone().value()).isEqualTo("+8613900000002");
+    assertThat(user.getPhoneBlindIndex()).isEqualTo("盲索引-0002");
+  }
+
+  @Test
+  @DisplayName("解绑手机号：清空手机号、盲索引和绑定时刻，修改时间是解绑时刻；没绑定就解绑被聚合拦下（BND-U02）")
+  void unbindPhoneClearsFieldsAndRejectsWhenNotBound() {
+    // BND-U02（需求第 14 条；补充说明第 9 条；设计 1.2.2 节）：会话不在聚合上，解绑不动会话
+    User unbound = newRegisteredUser();
+    assertThatThrownBy(() -> unbound.unbindPhone(T1)).isInstanceOf(PhoneNotBoundException.class);
+
+    User bound = newRegisteredUser();
+    bound.bindPhone(PhoneNumber.of("13900000002"), "盲索引-0002", T0);
+
+    bound.unbindPhone(T1);
+
+    assertThat(bound.getPhone()).isNull();
+    assertThat(bound.getPhoneBlindIndex()).isNull();
+    assertThat(bound.getPhoneBoundAt()).isNull();
+    assertThat(bound.getUpdatedAt()).isEqualTo(T1);
+    assertThat(bound.getCreatedAt()).isEqualTo(T0);
+  }
+
+  @Test
+  @DisplayName("绑微信与绑手机号互相独立、没有前置条件；重复绑与未绑解绑各自被拦（BND-U03）")
+  void wechatBindingIsIndependentOfPhone() {
+    // BND-U03（需求第 12、23 条；补充说明第 5 条；决策 04；设计 1.2.2 节）
+    User user = newRegisteredUser();
+    // 没绑定手机号的用户直接绑微信：没有前置条件（决策 04）
+    user.bindWechat("openid-a", T1);
+    assertThat(user.getWechatOpenid()).isEqualTo("openid-a");
+    assertThat(user.getWechatBoundAt()).isEqualTo(T1);
+    assertThat(user.getUpdatedAt()).isEqualTo(T1);
+
+    // 已绑微信再绑抛 WechatAlreadyBoundException，标识不变
+    assertThatThrownBy(() -> user.bindWechat("openid-b", T2))
+        .isInstanceOf(WechatAlreadyBoundException.class);
+    assertThat(user.getWechatOpenid()).isEqualTo("openid-a");
+
+    // 解绑成功清两个字段；没绑微信的解绑抛 WechatNotBoundException
+    user.unbindWechat(T3);
+    assertThat(user.getWechatOpenid()).isNull();
+    assertThat(user.getWechatBoundAt()).isNull();
+    assertThat(user.getUpdatedAt()).isEqualTo(T3);
+
+    assertThatThrownBy(() -> user.unbindWechat(T3)).isInstanceOf(WechatNotBoundException.class);
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("mutatorsGivenNullNow")
   @DisplayName("修改方法传空的当前时间被拦下：抛异常，修改时间还是原来的值")
@@ -251,7 +326,13 @@ class UserTest {
         arguments("记一次登录失败", (Consumer<User>) user -> user.recordLoginFailure(null)),
         arguments("登录成功", (Consumer<User>) user -> user.recordLoginSuccess(null)),
         arguments("改密码", (Consumer<User>) user -> user.changePassword("新的散列值", null)),
-        arguments("运维命令重置密码", (Consumer<User>) user -> user.resetPasswordByOperator("临时散列", null)));
+        arguments("运维命令重置密码", (Consumer<User>) user -> user.resetPasswordByOperator("临时散列", null)),
+        arguments(
+            "绑定手机号",
+            (Consumer<User>) user -> user.bindPhone(PhoneNumber.of("13900000002"), "盲索引", null)),
+        arguments("解绑手机号", (Consumer<User>) user -> user.unbindPhone(null)),
+        arguments("绑定微信", (Consumer<User>) user -> user.bindWechat("openid-a", null)),
+        arguments("解绑微信", (Consumer<User>) user -> user.unbindWechat(null)));
   }
 
   /** 计数的替身：散列值加上前缀，matches 时按前缀判断，并记下被调用的次数。 */

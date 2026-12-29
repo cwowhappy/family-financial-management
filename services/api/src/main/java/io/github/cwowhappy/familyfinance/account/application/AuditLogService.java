@@ -176,6 +176,41 @@ public class AuditLogService {
     return auditLogs.deleteCreatedBefore(now.minus(Duration.ofDays(retention.auditLogDays())));
   }
 
+  // ===== 账号安全的五个动作（F-006 设计 5.5 节）：手机号的对象是掩码，微信和找回的对象是用户名（微信标识不进审计）=====
+
+  /** 绑定手机号（需求第 11 条）。对象是掩码的手机号（明文只对本人出现，安全设计第 6 章），由落库的事务调用（成功）。 */
+  @Transactional
+  public void recordPhoneBound(UUID userId, String maskedPhone, ClientInfo client, Instant now) {
+    record(userId, AuditAction.PHONE_BOUND, AuditResult.SUCCESS, maskedPhone, client, now);
+  }
+
+  /** 解绑手机号（需求第 13、16 条）。对象是掩码的手机号，结果由调用方按实际成败给；口令不对的失败在抛出之前单独调。 */
+  @Transactional
+  public void recordPhoneUnbound(
+      UUID userId, String maskedPhone, AuditResult result, ClientInfo client, Instant now) {
+    record(userId, AuditAction.PHONE_UNBOUND, result, maskedPhone, client, now);
+  }
+
+  /** 绑定微信（需求第 25 条）。对象是用户名，微信标识不进审计（需求第 21 条不显示标识的口径延伸）；由落库的事务调用（成功）。 */
+  @Transactional
+  public void recordWechatBound(UUID userId, String username, ClientInfo client, Instant now) {
+    record(userId, AuditAction.WECHAT_BOUND, AuditResult.SUCCESS, username, client, now);
+  }
+
+  /** 解绑微信（需求第 23、25 条）。对象是用户名，结果由调用方按实际成败给；口令不对的失败在抛出之前单独调。 */
+  @Transactional
+  public void recordWechatUnbound(
+      UUID userId, String username, AuditResult result, ClientInfo client, Instant now) {
+    record(userId, AuditAction.WECHAT_UNBOUND, result, username, client, now);
+  }
+
+  /** 用短信验证码找回密码（需求第 32 条）。对象是用户名，结果由调用方按实际成败给；找回失败也记（补充说明第 7 条）。 */
+  @Transactional
+  public void recordPasswordResetBySms(
+      UUID userId, String username, AuditResult result, ClientInfo client, Instant now) {
+    record(userId, AuditAction.PASSWORD_RESET_BY_SMS, result, username, client, now);
+  }
+
   /** 落一条记录（没有正文）。动作的对象（用户名或家庭的标识）超过 64 个码点由聚合截断（外部输入也能记进去）。 */
   private void record(
       UUID userId,

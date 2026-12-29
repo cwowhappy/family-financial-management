@@ -84,6 +84,13 @@ public final class TestRequests {
     return post(fromAddress, path, jsonBody, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
   }
 
+  /** 发一个带会话 Cookie 的 JSON POST（绑定、解绑这一类登录态写接口用）；token 为空时不带 Cookie。 */
+  public HttpResponse<String> postJsonWithSession(String path, String token, String jsonBody)
+      throws IOException, InterruptedException {
+    return http.postRaw(
+        path, token, jsonBody, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+  }
+
   /** 从给定的客户端地址发一个 POST，请求头由用例指定。 */
   public HttpResponse<String> post(
       String fromAddress, String path, String body, Map<String, String> headers)

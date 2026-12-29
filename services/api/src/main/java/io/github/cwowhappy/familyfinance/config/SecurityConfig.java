@@ -38,6 +38,8 @@ public class SecurityConfig {
       @Qualifier("sessionAuthenticationFilter") OncePerRequestFilter sessionAuthenticationFilter,
       @Qualifier("passwordChangeRequiredFilter") OncePerRequestFilter passwordChangeRequiredFilter,
       @Qualifier("rateLimitFilter") OncePerRequestFilter rateLimitFilter,
+      // F-006 决策 10 的按用户限流（设计 5.6 节）：键是用户标识，必须排在会话认证之后
+      @Qualifier("accountActionRateLimitFilter") OncePerRequestFilter accountActionRateLimitFilter,
       // 接口的 OpenAPI 文档（/v3/api-docs）默认不公开，local 配置下公开（安全设计 4.2 节）
       @Value("${app.api-docs.public:false}") boolean apiDocsPublic)
       throws Exception {
@@ -50,6 +52,9 @@ public class SecurityConfig {
         .addFilterBefore(rateLimitFilter, AbstractPreAuthenticatedProcessingFilter.class)
         .addFilterBefore(sameOriginRequestFilter, UsernamePasswordAuthenticationFilter.class)
         .addFilterBefore(sessionAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+        // 账号操作的按用户限流（F-006 决策 10）：排在会话认证之后、必须先改密码之前——认证之后先限流，
+        // 处在“必须先改密码”状态的用户刷账号安全的接口也照常计数，超限先见 429、再看 403（设计 5.6 节）
+        .addFilterBefore(accountActionRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
         .addFilterBefore(passwordChangeRequiredFilter, UsernamePasswordAuthenticationFilter.class)
         .httpBasic(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)

@@ -196,6 +196,16 @@ class AuthServiceTest {
     }
 
     @Override
+    public Optional<User> findByPhoneBlindIndex(String phoneBlindIndex) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Optional<User> findByWechatOpenid(String openid) {
+      return Optional.empty();
+    }
+
+    @Override
     public List<User> findByIds(Collection<UUID> ids) {
       return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
     }
@@ -211,7 +221,7 @@ class AuthServiceTest {
     private DataIntegrityViolationException exceptionOnRegister;
 
     StubUserService() {
-      super(null, null, null, null, null);
+      super(null, null, null, null, null, null);
     }
 
     @Override
@@ -222,7 +232,9 @@ class AuthServiceTest {
         throw exceptionOnRegister;
       }
       return new LoginResult(
-          new UserResponse(UUID.randomUUID(), username.value(), nickname, false, now), "令牌");
+          new UserResponse(
+              UUID.randomUUID(), username.value(), nickname, false, now, null, null, false),
+          "令牌");
     }
 
     @Override

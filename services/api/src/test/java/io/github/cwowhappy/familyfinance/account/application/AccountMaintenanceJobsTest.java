@@ -59,7 +59,17 @@ class AccountMaintenanceJobsTest {
                 retention,
                 new JacksonAuditDetailSerializer(new ObjectMapper())),
             new SessionService(sessions, idGenerator, retention),
-            new AccountSecurityService(verificationCodes, retention),
+            new AccountSecurityService(
+                verificationCodes,
+                retention,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Clock.fixed(T0, ZoneOffset.UTC)),
             Clock.fixed(T0, ZoneOffset.UTC));
   }
 

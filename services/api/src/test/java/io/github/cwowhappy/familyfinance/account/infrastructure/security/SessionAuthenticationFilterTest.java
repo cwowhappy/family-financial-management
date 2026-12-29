@@ -140,6 +140,16 @@ class SessionAuthenticationFilterTest {
     }
 
     @Override
+    public Optional<User> findByPhoneBlindIndex(String phoneBlindIndex) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Optional<User> findByWechatOpenid(String openid) {
+      return Optional.empty();
+    }
+
+    @Override
     public List<User> findByIds(Collection<UUID> ids) {
       throw new UnsupportedOperationException("这条用例走不到");
     }

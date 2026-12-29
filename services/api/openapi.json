@@ -124,6 +124,22 @@
         "required" : [ "cashBalance", "creditOutstanding", "unconvertedAccountNames" ],
         "type" : "object"
       },
+      "BindPhoneRequest" : {
+        "properties" : {
+          "code" : {
+            "minLength" : 1,
+            "pattern" : "\\d{6}",
+            "type" : "string"
+          },
+          "phone" : {
+            "minLength" : 1,
+            "pattern" : "1[3-9]\\d{9}",
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "phone" ],
+        "type" : "object"
+      },
       "CategoryDefaults" : {
         "properties" : {
           "accountId" : {
@@ -926,6 +942,17 @@
         "required" : [ "ledgerId" ],
         "type" : "object"
       },
+      "SendPhoneCodeRequest" : {
+        "properties" : {
+          "phone" : {
+            "minLength" : 1,
+            "pattern" : "1[3-9]\\d{9}",
+            "type" : "string"
+          }
+        },
+        "required" : [ "phone" ],
+        "type" : "object"
+      },
       "SessionListResponse" : {
         "properties" : {
           "items" : {
@@ -1192,6 +1219,17 @@
         "required" : [ "accountId" ],
         "type" : "object"
       },
+      "UnbindByPasswordRequest" : {
+        "properties" : {
+          "currentPassword" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "currentPassword" ],
+        "type" : "object"
+      },
       "UpdateAccountRequest" : {
         "properties" : {
           "creditLimit" : {
@@ -1313,11 +1351,21 @@
           "nickname" : {
             "type" : "string"
           },
+          "phone" : {
+            "type" : [ "string", "null" ]
+          },
+          "phoneBoundAt" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
           "username" : {
             "type" : "string"
+          },
+          "wechatBound" : {
+            "type" : "boolean"
           }
         },
-        "required" : [ "createdAt", "id", "mustChangePassword", "nickname", "username" ],
+        "required" : [ "createdAt", "id", "mustChangePassword", "nickname", "phone", "phoneBoundAt", "username", "wechatBound" ],
         "type" : "object"
       }
     }
@@ -3045,6 +3093,90 @@
           }
         },
         "tags" : [ "user-controller" ]
+      }
+    },
+    "/api/v1/users/me/phone" : {
+      "post" : {
+        "operationId" : "bindPhone",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BindPhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-security-controller" ]
+      }
+    },
+    "/api/v1/users/me/phone/code" : {
+      "post" : {
+        "operationId" : "sendPhoneCode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SendPhoneCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-security-controller" ]
+      }
+    },
+    "/api/v1/users/me/phone/unbind" : {
+      "post" : {
+        "operationId" : "unbindPhone",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UnbindByPasswordRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-security-controller" ]
       }
     }
   },

@@ -183,6 +183,16 @@ class PasswordServiceTest {
     }
 
     @Override
+    public Optional<User> findByPhoneBlindIndex(String phoneBlindIndex) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Optional<User> findByWechatOpenid(String openid) {
+      return Optional.empty();
+    }
+
+    @Override
     public List<User> findByIds(Collection<UUID> ids) {
       return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
     }
@@ -200,7 +210,7 @@ class PasswordServiceTest {
     private UUID keptSessionId;
 
     StubUserService() {
-      super(null, null, null, null, null);
+      super(null, null, null, null, null, null);
     }
 
     @Override
@@ -210,7 +220,7 @@ class PasswordServiceTest {
       changedUserId = userId;
       changedPasswordHash = newPasswordHash;
       keptSessionId = keepSessionId;
-      return new UserResponse(userId, "zhangsan", "昵称", false, now);
+      return new UserResponse(userId, "zhangsan", "昵称", false, now, null, null, false);
     }
   }
 

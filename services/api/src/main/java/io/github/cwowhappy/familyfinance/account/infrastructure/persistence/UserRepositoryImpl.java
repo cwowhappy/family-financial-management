@@ -43,9 +43,14 @@ class UserRepositoryImpl implements UserRepository {
     return transactions.execute(status -> {
       if (user.isNew()) {
         entityManager.persist(user);
-        return user;
+      } else {
+        entityManager.merge(user);
       }
-      return entityManager.merge(user);
+      // 写出（flush）放在 save 的调用点：撞唯一约束（用户名、手机号的盲索引、微信的标识）的违例在调用处
+      // 冒出来，落库的应用服务才接得住、翻译成业务异常（设计 1.6 节的并发兜底；违例若拖到提交才冒，
+      // 同一个方法里紧跟在保存之后的捕获就够不着了）。同一个事务里提前写出不影响原子性，之后的失败照旧整体回滚。
+      entityManager.flush();
+      return user;
     });
   }
 
@@ -59,6 +64,19 @@ class UserRepositoryImpl implements UserRepository {
   public Optional<User> findByUsername(Username username) {
     // 用户名是登录的账号，不写进日志（CLAUDE.md）
     return jpa.findByUsername(username.value());
+  }
+
+  @Override
+  public Optional<User> findByPhoneBlindIndex(String phoneBlindIndex) {
+    // 盲索引是 HMAC 的十六进制串，不是敏感明文，可以进调试日志
+    log.debug("按手机号盲索引查询 User");
+    return jpa.findByPhoneBlindIndex(phoneBlindIndex);
+  }
+
+  @Override
+  public Optional<User> findByWechatOpenid(String openid) {
+    log.debug("按微信标识查询 User");
+    return jpa.findByWechatOpenid(openid);
   }
 
   @Override

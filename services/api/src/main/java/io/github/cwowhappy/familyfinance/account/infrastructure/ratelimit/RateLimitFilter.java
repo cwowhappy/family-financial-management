@@ -2,16 +2,13 @@ package io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit;
 
 import io.github.cwowhappy.familyfinance.shared.api.RequestPaths;
 import io.github.cwowhappy.familyfinance.shared.api.RestApiErrorWriter;
-import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -74,14 +71,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
       limited = limiter != null && !limiter.tryAcquire(clientAddress);
       if (limited) {
         // 先设 Retry-After（窗口剩余的秒数，向上取整，至少 1 秒），再写 429 和统一的错误正文
-        response.setHeader(
-            RETRY_AFTER_HEADER, String.valueOf(limiter.retryAfter(clientAddress).toSeconds()));
-        errorWriter.write(
-            response,
-            HttpStatus.TOO_MANY_REQUESTS,
-            GlobalErrorCode.RATE_LIMITED.code(),
-            "请求太频繁，请稍后再试",
-            List.of());
+        // （写出的那一段与按用户的 AccountActionRateLimitFilter 共用 RateLimitResponses）
+        RateLimitResponses.writeTooManyRequests(response, limiter, clientAddress, errorWriter);
       }
     } catch (RuntimeException ex) {
       log.error("限流的过滤器出了预料之外的错", ex);

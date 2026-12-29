@@ -1,0 +1,377 @@
+package io.github.cwowhappy.familyfinance.account.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.cwowhappy.familyfinance.account.application.dto.SendPhoneCodeRequest;
+import io.github.cwowhappy.familyfinance.account.application.dto.UnbindByPasswordRequest;
+import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
+import io.github.cwowhappy.familyfinance.account.domain.AuditResult;
+import io.github.cwowhappy.familyfinance.account.domain.PasswordHashGateway;
+import io.github.cwowhappy.familyfinance.account.domain.PhoneNumber;
+import io.github.cwowhappy.familyfinance.account.domain.SmsGateway;
+import io.github.cwowhappy.familyfinance.account.domain.User;
+import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
+import io.github.cwowhappy.familyfinance.account.domain.Username;
+import io.github.cwowhappy.familyfinance.account.domain.VerificationCode;
+import io.github.cwowhappy.familyfinance.account.domain.VerificationCodePurpose;
+import io.github.cwowhappy.familyfinance.account.domain.VerificationCodeRepository;
+import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.SmsSendFailedException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WrongCurrentPasswordException;
+import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
+import io.github.cwowhappy.familyfinance.shared.domain.FieldCipher;
+import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 账号安全的编排（发码、解绑的口令校验）：验证码的散列、发送失败的补偿删行和解绑的口令校验都在落库事务之外 （设计 1.5、1.6 节）。用例是 VC-U05、BND-U04，见
+ * test-cases/手机号与验证码.md、绑定与解绑.md。
+ *
+ * <p>协作者全部用替身，不连数据库（照 {@code PasswordServiceTest} 的写法）：验证码仓储的替身按真实实现的语义做计数和删行，
+ * 事务边界的替身只记录收到了什么。审计失败的次序（先记审计、再抛）用编排与替身共用的一张调用次序表钉住。
+ */
+class AccountSecurityServiceTest {
+
+  /** 用例里的 T0。 */
+  private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+
+  private static final ClientInfo CLIENT = new ClientInfo("192.0.2.1", "测试的客户端");
+
+  /** 编排、审计替身、事务边界替身共用的调用次序表（BND-U04 的次序断言用它）。 */
+  private List<String> sequence;
+
+  private StubVerificationCodeRepository codes;
+
+  private StubUserService userService;
+
+  private StubSmsGateway smsGateway;
+
+  private StubPasswordHashGateway passwordHash;
+
+  private AccountSecurityService service;
+
+  /** 甲：没绑定的用户。 */
+  private User jia;
+
+  /** 乙：绑定了 13900000001 的用户。 */
+  private User yi;
+
+  @BeforeEach
+  void setUp() {
+    sequence = new ArrayList<>();
+    StubVerificationCodeRepository stubCodes = new StubVerificationCodeRepository();
+    codes = stubCodes;
+    userService = new StubUserService(sequence, stubCodes);
+    smsGateway = new StubSmsGateway();
+    passwordHash = new StubPasswordHashGateway();
+    StubUserRepository users = new StubUserRepository();
+    service =
+        new AccountSecurityService(
+            codes,
+            new RetentionProperties(365, 7, 1),
+            users,
+            userService,
+            new RecordingAuditLogService(sequence),
+            smsGateway,
+            passwordHash,
+            new StubFieldCipher(),
+            new UuidV7Generator(Clock.fixed(T0, ZoneOffset.UTC)),
+            Clock.fixed(T0, ZoneOffset.UTC));
+    jia = User.register(UUID.randomUUID(), Username.of("jiajia"), "散列值", null, T0);
+    users.put(jia);
+    yi = User.register(UUID.randomUUID(), Username.of("yiyi"), "散列值", null, T0);
+    yi.bindPhone(PhoneNumber.of("13900000001"), "盲索引-0001", T0);
+    users.put(yi);
+  }
+
+  @Test
+  @DisplayName("短信发送失败删掉刚插的验证码行，紧接着重发不被 60 秒卡住（VC-U05）")
+  void sendFailureDeletesTheRowAndRetryIsNotBlocked() {
+    // VC-U05（需求第 10 条；设计 1.5 节第 4 步、1.6 节）：发送在落库事务提交之后；失败删行让用户立刻可重试
+    smsGateway.failNext();
+    assertThatThrownBy(() ->
+            service.sendPhoneCode(jia.getId(), new SendPhoneCodeRequest("13900000002"), CLIENT))
+        .isInstanceOf(SmsSendFailedException.class);
+
+    // 刚插的行删掉了：仓储里没有甲的验证码行，删除是经 UserService 的事务方法走的
+    assertThat(codes.rows).isEmpty();
+    assertThat(userService.deletedCodeIds).hasSize(1);
+    assertThat(userService.issuedCodes).hasSize(1);
+
+    // 不拨时钟紧接着重发：60 秒的计数按仓储里剩下的行数出来（0 条），窗口卡不住重试；这一次发送成功
+    service.sendPhoneCode(jia.getId(), new SendPhoneCodeRequest("13900000002"), CLIENT);
+
+    assertThat(codes.rows).hasSize(1);
+    assertThat(codes.rows.get(0).getPurpose()).isEqualTo(VerificationCodePurpose.BIND_PHONE);
+    assertThat(codes.rows.get(0).getPhoneBlindIndex()).isEqualTo("盲索引:+8613900000002");
+    assertThat(smsGateway.sentCodes).hasSize(1);
+    assertThat(smsGateway.sentCodes.get(0)).matches("\\d{6}");
+    assertThat(userService.issuedCodes).hasSize(2);
+    assertThat(userService.deletedCodeIds).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("解绑口令不对：先记一条 PHONE_UNBOUND 的失败审计、再抛，落库没有被调；口令对时走落库（BND-U04）")
+  void unbindAuditsFailureBeforeThrowingAndDelegatesWhenPasswordMatches() {
+    // BND-U04（需求第 13 条；设计 1.2.2、1.6 节）：口令的校验和审计失败在落库事务之外独立发生，次序用共用的调用次序表钉住
+    passwordHash.matchesAnswer = false;
+    assertThatThrownBy(() ->
+            service.unbindPhone(yi.getId(), new UnbindByPasswordRequest("wrong-pass"), CLIENT))
+        .isInstanceOf(WrongCurrentPasswordException.class);
+
+    // 审计在抛之前：次序表里只有审计这一条（抛发生在审计之后），落库的调用没出现
+    assertThat(sequence).containsExactly("audit:PHONE_UNBOUND:FAILURE:139****0001");
+    assertThat(userService.removePhoneBindingCalls).isZero();
+    assertThat(yi.getPhone()).isNotNull();
+
+    // 口令对：走落库（解绑的聚合方法在落库事务里），审计成功由落库方法写
+    passwordHash.matchesAnswer = true;
+    service.unbindPhone(yi.getId(), new UnbindByPasswordRequest("Correct-horse-9"), CLIENT);
+
+    assertThat(userService.removePhoneBindingCalls).isEqualTo(1);
+    assertThat(sequence)
+        .containsExactly("audit:PHONE_UNBOUND:FAILURE:139****0001", "removePhoneBinding");
+  }
+
+  /** 盲索引的替身：固定前缀加规范形式，恒等可查。 */
+  private static final class StubFieldCipher implements FieldCipher {
+
+    @Override
+    public String encrypt(String plaintext) {
+      return "密文:" + plaintext;
+    }
+
+    @Override
+    public String decrypt(String stored) {
+      return stored.substring("密文:".length());
+    }
+
+    @Override
+    public String blindIndex(String normalized) {
+      return "盲索引:" + normalized;
+    }
+  }
+
+  /** 散列的替身：matches 由用例拨开关（聚合的散列比较由聚合自己的测试钉）。 */
+  private static final class StubPasswordHashGateway implements PasswordHashGateway {
+
+    private boolean matchesAnswer;
+
+    @Override
+    public String hash(String raw) {
+      return "散列:" + raw;
+    }
+
+    @Override
+    public boolean matches(String raw, String encoded) {
+      return matchesAnswer;
+    }
+  }
+
+  /** 短信网关的替身：第一次发送按用例的开关抛 {@link SmsDeliveryException}，之后成功并记下发出的码。 */
+  private static final class StubSmsGateway implements SmsGateway {
+
+    private boolean failNext;
+
+    private final List<String> sentCodes = new ArrayList<>();
+
+    void failNext() {
+      this.failNext = true;
+    }
+
+    @Override
+    public void send(PhoneNumber to, String code) {
+      if (failNext) {
+        failNext = false;
+        throw new SmsDeliveryException();
+      }
+      sentCodes.add(code);
+    }
+  }
+
+  /** 验证码仓储的替身：计数按“仓储里还剩的行”算——VC-U05 靠“删行之后计数为 0”成立，替身的计数语义必须和真的仓储一致。 */
+  private static final class StubVerificationCodeRepository implements VerificationCodeRepository {
+
+    private final List<VerificationCode> rows = new ArrayList<>();
+
+    @Override
+    public VerificationCode save(VerificationCode code) {
+      rows.add(code);
+      return code;
+    }
+
+    @Override
+    public Optional<VerificationCode> findLatestUsable(
+        String phoneBlindIndex, VerificationCodePurpose purpose, Instant now) {
+      return rows.stream()
+          .filter(code ->
+              code.getPhoneBlindIndex().equals(phoneBlindIndex)
+                  && code.getPurpose() == purpose
+                  && code.isUsableAt(now))
+          .findFirst();
+    }
+
+    @Override
+    public int consumeIfUsable(UUID id, Instant now) {
+      return 0;
+    }
+
+    @Override
+    public int recordFailedAttempt(UUID id, Instant now) {
+      return 0;
+    }
+
+    @Override
+    public int countSentByPhoneSince(String phoneBlindIndex, Instant since) {
+      return (int)
+          rows.stream().filter(code -> code.getPhoneBlindIndex().equals(phoneBlindIndex)).count();
+    }
+
+    @Override
+    public int countSentByUserSince(UUID userId, Instant since) {
+      return (int) rows.stream().filter(code -> code.getUserId().equals(userId)).count();
+    }
+
+    @Override
+    public void deleteById(UUID id) {
+      rows.removeIf(code -> code.getId().equals(id));
+    }
+
+    @Override
+    public int deleteExpiredBefore(Instant threshold) {
+      return 0;
+    }
+  }
+
+  /** 用户仓储的替身：名字和标识各存一份。 */
+  private static final class StubUserRepository implements UserRepository {
+
+    private final Map<String, User> byUsername = new HashMap<>();
+
+    private final Map<UUID, User> byId = new HashMap<>();
+
+    void put(User user) {
+      byUsername.put(user.getUsername().value(), user);
+      byId.put(user.getId(), user);
+    }
+
+    @Override
+    public User save(User user) {
+      put(user);
+      return user;
+    }
+
+    @Override
+    public Optional<User> findById(UUID id) {
+      return Optional.ofNullable(byId.get(id));
+    }
+
+    @Override
+    public Optional<User> findByUsername(Username username) {
+      return Optional.ofNullable(byUsername.get(username.value()));
+    }
+
+    @Override
+    public List<User> findByIds(Collection<UUID> ids) {
+      return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
+    }
+
+    @Override
+    public Optional<User> findByPhoneBlindIndex(String phoneBlindIndex) {
+      return byId.values().stream()
+          .filter(user -> phoneBlindIndex.equals(user.getPhoneBlindIndex()))
+          .findFirst();
+    }
+
+    @Override
+    public Optional<User> findByWechatOpenid(String openid) {
+      return byId.values().stream()
+          .filter(user -> openid.equals(user.getWechatOpenid()))
+          .findFirst();
+    }
+  }
+
+  /** 事务边界的替身：记录调用并往共用的次序表里写（审计的替身也往这张表里写）。发码的落库按真实行为委托给验证码仓储的替身， 删除只记录删了谁。 */
+  private static final class StubUserService extends UserService {
+
+    private final List<String> sequence;
+
+    private final StubVerificationCodeRepository codes;
+
+    private final List<VerificationCode> issuedCodes = new ArrayList<>();
+
+    private final List<UUID> deletedCodeIds = new ArrayList<>();
+
+    private int removePhoneBindingCalls;
+
+    StubUserService(List<String> sequence, StubVerificationCodeRepository codes) {
+      super(null, null, null, null, null, codes);
+      this.sequence = sequence;
+      this.codes = codes;
+    }
+
+    @Override
+    public VerificationCode issueVerificationCode(VerificationCode code) {
+      issuedCodes.add(code);
+      sequence.add("issueCode");
+      return codes.save(code);
+    }
+
+    @Override
+    public void deleteVerificationCode(UUID id) {
+      deletedCodeIds.add(id);
+      sequence.add("deleteCode");
+      codes.deleteById(id);
+    }
+
+    @Override
+    public UserResponse applyPhoneBinding(
+        UUID userId,
+        PhoneNumber phone,
+        String blindIndex,
+        UUID verificationCodeId,
+        ClientInfo client,
+        Instant now) {
+      sequence.add("applyPhoneBinding");
+      return new UserResponse(userId, "yi", "昵称", false, now, phone.value(), now, false);
+    }
+
+    @Override
+    public UserResponse removePhoneBinding(UUID userId, ClientInfo client, Instant now) {
+      removePhoneBindingCalls++;
+      sequence.add("removePhoneBinding");
+      return new UserResponse(userId, "yi", "昵称", false, now, null, null, false);
+    }
+  }
+
+  /** 审计的替身：往共用的次序表里写一条，钉住“先审计、再抛”的次序（BND-U04）。 */
+  private static final class RecordingAuditLogService extends AuditLogService {
+
+    private final List<String> sequence;
+
+    RecordingAuditLogService(List<String> sequence) {
+      super(null, null, null, null);
+      this.sequence = sequence;
+    }
+
+    @Override
+    public void recordPhoneUnbound(
+        UUID userId, String maskedPhone, AuditResult result, ClientInfo client, Instant now) {
+      sequence.add("audit:PHONE_UNBOUND:" + result + ":" + maskedPhone);
+    }
+  }
+}

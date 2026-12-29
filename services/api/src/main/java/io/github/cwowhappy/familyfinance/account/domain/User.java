@@ -1,5 +1,9 @@
 package io.github.cwowhappy.familyfinance.account.domain;
 
+import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneAlreadyBoundException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneNotBoundException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBoundException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -56,6 +60,30 @@ public class User {
 
   @Column(name = "locked_until")
   private Instant lockedUntil;
+
+  /**
+   * 绑定的手机号：列里是 AES-256-GCM 的密文（{@code phone_ciphertext}），加解密只发生在转换器里 （需求第 40 条；设计 1.3
+   * 节），聚合里持有的是值对象。转换器（{@code PhoneNumberCipherConverter}）以 {@code autoApply} 生效于全部 PhoneNumber
+   * 类型的属性，实体上不引用基础设施层的类（架构规则：领域层不依赖任何外层）。 盲索引不在这里算——由应用服务算好经 {@link #bindPhone} 传入（决策 05）。
+   */
+  @Column(name = "phone_ciphertext")
+  private PhoneNumber phone;
+
+  /** 手机号的盲索引：查重和唯一约束用的是它（决策 06），绑定时由应用服务传入。 */
+  @Column(name = "phone_blind_index")
+  private String phoneBlindIndex;
+
+  /** 绑定手机号的时刻。 */
+  @Column(name = "phone_bound_at")
+  private Instant phoneBoundAt;
+
+  /** 绑定的微信标识：明文存（需求第 39 条），唯一约束兜底。 */
+  @Column(name = "wechat_openid")
+  private String wechatOpenid;
+
+  /** 绑定微信的时刻。 */
+  @Column(name = "wechat_bound_at")
+  private Instant wechatBoundAt;
 
   private Instant createdAt;
 
@@ -156,6 +184,69 @@ public class User {
     this.updatedAt = now;
   }
 
+  /**
+   * 绑定手机号：写入值对象、盲索引和绑定时刻，修改时间取 {@code now}（需求第 8 条；设计 1.2.2 节）。
+   *
+   * <p>已绑定再绑抛 {@link PhoneAlreadyBoundException}——规则在聚合里拦（设计 1.7 节）；并发绑同一个号码的
+   * 兜底是盲索引列的唯一约束，应用服务在保存时翻译（设计 1.6 节）。盲索引按 E.164 的规范形式算好传入（决策 05、06）。
+   */
+  public void bindPhone(PhoneNumber phone, String blindIndex, Instant now) {
+    Objects.requireNonNull(phone, "手机号不能为空");
+    Objects.requireNonNull(blindIndex, "手机号的盲索引不能为空");
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (this.phone != null) {
+      throw new PhoneAlreadyBoundException();
+    }
+    this.phone = phone;
+    this.phoneBlindIndex = blindIndex;
+    this.phoneBoundAt = now;
+    this.updatedAt = now;
+  }
+
+  /**
+   * 解绑手机号：清空手机号、盲索引和绑定时刻，修改时间取 {@code now}（需求第 14 条的反向；设计 1.2.2 节）。
+   *
+   * <p>会话不在聚合上，解绑不动会话（补充说明第 9 条）。解绑的当前口令校验不在这里：应用服务先验口令再调本方法 （设计 1.2.2 节，照 {@code
+   * PasswordService.change} 的编排）。
+   */
+  public void unbindPhone(Instant now) {
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (this.phone == null) {
+      throw new PhoneNotBoundException();
+    }
+    this.phone = null;
+    this.phoneBlindIndex = null;
+    this.phoneBoundAt = null;
+    this.updatedAt = now;
+  }
+
+  /**
+   * 绑定微信：写入标识和绑定时刻，修改时间取 {@code now}（需求第 22 条；设计 1.2.2 节）。
+   *
+   * <p>与绑手机号互相独立、没有前置条件（决策 04）：只判“已绑定再绑”，不为前置规则留守卫分支。
+   */
+  public void bindWechat(String openid, Instant now) {
+    Objects.requireNonNull(openid, "微信的标识不能为空");
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (this.wechatOpenid != null) {
+      throw new WechatAlreadyBoundException();
+    }
+    this.wechatOpenid = openid;
+    this.wechatBoundAt = now;
+    this.updatedAt = now;
+  }
+
+  /** 解绑微信：清空标识和绑定时刻，修改时间取 {@code now}（需求第 24 条的反向；设计 1.2.2 节）。 */
+  public void unbindWechat(Instant now) {
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (this.wechatOpenid == null) {
+      throw new WechatNotBoundException();
+    }
+    this.wechatOpenid = null;
+    this.wechatBoundAt = null;
+    this.updatedAt = now;
+  }
+
   public UUID getId() {
     return id;
   }
@@ -175,6 +266,31 @@ public class User {
 
   public UserStatus getStatus() {
     return status;
+  }
+
+  /** 绑定的手机号，没绑定时是 {@code null}。 */
+  public PhoneNumber getPhone() {
+    return phone;
+  }
+
+  /** 手机号的盲索引，没绑定时是 {@code null}。包内可见性不需要，查找由仓储按它做。 */
+  public String getPhoneBlindIndex() {
+    return phoneBlindIndex;
+  }
+
+  /** 绑定手机号的时刻，没绑定时是 {@code null}。 */
+  public Instant getPhoneBoundAt() {
+    return phoneBoundAt;
+  }
+
+  /** 绑定的微信标识，没绑定时是 {@code null}。 */
+  public String getWechatOpenid() {
+    return wechatOpenid;
+  }
+
+  /** 绑定微信的时刻，没绑定时是 {@code null}。 */
+  public Instant getWechatBoundAt() {
+    return wechatBoundAt;
   }
 
   public boolean isPasswordChangeRequired() {

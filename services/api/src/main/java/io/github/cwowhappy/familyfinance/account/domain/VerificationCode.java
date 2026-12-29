@@ -163,6 +163,11 @@ public class VerificationCode {
     return purpose;
   }
 
+  /** 散列的每行随机盐：校验时应用服务用它重算提交的验证码的散列，再交给 {@link #matches} 恒定时间比较。 */
+  public byte[] getCodeSalt() {
+    return codeSalt;
+  }
+
   public String getPhoneBlindIndex() {
     return phoneBlindIndex;
   }

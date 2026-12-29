@@ -14,6 +14,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +39,14 @@ class UsersPhoneWechatConstraintsTest extends AbstractIntegrationTest {
   @Autowired private FieldCipher fieldCipher;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  /** 用例之间互不依赖：清掉别的集成测试的“乙”留在共享库里的手机号绑定（夹具的固定假号是同一个， 绑过就撞约束）。只动本 feature 的三列，别的列不碰。 */
+  @BeforeEach
+  void clearPhoneBindings() {
+    jdbcTemplate.update(
+        "UPDATE users SET phone_ciphertext = NULL, phone_blind_index = NULL"
+            + " WHERE phone_blind_index IS NOT NULL");
+  }
 
   @Test
   @DisplayName("同一个手机号盲索引的第二行被 ux_users_phone_blind_index 拒绝（BND-D01）")

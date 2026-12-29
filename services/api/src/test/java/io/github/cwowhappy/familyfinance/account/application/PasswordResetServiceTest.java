@@ -79,7 +79,8 @@ class PasswordResetServiceTest {
                 new RetentionProperties(365, 7, 1),
                 new JacksonAuditDetailSerializer(new ObjectMapper())),
             null,
-            idGenerator);
+            idGenerator,
+            null);
     service = new PasswordResetService(hashGateway, users, userService, clock);
     user = User.register(UUID.randomUUID(), Username.of("zhangsan"), "旧的散列值", null, T0);
     users.put(user);
@@ -189,6 +190,16 @@ class PasswordResetServiceTest {
     @Override
     public Optional<User> findByUsername(Username username) {
       return Optional.ofNullable(byUsername.get(username.value()));
+    }
+
+    @Override
+    public Optional<User> findByPhoneBlindIndex(String phoneBlindIndex) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Optional<User> findByWechatOpenid(String openid) {
+      return Optional.empty();
     }
 
     @Override

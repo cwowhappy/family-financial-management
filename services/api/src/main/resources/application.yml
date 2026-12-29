@@ -105,6 +105,9 @@ app:
       register-per-minute: 5
       # 查看和接受邀请共用一个限流器（决策 13）
       join-per-minute: 10
+      # 账号安全的写操作（绑定、解绑、发码）按用户限流的阈值（F-006 决策 10，设计 5.6 节）：
+      # 五条 /users/me/** 的 POST 共用一个限流器，键是用户的标识
+      account-action-per-minute: 10
   exchange:
     # 汇率从哪来（决策 04）：frankfurter 是真实的数据源；fixed 是代码内置固定表的替身，给集成测试和持续集成的整套环境用（测试规范 4.3）
     provider: ${APP_EXCHANGE_PROVIDER:frankfurter}
