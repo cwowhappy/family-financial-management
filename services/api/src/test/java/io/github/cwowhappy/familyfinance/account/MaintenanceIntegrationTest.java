@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.cwowhappy.familyfinance.account.application.AccountMaintenanceJobs;
+import io.github.cwowhappy.familyfinance.account.application.AccountSecurityService;
 import io.github.cwowhappy.familyfinance.account.application.AuditLogService;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
@@ -26,7 +27,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 定时清理任务（设计 5.3 节）。用例是 ACC-D02、ACC-D03，见 test-cases/账号安全.md。
+ * 定时清理任务（设计 5.3 节）。用例是 ACC-D02、ACC-D03 和 VC-D03（决策 14；设计 5.8 节），见 test-cases/账号安全.md 和
+ * test-cases/手机号与验证码.md。
  *
  * <p>行用真的服务和 {@link TestAccounts} 建出来，再用 {@code JdbcTemplate} 把时间列改到过去—— 不手写整行的插入，外键和约束不容易漏。应用的时钟被
  * {@code TestClock} 固定住，清理的阈值从固定的“现在”算，断言才稳定；用例之间互不依赖，各自造数据。
@@ -36,6 +38,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class MaintenanceIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private AccountMaintenanceJobs maintenanceJobs;
+
+  @Autowired private AccountSecurityService accountSecurityService;
 
   @Autowired private AuditLogService auditLogService;
 
@@ -95,6 +99,57 @@ class MaintenanceIntegrationTest extends AbstractIntegrationTest {
     assertThat(sessionExists(revokedLongAgo.sessionId())).isFalse();
     assertThat(sessionExists(revokedRecently.sessionId())).isTrue();
     assertThat(sessionExists(account.sessionId())).isTrue();
+  }
+
+  @Test
+  @DisplayName("验证码清理：过期超过保留期的删，保留期内和未过期的留（VC-D03）")
+  void expiredVerificationCodesBeyondRetentionArePurged() {
+    // VC-D03（决策 14；设计 5.8 节）：阈值 = now − app.retention.verification-code-days（缺省 1 天），
+    // 三条用 JDBC 直插（expires_at 依次是 now−2 天、now−12 小时、now+5 分钟）
+    Instant now = Instant.now(clock);
+    TestAccounts.TestAccount account = testAccounts.create("mvc" + TestNames.randomSuffix());
+    UUID beyondRetention = insertVerificationCode(account.userId(), now.minus(Duration.ofDays(2)));
+    UUID withinRetention =
+        insertVerificationCode(account.userId(), now.minus(Duration.ofHours(12)));
+    UUID notExpired = insertVerificationCode(account.userId(), now.plus(Duration.ofMinutes(5)));
+
+    int deleted = accountSecurityService.purgeExpiredVerificationCodes(now);
+
+    // 过期超过保留期的删了；已过期但在保留期内、还没过期的留着（用掉但未过期的行等 expires_at 到点随下一批删）
+    assertThat(deleted).isEqualTo(1);
+    assertThat(verificationCodeExists(beyondRetention)).isFalse();
+    assertThat(verificationCodeExists(withinRetention)).isTrue();
+    assertThat(verificationCodeExists(notExpired)).isTrue();
+  }
+
+  /** 直插一行验证码（expires_at 由用例给，其余字段照迁移的约束给合法值）。 */
+  private UUID insertVerificationCode(UUID userId, Instant expiresAt) {
+    UUID id = UUID.randomUUID();
+    jdbcTemplate.update(
+        """
+        INSERT INTO verification_codes (id, user_id, purpose, phone_blind_index, code_salt, code_hash,
+          attempt_count, expires_at, created_at, updated_at)
+        VALUES (?::uuid, ?::uuid, 'BIND_PHONE', ?, ?, ?, 0, ?, ?, ?)
+        """,
+        id.toString(),
+        userId.toString(),
+        "purge-" + TestNames.randomSuffix(),
+        new byte[] {1},
+        new byte[] {2},
+        OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC),
+        OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC),
+        OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC));
+    return id;
+  }
+
+  /** 验证码行还在吗。 */
+  private boolean verificationCodeExists(UUID id) {
+    Integer count =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM verification_codes WHERE id = ?::uuid",
+            Integer.class,
+            id.toString());
+    return count != null && count > 0;
   }
 
   /** 这个用户某个动作那条审计日志的标识（这个用户此前没有审计记录，每个动作恰好一条）。 */

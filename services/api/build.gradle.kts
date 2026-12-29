@@ -42,6 +42,15 @@ dependencies {
     implementation("org.flywaydb:flyway-database-postgresql")
     // Argon2PasswordEncoder 的实现依赖它；版本不受 Spring Boot 的 BOM 管理，自己写（设计 5.6 节）
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // 阿里云短信的 Java SDK（F-006 决策 09，T-21）：AliyunSmsGateway 发验证码短信用它；
+    // 版本不受 Spring Boot 的 BOM 管理，自己写
+    implementation("com.aliyun:dysmsapi20170525:5.1.0") {
+        // 它带进来的 pull-parser 的 jar 有 javax.xml.parsers.SAXParserFactory 的服务声明，ServiceLoader
+        // 选中它之后顶掉 JDK 默认的解析器，Logback 设不了 external-general-entities 这个安全 feature，
+        // 整个应用的 SAX 解析（logback-spring.xml）都废。dom4j 运行时不需要它（POM 里没标 optional 的
+        // 遗留附加件）。2026-12-30 实测，只排这一个；其余传递依赖（tea-xml、dom4j、jaxen 等）照留
+        exclude(group = "pull-parser", module = "pull-parser")
+    }
     runtimeOnly("org.postgresql:postgresql")
 
     // 接口的 OpenAPI 文档，只在 local 和 test 配置下开启

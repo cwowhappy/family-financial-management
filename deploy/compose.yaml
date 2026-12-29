@@ -78,6 +78,16 @@ services:
       APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE: ${APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE:-20}
       # 汇率的来源：默认 frankfurter 和接口服务自己的默认一致；持续集成和本机跑端到端时在 .env 里设 fixed
       APP_EXCHANGE_PROVIDER: ${APP_EXCHANGE_PROVIDER:-frankfurter}
+      # 短信网关的来源（F-006）：默认 fixed（替身，验证码留在接口服务的进程内存里）和它自己的默认一致；
+      # 测试服务器在 .env 里设 aliyun
+      APP_SMS_PROVIDER: ${APP_SMS_PROVIDER:-fixed}
+      # 阿里云短信的 AccessKey（T-21，RAM 用户只授权短信）：替身模式下真实网关不装配，未设时传空串无影响；
+      # 真实网关忘了配时第一次发码会有明确的 WARN，不会拦住整个环境
+      ALIYUN_SMS_ACCESS_KEY_ID: ${ALIYUN_SMS_ACCESS_KEY_ID}
+      ALIYUN_SMS_ACCESS_KEY_SECRET: ${ALIYUN_SMS_ACCESS_KEY_SECRET}
+      # 平台赠送的签名和验证码模板（T-21）
+      APP_SMS_SIGN_NAME: ${APP_SMS_SIGN_NAME}
+      APP_SMS_TEMPLATE_CODE: ${APP_SMS_TEMPLATE_CODE}
       # 账号和密码跟 PostgreSQL 的一致，所以不单独配置
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?请在 .env 里设置 POSTGRES_DB}
       DB_USERNAME: ${POSTGRES_USER:?请在 .env 里设置 POSTGRES_USER}

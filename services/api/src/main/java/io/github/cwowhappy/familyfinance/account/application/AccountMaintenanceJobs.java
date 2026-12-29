@@ -8,11 +8,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * account 的定时清理任务（设计 5.3 节，安全与隐私规范第 7 章第 3 条）：每天凌晨清一次审计日志和已结束的会话。
+ * account 的定时清理任务（设计 5.3 节，安全与隐私规范第 7 章第 3 条）：每天凌晨清一次审计日志、已结束的会话和过期的验证码。
  *
  * <p>时区显式写上海——{@code @Scheduled} 默认跟 JVM 的时区，容器里是 UTC。这里只编排： 当前时间取应用的 {@link Clock}（测试里用 {@code
- * TestClock} 换掉它），交给两个应用服务去删， 事务的边界在它们的 {@code purgeExpired}/{@code purgeEnded} 上（代码规范 3.8）。
- * 删除是不可逆的、又无人值守，每次删了多少行记一条 INFO 留痕迹。
+ * TestClock} 换掉它），交给三个应用服务去删， 事务的边界在它们的 purge 方法上（代码规范 3.8）。 删除是不可逆的、又无人值守，每次删了多少行记一条 INFO 留痕迹。
  */
 @Service
 public class AccountMaintenanceJobs {
@@ -23,12 +22,18 @@ public class AccountMaintenanceJobs {
 
   private final SessionService sessionService;
 
+  private final AccountSecurityService accountSecurityService;
+
   private final Clock clock;
 
   public AccountMaintenanceJobs(
-      AuditLogService auditLogService, SessionService sessionService, Clock clock) {
+      AuditLogService auditLogService,
+      SessionService sessionService,
+      AccountSecurityService accountSecurityService,
+      Clock clock) {
     this.auditLogService = auditLogService;
     this.sessionService = sessionService;
+    this.accountSecurityService = accountSecurityService;
     this.clock = clock;
   }
 
@@ -44,5 +49,12 @@ public class AccountMaintenanceJobs {
   public void purgeEndedSessions() {
     int deleted = sessionService.purgeEnded(Instant.now(clock));
     log.info("清理已结束的会话：删除了 {} 行", deleted);
+  }
+
+  /** 清过期的验证码：过期超过 {@code app.retention.verification-code-days} 天的删掉，每天 04:31（上海时间）（F-006 决策 14）。 */
+  @Scheduled(cron = "0 31 4 * * *", zone = "Asia/Shanghai")
+  public void purgeExpiredVerificationCodes() {
+    int deleted = accountSecurityService.purgeExpiredVerificationCodes(Instant.now(clock));
+    log.info("清理过期的验证码：删除了 {} 行", deleted);
   }
 }

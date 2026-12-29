@@ -79,9 +79,11 @@ app:
   # 运维命令的用户名参数（reset-password 用）
   command.username: ""
   retention:
-    # 审计日志、已结束会话的保留天数，超出的由定时任务每天凌晨清理（设计 5.2 节，安全与隐私规范第 7 章第 3 条）
+    # 审计日志、已结束会话、过期验证码行的保留天数，超出的由定时任务每天凌晨清理（设计 5.2 节，安全与隐私规范第 7 章第 3 条）
     audit-log-days: 365
     ended-session-days: 7
+    # 验证码行只含散列和盲索引，没有复用价值，1 天足够排查用（F-006 决策 14）
+    verification-code-days: 1
   security:
     # 手机号等敏感字段加密的主密钥（设计 5.2 节）：FIELD_ENCRYPTION_KEY 不是属性名的宽松形式，经占位符进来；
     # 缺省必须给（空值），否则环境变量没设时上下文起不来。test 配置下没有密钥服务起不来，local 用只用于本机的公开假值
@@ -110,3 +112,16 @@ app:
     # 出网网关的超时（设计 5.2 节）：连接 3 秒、读取 10 秒
     connect-timeout-ms: 3000
     read-timeout-ms: 10000
+  sms:
+    # 短信从哪来（F-006 决策 08）：aliyun 是真实的短信服务；fixed 是把验证码留在进程内存的替身，本机开发和测试环境的缺省，
+    # 测试取码的接口只在这个取值下装配。缺省显式写在这里（@ConditionalOnProperty 读的是配置文件，替身的缺省不能只写在 record 上）
+    provider: fixed
+    # 阿里云短信的接入点（决策 09）：替身不用它，它是“真实网关也可指到别处”的口子
+    endpoint: https://dysmsapi.aliyuncs.com
+    # ALIYUN_SMS_ACCESS_KEY_* 不是属性名的宽松形式，经占位符进来；缺省必须给（空值），否则环境变量没设时上下文起不来。
+    # 缺配置不在启动时炸：真实的网关在第一次发码时记 WARN 并按发送失败处理（设计 5.2 节）
+    access-key-id: ${ALIYUN_SMS_ACCESS_KEY_ID:}
+    access-key-secret: ${ALIYUN_SMS_ACCESS_KEY_SECRET:}
+    # 平台赠送的签名和验证码模板（T-21）；同样给空缺省，缺配置的口径同上
+    sign-name: ${APP_SMS_SIGN_NAME:}
+    template-code: ${APP_SMS_TEMPLATE_CODE:}

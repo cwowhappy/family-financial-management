@@ -76,7 +76,7 @@ class PasswordResetServiceTest {
             new AuditLogService(
                 auditLogs,
                 idGenerator,
-                new RetentionProperties(365, 7),
+                new RetentionProperties(365, 7, 1),
                 new JacksonAuditDetailSerializer(new ObjectMapper())),
             null,
             idGenerator);

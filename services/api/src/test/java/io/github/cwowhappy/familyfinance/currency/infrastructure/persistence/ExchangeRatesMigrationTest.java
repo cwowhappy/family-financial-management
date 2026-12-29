@@ -79,10 +79,10 @@ class ExchangeRatesMigrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("正式目录的迁移到 21 为止：F-005 的全部迁移加 F-006 的第一个（CUR-D01）")
-  void officialMigrationsEndAtV0021() throws IOException {
+  @DisplayName("正式目录的迁移到 22 为止：F-005 的全部迁移加 F-006 的前两个（CUR-D01）")
+  void officialMigrationsEndAtV0022() throws IOException {
     // CUR-D01（设计 3.1 节；账本设置.md）：FamiliesMigrationTest 已核对正式目录的版本从 1 起连续、没有空洞，
-    // 这里只钉 N 是 21——最后一个迁移是 V0021（users 加手机号和微信的五列，F-006 的 Task 1）
+    // 这里只钉 N 是 22——最后一个迁移是 V0022（建 verification_codes，F-006 的 Task 2）
     PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
     Resource[] officialMigrations = resolver.getResources("classpath*:db/migration/V*.sql");
     List<Integer> officialVersions =
@@ -92,8 +92,8 @@ class ExchangeRatesMigrationTest extends AbstractIntegrationTest {
             .sorted()
             .toList();
 
-    assertThat(officialVersions).hasSize(21);
-    assertThat(officialVersions.get(officialVersions.size() - 1)).isEqualTo(21);
+    assertThat(officialVersions).hasSize(22);
+    assertThat(officialVersions.get(officialVersions.size() - 1)).isEqualTo(22);
   }
 
   @Test
