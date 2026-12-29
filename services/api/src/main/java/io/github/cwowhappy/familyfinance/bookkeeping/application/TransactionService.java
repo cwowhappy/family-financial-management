@@ -902,10 +902,6 @@ public class TransactionService {
   }
 
   /**
-   * 交易的币种必须等于账户的币种，或者是本账本启用的币种（需求 21；F-005 设计 2.4 节）： 都不是时 {@code VALIDATION_FAILED}，明细恰好一条 {@code
-   * currency}/{@code UNEXPECTED}。
-   */
-  /**
    * F-005 五个新字段的字段集（补充说明第五节的表；新建和编辑共用一处——跨币种转账的任务还要往里加 {@code toAmount}、 {@code
    * conversionRate}，两份重复会分叉）：转账五个都不认；同币种的收入支出不认汇率三件套和手续费； 外币消费的编辑只拒手续费（需求 25：手续费是独立的一笔，可以单独修改和删除，
    * 新建和编辑共用一个请求对象，消息按 {@code edit} 取）。两个布尔显式传 {@code false} 算没带（见 {@link #rejectUnexpected(Boolean,
@@ -937,6 +933,10 @@ public class TransactionService {
     }
   }
 
+  /**
+   * 交易的币种必须等于账户的币种，或者是本账本启用的币种（需求 21；F-005 设计 2.4 节）： 都不是时 {@code VALIDATION_FAILED}，明细恰好一条 {@code
+   * currency}/{@code UNEXPECTED}。
+   */
   private static void checkCurrencyAllowed(
       String currency, String accountCurrency, List<String> enabledCurrencies) {
     if (!currency.equals(accountCurrency) && !enabledCurrencies.contains(currency)) {
