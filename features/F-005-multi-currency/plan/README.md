@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.3 |
+| 版本 | v0.4 |
 | 日期 | 2026-12-30 |
 | 状态 | 已通过（2026-12-29） |
 | 依据 | 技术设计 v0.1、测试用例 v0.1 |
@@ -17,7 +17,7 @@
 
 **技术栈**：不变（Java 21、Spring Boot 4.1.4、JPA、Flyway、PostgreSQL 18、JUnit 5、Testcontainers；Next.js 16.5.3、React 19.3.1、Ant Design 6.7.5、TanStack Query、decimal.js、Vitest、Playwright）。服务端不引新的运行时依赖：出网用 spring-web 自带的 `RestClient`（`spring-boot-starter-webmvc` 已在类路径，决策 03）。前端不新增依赖。
 
-**依据的设计**：[技术设计](../design/README.md)、[技术决策记录](../adr/README.md)、[需求规格](../requirements/README.md)；用例见[测试用例](../test-cases/README.md)（自动化 136 条加手工验收 6 条），下文用“CUR-I04”“SET-I09”“FX-U03”“TRF-I02”“BAL-I01”“WEB-U61”“E2E-21”“MAN-34”这样的编号指它们。
+**依据的设计**：[技术设计](../design/README.md)、[技术决策记录](../adr/README.md)、[需求规格](../requirements/README.md)；用例见[测试用例](../test-cases/README.md)（自动化 137 条加手工验收 6 条），下文用“CUR-I04”“SET-I09”“FX-U03”“TRF-I02”“BAL-I01”“WEB-U61”“E2E-21”“MAN-34”这样的编号指它们。
 
 ## 1. 全局约束
 
@@ -517,7 +517,7 @@ export function decimalsOf(code: string): number;
 
 ## 7. 用例到任务的对照
 
-自动化的用例一共 136 条（六份用例的 142 条里去掉 6 条手工验收）。每条落在能让它跑起来的那个任务里；数出来的对照见同目录的 `check-plan-coverage.py`。
+自动化的用例一共 137 条（六份用例的 143 条里去掉 6 条手工验收）。每条落在能让它跑起来的那个任务里；数出来的对照见同目录的 `check-plan-coverage.py`。
 
 | 任务 | 落在这里的用例 |
 |---|---|
@@ -525,7 +525,7 @@ export function decimalsOf(code: string): number;
 | 2 | CUR-U02、CUR-U04 到 CUR-U12 |
 | 3 | FX-U01 到 FX-U04；FX-D01 到 FX-D05；TRF-D01、TRF-D02；SET-U01 到 SET-U03；BAL-I05 的 422 分支 |
 | 4 | FX-U05、FX-U06；FX-I01 到 FX-I13、FX-I15、FX-I16；FX-D06；FX-I17 到 FX-I20（Task 4 落地后的补充修复，见[执行记录](../execution/README.md)Task 4 一节）；FX-I21、FX-I22（收尾的整条分支评审补的，见整体评审一节） |
-| 5 | TRF-U01 到 TRF-U03；FX-I14；TRF-I01 到 TRF-I12；TRF-D03、TRF-D04；BAL-D01、BAL-D02、BAL-I03 |
+| 5 | TRF-U01 到 TRF-U03；FX-I14；TRF-I01 到 TRF-I12；TRF-I13（收尾的整条分支评审补的，见整体评审一节）；TRF-D03、TRF-D04；BAL-D01、BAL-D02、BAL-I03 |
 | 6 | CUR-D01；SET-U04 到 SET-U06；SET-D01 到 SET-D03；SET-I01 到 SET-I13；SET-C01 |
 | 7 | CUR-I01 到 CUR-I10；BAL-U01、BAL-U02；BAL-I01、BAL-I02、BAL-I04；BAL-I05 的 201 分支 |
 | 8 | 无新用例；全量回归 |
@@ -544,3 +544,4 @@ export function decimalsOf(code: string): number;
 | v0.1 | 2026-12-29 | 首次写成，评审通过（16 个任务）；过程和问题清单见[计划评审](评审.md) |
 | v0.2 | 2026-12-30 | 执行中的一处更正（见[执行记录](../execution/README.md)）：用例 v0.3 新增的 FX-I17 到 FX-I20（编辑时汇率所属的币种对变了就重新解析，产品负责人 2026-12-29 确认）落在 Task 4 落地后的补充修复里，第 7 节的对照表补上这四条，第 1 节和第 7 节的用例数改成数出来的（自动化 134、总 140） |
 | v0.3 | 2026-12-30 | 用例 v0.8 新增的 FX-I21、FX-I22（账本停用币种后编辑那个币种的已有交易）落在收尾的修复里，第 7 节的对照表补上，用例数改成 136/142 |
+| v0.4 | 2026-12-30 | 用例 v0.9 新增的 TRF-I13（编辑转账换转出账户时行的币种跟着新账户）落在收尾的修复里，第 7 节的对照表补上，用例数改成 137/143 |
