@@ -1307,13 +1307,13 @@ class TransactionServiceTest {
 
   // ---------------------------------------------------------------- F-005：编辑的汇率语义（FX-U06）和字段集
 
-  /** FX-U06 的编辑请求：交易币种保持美元（和账户不同），汇率三件套由用例给。 */
+  /** FX-U06 的编辑请求：交易币种保持美元（和账户不同），汇率三件套由用例给；账户由用例给（币种对变了的行换成别的币种的账户）。 */
   private RecordTransactionRequest fxEditRequest(
-      BigDecimal exchangeRate, Boolean restoreAutoRate, LocalDate date) {
+      UUID accountId, BigDecimal exchangeRate, Boolean restoreAutoRate, LocalDate date) {
     return new RecordTransactionRequest(
         TransactionType.EXPENSE,
         new BigDecimal("100"),
-        ACCOUNT_ID,
+        accountId,
         null,
         null,
         CATEGORY_ID,
@@ -1329,13 +1329,36 @@ class TransactionServiceTest {
         null);
   }
 
-  private void stubFxEdit(Transaction transaction) {
+  /** FX-U06 币种对变了的那一行用的日元账户（标识固定，锁定替身按它返回）。 */
+  private static final UUID JPY_ACCOUNT_ID = UUID.randomUUID();
+
+  /** 造一个日元账户（真的聚合）：其余同 {@link #accountA()}。 */
+  private static Account jpyAccount() {
+    return Account.create(
+        JPY_ACCOUNT_ID,
+        LEDGER,
+        "现金D",
+        AccountType.DEBIT_CARD,
+        "JPY",
+        null,
+        2,
+        Money.of("10000", "JPY"),
+        LocalDate.of(2026, 12, 1),
+        null,
+        USER,
+        T0);
+  }
+
+  private void stubFxEdit(Transaction transaction, UUID accountId) {
     when(ledgers.getLedger(LEDGER)).thenReturn(fxLedger());
     when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
         .thenReturn(Optional.of(transaction));
-    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(accountA()));
+    Account target = accountId.equals(ACCOUNT_ID) ? accountA() : jpyAccount();
+    // 锁定列表把原来引用的账户和改后的账户都给出来（update 把改动前后的引用合起来锁）
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenReturn(List.of(accountA(), target));
     when(categories.findAllForUpdate(LEDGER, Set.of(CATEGORY_ID))).thenReturn(List.of(dining()));
-    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(accountA()));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(accountA(), target));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining()));
     when(currencies.decimalsOf("USD")).thenReturn(2);
     // 汇率查询替身按 2026-12-24 返回 7.00（FX-U06 的前置条件；账户币种人民币就是本位币，走同币种的分支不查它）
@@ -1344,28 +1367,46 @@ class TransactionServiceTest {
             Optional.of(
                 new ResolvedRate(
                     new BigDecimal("7.00"), LocalDate.of(2026, 12, 24), RateBasis.ON_DATE)));
+    // 币种对变了的那一行（换到日元账户）：USD→JPY 的自动交叉汇率 7.20 ÷ 0.048 = 150
+    when(rates.rate("USD", "JPY", "CNY", LocalDate.of(2026, 12, 24)))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("150"), LocalDate.of(2026, 12, 24), RateBasis.ON_DATE)));
+    // “实扣→本位币”的那条腿：JPY→CNY
+    when(rates.rateToBase("JPY", "CNY", LocalDate.of(2026, 12, 24)))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("0.048"), LocalDate.of(2026, 12, 24), RateBasis.ON_DATE)));
+    when(currencies.decimalsOf("JPY")).thenReturn(0);
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("fxEditRateSemantics")
-  @DisplayName("编辑外币交易的汇率语义四种：手动、恢复自动、自动重取、手动保持（FX-U06）")
+  @DisplayName("编辑外币交易的汇率语义六种：手动、恢复自动、自动重取、手动保持、币种对变了重取、没变才沿用（FX-U06）")
   void updateExchangeRateSemantics(
       String description,
       Transaction existing,
+      java.util.UUID accountId,
       BigDecimal requestExchangeRate,
       Boolean restoreAutoRate,
       String expectedRate,
       String expectedSettled,
       ExchangeRateSource expectedSource) {
     LocalDate newDate = LocalDate.of(2026, 12, 24);
-    stubFxEdit(existing);
+    stubFxEdit(existing, accountId == null ? ACCOUNT_ID : accountId);
 
     TransactionResponse response =
         service.update(
             USER,
             LEDGER,
             existing.getId(),
-            fxEditRequest(requestExchangeRate, restoreAutoRate, newDate));
+            fxEditRequest(
+                accountId == null ? ACCOUNT_ID : accountId,
+                requestExchangeRate,
+                restoreAutoRate,
+                newDate));
 
     assertThat(response.exchangeRate()).as("%s：汇率", description).isEqualByComparingTo(expectedRate);
     assertThat(response.settledAmount())
@@ -1382,6 +1423,7 @@ class TransactionServiceTest {
             "带 exchangeRate 7.25（原 MANUAL）",
             recordedForeignExpenseStatic(
                 new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            null,
             new BigDecimal("7.25"),
             null,
             "7.25",
@@ -1393,6 +1435,7 @@ class TransactionServiceTest {
             recordedForeignExpenseStatic(
                 new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
             null,
+            null,
             Boolean.TRUE,
             "7",
             "700.00",
@@ -1403,6 +1446,7 @@ class TransactionServiceTest {
             recordedForeignExpenseStatic(new BigDecimal("7.10"), ExchangeRateSource.AUTO, "710.00"),
             null,
             null,
+            null,
             "7",
             "700.00",
             ExchangeRateSource.AUTO),
@@ -1411,6 +1455,30 @@ class TransactionServiceTest {
             "什么都不带（原 MANUAL）",
             recordedForeignExpenseStatic(
                 new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            null,
+            null,
+            null,
+            "7.25",
+            "725.00",
+            ExchangeRateSource.MANUAL),
+        // 币种对变了（换成日元账户）、原 MANUAL、不带汇率：旧值属于旧的币种对，不沿用——
+        // 按新币种对重取交叉 150、实扣回默认 100 × 150 = 15000（日元 0 位）、来源 AUTO（评审修复轮加的两行）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "币种对变了（原 MANUAL）：重取",
+            recordedForeignExpenseStatic(
+                new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            JPY_ACCOUNT_ID,
+            null,
+            null,
+            "150",
+            "15000",
+            ExchangeRateSource.AUTO),
+        // 币种对没变、原 MANUAL、不带汇率：照旧沿用（钉住“只在币种对变了时”这一条，免得把 FX-I12 的语义改坏）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "币种对没变（原 MANUAL）：沿用",
+            recordedForeignExpenseStatic(
+                new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            ACCOUNT_ID,
             null,
             null,
             "7.25",

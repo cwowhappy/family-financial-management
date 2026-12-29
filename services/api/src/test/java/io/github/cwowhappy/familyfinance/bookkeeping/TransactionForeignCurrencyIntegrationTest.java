@@ -936,6 +936,187 @@ class TransactionForeignCurrencyIntegrationTest extends AbstractIntegrationTest 
     assertThat(settledInDb).as("库里这一行的 settled_amount 和响应一致").isEqualByComparingTo("720.00");
   }
 
+  // --------------------------------------- FX-I17 到 I20：编辑时币种对变了就按新建的规则重新解析（设计 1.4.6 节 v0.3）
+
+  /**
+   * FX-I17 到 I19 的底子：账本启用 {CNY,USD,JPY}、账户 A（人民币、期初 1000）上一笔 12-29 的美元支出 50.00（手动 7.25、实扣 362.50）。
+   */
+  private Map<String, Object> manualUsdExpenseOnA(
+      TestAccounts.TestAccount account, Account a, UUID dining) throws Exception {
+    HttpResponse<String> created =
+        post(
+            account,
+            expenseBody(
+                a.getId(),
+                dining,
+                "50.00",
+                DEC_29,
+                Map.of("currency", "USD", "exchangeRate", "7.25", "settledAmount", "362.50")));
+    assertThat(created.statusCode()).as("响应正文：%s", created.body()).isEqualTo(201);
+    return readMap(created);
+  }
+
+  @Test
+  @DisplayName("编辑外币消费换成日元账户、不带汇率和实扣：按新币种对重取交叉汇率 150、实扣回默认、来源 AUTO（FX-I17）")
+  void editingExpenseToJpyAccountRefetchesCrossRate() throws Exception {
+    // FX-I17（需求 27；设计 1.4.6 节）：换了币种的账户不沿用旧值——旧的手动 7.25 和实扣 362.50 属于 USD→CNY，
+    // 换成日元账户后按新建的规则重新解析：交叉 7.20 ÷ 0.048 = 150、实扣回默认 7500（日元 0 位）、来源 AUTO
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxfv" + suffix());
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD", "JPY");
+    Account a = cash(account, "现金A", "1000");
+    Account d = cashIn(account, "现金D", "10000", "JPY");
+    UUID dining = presetCategoryId(account.ledgerId(), "餐饮");
+    upsertRate("USD", "CNY", DEC_29, "7.20");
+    upsertRate("JPY", "CNY", DEC_29, "0.048");
+    Map<String, Object> original = manualUsdExpenseOnA(account, a, dining);
+    assertThat(original.get("exchangeRateSource")).isEqualTo("MANUAL");
+
+    HttpResponse<String> updated =
+        http.putRaw(
+            txPath(account.ledgerId(), (String) original.get("id")),
+            account.token(),
+            expenseBody(d.getId(), dining, "50.00", DEC_29, Map.of("currency", "USD")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+
+    assertThat(updated.statusCode()).as("响应正文：%s", updated.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(updated);
+    assertThat(body.get("exchangeRate")).as("USD→JPY 的自动交叉汇率 7.20 ÷ 0.048").isEqualTo("150");
+    assertThat(body.get("exchangeRateSource")).isEqualTo("AUTO");
+    assertThat(body.get("settledAmount")).as("50.00 × 150 的默认值，日元 0 位").isEqualTo("7500");
+    assertThat(body.get("baseAmount")).as("7500 × 0.048").isEqualTo("360.00");
+    assertThat(balanceOf(account, a.getId())).as("A 的余额回到期初").isEqualByComparingTo("1000.00");
+    assertThat(balanceOf(account, d.getId()))
+        .as("D 的余额按实扣 7500 记（数值比较，控制者更正 4）")
+        .isEqualByComparingTo("2500");
+    assertRowMatchesResponse(
+        account.ledgerId(), (String) original.get("id"), "150", "AUTO", "7500");
+  }
+
+  @Test
+  @DisplayName("编辑外币消费换成同币种的美元账户、不带汇率和实扣：变成同币种的行、没有实扣、来源 AUTO（FX-I18）")
+  void editingExpenseToSameCurrencyAccountDropsSettledAmount() throws Exception {
+    // FX-I18（需求 27；设计 1.4.6 节）：换成同币种的账户（USD 交易、USD 账户）照同币种的规则——
+    // 没有实扣、汇率取 USD→CNY 的自动 7.20、来源 AUTO（现状本来就绿：同币种的分支本来就重取，如实报告）
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxfw" + suffix());
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD");
+    Account a = cash(account, "现金A", "1000");
+    Account c = cashIn(account, "现金C", "500", "USD");
+    UUID dining = presetCategoryId(account.ledgerId(), "餐饮");
+    upsertRate("USD", "CNY", DEC_29, "7.20");
+    Map<String, Object> original = manualUsdExpenseOnA(account, a, dining);
+
+    HttpResponse<String> updated =
+        http.putRaw(
+            txPath(account.ledgerId(), (String) original.get("id")),
+            account.token(),
+            expenseBody(c.getId(), dining, "50.00", DEC_29, Map.of("currency", "USD")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+
+    assertThat(updated.statusCode()).as("响应正文：%s", updated.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(updated);
+    assertThat(body.get("settledAmount")).as("同币种的行没有实扣").isNull();
+    assertThat(body.get("exchangeRate")).as("USD→CNY 的自动汇率").isEqualTo("7.2");
+    assertThat(body.get("exchangeRateSource")).isEqualTo("AUTO");
+    assertThat(body.get("baseAmount")).as("50.00 × 7.20").isEqualTo("360.00");
+    assertThat(balanceOf(account, c.getId())).isEqualByComparingTo("450.00");
+    assertRowMatchesResponse(account.ledgerId(), (String) original.get("id"), "7.2", "AUTO", null);
+  }
+
+  @Test
+  @DisplayName("编辑外币消费换成日元账户、带手动汇率 148：按手动、实扣回默认 7400、来源 MANUAL（FX-I19）")
+  void editingExpenseToJpyAccountWithManualRateUsesIt() throws Exception {
+    // FX-I19（需求 27；设计 1.4.6 节）：带了手动汇率按手动处理（币种对变了不影响“带了就按带的”），
+    // 实扣没带、币种对变了也不沿用旧值——按新汇率的默认值 50.00 × 148 落库（日元 0 位）
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxfx" + suffix());
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD", "JPY");
+    Account a = cash(account, "现金A", "1000");
+    Account d = cashIn(account, "现金D", "10000", "JPY");
+    UUID dining = presetCategoryId(account.ledgerId(), "餐饮");
+    upsertRate("USD", "CNY", DEC_29, "7.20");
+    upsertRate("JPY", "CNY", DEC_29, "0.048");
+    Map<String, Object> original = manualUsdExpenseOnA(account, a, dining);
+
+    HttpResponse<String> updated =
+        http.putRaw(
+            txPath(account.ledgerId(), (String) original.get("id")),
+            account.token(),
+            expenseBody(
+                d.getId(),
+                dining,
+                "50.00",
+                DEC_29,
+                Map.of("currency", "USD", "exchangeRate", "148")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+
+    assertThat(updated.statusCode()).as("响应正文：%s", updated.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(updated);
+    assertThat(body.get("exchangeRate")).isEqualTo("148");
+    assertThat(body.get("exchangeRateSource")).isEqualTo("MANUAL");
+    assertThat(body.get("settledAmount")).as("50.00 × 148 的默认值").isEqualTo("7400");
+    assertThat(body.get("baseAmount")).as("7400 × 0.048").isEqualTo("355.20");
+    assertRowMatchesResponse(
+        account.ledgerId(), (String) original.get("id"), "148", "MANUAL", "7400");
+  }
+
+  @Test
+  @DisplayName("编辑外币消费把交易的币种改成欧元、账户不变、不带汇率和实扣：重取 EUR→CNY 的 7.8、来源 AUTO（FX-I20）")
+  void editingExpenseWithChangedCurrencyRefetchesRate() throws Exception {
+    // FX-I20（需求 27；设计 1.4.6 节）：交易的币种变了、币种对不同——不沿用旧的手动 7.25 和实扣 725.00，
+    // 按新建的规则重取 EUR→CNY 的自动 7.80、实扣回默认 780.00
+    TestClock.set(T0);
+    TestAccounts.TestAccount account = testAccounts.create("fxfy" + suffix());
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD", "EUR");
+    Account a = cash(account, "现金A", "1000");
+    UUID dining = presetCategoryId(account.ledgerId(), "餐饮");
+    upsertRate("USD", "CNY", DEC_29, "7.20");
+    upsertRate("EUR", "CNY", DEC_29, "7.80");
+    Map<String, Object> original = manualUsdExpenseOnA(account, a, dining);
+
+    HttpResponse<String> updated =
+        http.putRaw(
+            txPath(account.ledgerId(), (String) original.get("id")),
+            account.token(),
+            expenseBody(a.getId(), dining, "100.00", DEC_29, Map.of("currency", "EUR")),
+            Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+
+    assertThat(updated.statusCode()).as("响应正文：%s", updated.body()).isEqualTo(200);
+    Map<String, Object> body = readMap(updated);
+    assertThat(body.get("currency")).isEqualTo("EUR");
+    assertThat(body.get("exchangeRate")).as("EUR→CNY 的自动汇率").isEqualTo("7.8");
+    assertThat(body.get("exchangeRateSource")).isEqualTo("AUTO");
+    assertThat(body.get("settledAmount")).as("100.00 × 7.80 的默认值").isEqualTo("780.00");
+    assertThat(body.get("baseAmount")).as("账户币种就是本位币，本位币金额等于实扣").isEqualTo("780.00");
+    assertThat(balanceOf(account, a.getId())).isEqualByComparingTo("220.00");
+    assertRowMatchesResponse(
+        account.ledgerId(), (String) original.get("id"), "7.8", "AUTO", "780.00");
+  }
+
+  /**
+   * 库里这一行的汇率、来源和实扣和响应一致（FX-I17 到 I20 都核；实扣传 {@code null} 是同币种的行——库里应为空）。 汇率削掉列补的尾零再比较（{@code
+   * numeric(24,10)} 的列读出来一律 10 位小数）。
+   */
+  private void assertRowMatchesResponse(
+      UUID ledgerId, String transactionId, String rate, String source, String settled) {
+    Map<String, Object> row =
+        jdbcTemplate.queryForMap(
+            "SELECT exchange_rate::text, exchange_rate_source::text, settled_amount::text"
+                + " FROM transactions WHERE id = ?::uuid AND ledger_id = ?::uuid",
+            transactionId,
+            ledgerId.toString());
+    BigDecimal stripped = new BigDecimal((String) row.get("exchange_rate")).stripTrailingZeros();
+    assertThat(stripped.scale() < 0 ? stripped.setScale(0) : stripped)
+        .isEqualTo(new BigDecimal(rate));
+    assertThat(row.get("exchange_rate_source")).isEqualTo(source);
+    if (settled == null) {
+      assertThat(row.get("settled_amount")).as("同币种的行没有实扣").isNull();
+    } else {
+      assertThat(new BigDecimal((String) row.get("settled_amount"))).isEqualByComparingTo(settled);
+    }
+  }
+
   // ---------------------------------------------------------------- 造数和请求的辅助
 
   /** 一套“启用了美元的账本”：账本 P（人民币本位币，启用 {CNY, USD}）、现金账户 A（人民币、期初 1000）、支出分类。 */

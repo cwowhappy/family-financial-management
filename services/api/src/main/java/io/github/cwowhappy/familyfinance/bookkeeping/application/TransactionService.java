@@ -80,7 +80,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 实扣大于折算（先按账户币种的小数位舍入再比，决策 17）且 {@code recordFee} 为真时，同一个事务里代建一笔手续费—— 分类“手续费”经 {@link
  * PresetCategoryLocator} 找（先按 {@code template_id}、再按 (type, name)、都没有就补建）， 手续费分类的行锁和用户选的分类放在同一次
  * {@code findAllForUpdate} 里（照 {@code CategoryService.merge} 的死锁分析，决策 04 的锁次序）。 编辑的汇率语义照设计 1.4.6
- * 节：带 {@code exchangeRate} 按手动、带 {@code restoreAutoRate} 换回交易日期的自动汇率并实扣回默认、什么都不带保持原来源。
+ * 节：带 {@code exchangeRate} 按手动、带 {@code restoreAutoRate} 换回交易日期的自动汇率并实扣回默认、什么都不带保持原来源——
+ * “保持原来源、沿用原值”只在汇率所属的币种对没变时适用（交易的币种或账户的币种和原来不同就不沿用旧值，按新建的规则重新解析）。
  *
  * <p>跨币种转账与汇兑损益（F-005 设计 1.4.5 节，决策 06）：两个账户的币种不同时，{@code conversionRate}（转出→转入） 和 {@code toAmount}
  * 至少给一个——都给以转入金额为准、汇率反算（6 位 {@code HALF_UP}、来源 {@code MANUAL}）； 都不给用当日自动交叉汇率（来源 {@code
@@ -453,8 +454,8 @@ public class TransactionService {
    *
    * <p>编辑不代建手续费（需求 25：手续费是独立的一笔，可以单独修改和删除）——新建和编辑共用一个请求对象， 字段集按“新建还是编辑”分别判（设计 2.4 节）。汇率的语义： 请求带
    * {@code exchangeRate} 按手动（来源 {@code MANUAL}）；带 {@code restoreAutoRate = true} 换回交易日期的自动汇率并实扣回默认；
-   * 什么都不带保持原来源——自动的按新日期重取并实扣回默认，手动的只重算折算、实扣沿用原值。 原来的汇率、来源和实扣从受管的聚合上直接读（{@code change}
-   * 改的是同一个实例），{@code copyOfBefore} 的副本只用来比引用。
+   * 什么都不带时币种对没变才保持原来源——自动的按新日期重取并实扣回默认，手动的只重算折算、实扣沿用原值； 币种对变了（交易的币种或账户的币种和原来不同）不沿用旧值，按新建的规则重新解析。
+   * 原来的汇率、来源和实扣从受管的聚合上直接读（{@code change} 改的是同一个实例），{@code copyOfBefore} 的副本只用来比引用。
    *
    * <p>跨币种转账的编辑（F-005 设计 1.4.5、1.4.6 节）：带 {@code conversionRate}、{@code toAmount}
    * 中的任何一个按手动（都给以转入金额为准）， 两个都没带时币种对没变才保持原来源——自动的按新日期重取交叉汇率、转入金额回默认值；手动的沿用库里的两条值、只重算两腿的本位币金额；
@@ -542,7 +543,13 @@ public class TransactionService {
       // 收入支出编辑不代建手续费（需求 25）；同币种的行也不认汇率三件套（照新建的字段集）
       rejectUnexpectedFxFields(request, false, currency.equals(accountCurrency), true);
     }
-    // 原来的汇率、来源和实扣在 change 之前从受管的聚合上读（change 改的是同一个实例）
+    // 原来的汇率、来源和实扣在 change 之前从受管的聚合上读（change 改的是同一个实例）；
+    // 币种对变没变（交易的币种或账户的币种和原来不同，设计 1.4.6 节）由原来账户的币种算出来，copyOfBefore 也用它
+    String originalAccountCurrency =
+        lockedById(locked, transaction.getAccountId()).getCurrencyCode();
+    boolean pairChanged =
+        !currency.equals(transaction.getAmount().currency())
+            || !originalAccountCurrency.equals(accountCurrency);
     ResolvedExchange resolved =
         transfer
             ? null
@@ -553,7 +560,8 @@ public class TransactionService {
                 currency,
                 accountCurrency,
                 ledger.baseCurrency(),
-                currencies.decimalsOf(accountCurrency));
+                currencies.decimalsOf(accountCurrency),
+                pairChanged);
     CategorySnapshot categorySnapshot = null;
     if (!transfer) {
       // 锁这一笔的分类的行（设计 1.5 节；F-003 决策 04）：改没改都锁——不锁的话，和“改分类的本金往来标记后
@@ -561,11 +569,7 @@ public class TransactionService {
       // 次序固定为先账户、后分类。能不能用的检查仍只针对改动的引用（checkForChange 的规则不变）
       categorySnapshot = snapshotOf(lockedCategory(ledgerId, request.categoryId()));
     }
-    Transaction before =
-        copyOfBefore(
-            transaction,
-            baseCurrencyDecimals,
-            lockedById(locked, transaction.getAccountId()).getCurrencyCode());
+    Transaction before = copyOfBefore(transaction, baseCurrencyDecimals, originalAccountCurrency);
     int currencyDecimals = currencies.decimalsOf(currency);
     int accountDecimals = currencies.decimalsOf(accountCurrency);
     int toAccountDecimals =
@@ -941,8 +945,12 @@ public class TransactionService {
 
   /**
    * 编辑时汇率和实扣的取值（设计 1.4.6 节；补充说明第五节的表）：带 {@code restoreAutoRate = true} 换回交易日期的自动汇率、 来源改自动、实扣回默认；带
-   * {@code exchangeRate} 按手动；什么都不带保持原来源—— 自动（原来源）的按新日期重取并实扣回默认，手动的只重算折算、实扣沿用原值。
+   * {@code exchangeRate} 按手动；什么都不带时——币种对没变才保持原来源： 自动（原来源）的按新日期重取并实扣回默认，手动的只重算折算、实扣沿用原值。
+   * 币种对变了（交易的币种或账户的币种和原来不同）时旧值属于旧的币种对、不沿用——带 {@code exchangeRate} 照带的手动处理，
+   * 两个都没带就按交易日期重取“原币→新账户币种”的自动汇率、实扣回默认值、来源改 {@code AUTO}。
    * 实扣没带且沿用不到原值（原来是同币种的行、这次改成了外币消费）时按默认值落——外币消费的行必须有实扣（设计 2.4 节的口径）。
+   *
+   * @param pairChanged 交易的币种或账户的币种和原来的是否不同（设计 1.4.6 节：变了不沿用旧的手动汇率和实扣）
    */
   private ResolvedExchange resolveExchangeForUpdate(
       RecordTransactionRequest request,
@@ -951,7 +959,8 @@ public class TransactionService {
       String currency,
       String accountCurrency,
       String baseCurrency,
-      int accountCurrencyDecimals) {
+      int accountCurrencyDecimals,
+      boolean pairChanged) {
     if (currency.equals(accountCurrency)) {
       // 编辑后币种变成和账户一样的行（原来是外币消费、这次 cur 等于账户）走同币种的那一行：来源回到 AUTO、没有实扣
       return new ResolvedExchange(
@@ -970,8 +979,9 @@ public class TransactionService {
     } else if (request.exchangeRate() != null) {
       rate = request.exchangeRate();
       source = ExchangeRateSource.MANUAL;
-    } else if (existing.getExchangeRateSource() == ExchangeRateSource.MANUAL) {
-      // 手动的按新日期不重取（需求 28）：汇率保持原值、只重算折算
+    } else if (!pairChanged && existing.getExchangeRateSource() == ExchangeRateSource.MANUAL) {
+      // 手动的按新日期不重取（需求 28）：汇率保持原值、只重算折算；
+      // 只在币种对没变时适用——变了旧值就没有意义（设计 1.4.6 节），落到下面按日期重取的那条
       rate = existing.getExchangeRate();
       source = ExchangeRateSource.MANUAL;
     } else {
@@ -981,7 +991,8 @@ public class TransactionService {
     Money settled;
     if (request.settledAmount() != null) {
       settled = new Money(request.settledAmount(), accountCurrency);
-    } else if (source == ExchangeRateSource.AUTO) {
+    } else if (source == ExchangeRateSource.AUTO || pairChanged) {
+      // 币种对变了不沿用旧实扣（它属于旧的币种对），落新汇率的默认值
       settled = defaultSettled(amount, rate, accountCurrencyDecimals);
     } else {
       settled =
