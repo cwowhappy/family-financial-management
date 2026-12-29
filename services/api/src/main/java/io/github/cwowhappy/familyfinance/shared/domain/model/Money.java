@@ -8,12 +8,10 @@ import java.util.regex.Pattern;
 /**
  * 金额：数额加币种。值对象，不可变，按属性判等（代码规范 3.7）。
  *
- * <p>金额一律用 {@link BigDecimal}，不用浮点数（代码规范 2.2）。
+ * <p>金额一律用 {@link BigDecimal}，不用浮点数（代码规范 2.2）。 折算只有 {@link #multiply} 一条路（决策 09）：小数位由调用方按目标币种传入、
+ * 舍入方式由调用方指定——中间值不舍入、只在落值时舍入；“汇率必须为正” 的检查在汇率的入口（网关和请求校验），不在这里。
  */
 public record Money(BigDecimal amount, String currency) {
-
-  /** 折算金额保留的小数位数（GR-13）。 */
-  public static final int CONVERTED_SCALE = 2;
 
   private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
 
@@ -50,7 +48,7 @@ public record Money(BigDecimal amount, String currency) {
   }
 
   /**
-   * 乘以一个系数，保留 scale 位小数。舍入的方式由调用方指定。
+   * 乘以一个系数，保留 scale 位小数。舍入的方式由调用方指定——折算时按目标币种的小数位传、一律 {@code HALF_UP}（决策 09；需求 39）。
    *
    * @throws ArithmeticException scale 为负
    */
@@ -58,23 +56,6 @@ public record Money(BigDecimal amount, String currency) {
     Objects.requireNonNull(factor, "系数不能为空");
     Objects.requireNonNull(roundingMode, "舍入方式不能为空");
     return new Money(amount.multiply(factor).setScale(scale, roundingMode), currency);
-  }
-
-  /**
-   * 按汇率折算成目标币种，四舍五入保留两位小数（GR-13）。
-   *
-   * <p>汇率的方向：1 单位本币等于 exchangeRate 单位的目标币种。本位币金额等于原币金额乘以汇率。
-   *
-   * @throws IllegalArgumentException 汇率不是正数，或目标币种不合法
-   */
-  public Money convert(BigDecimal exchangeRate, String targetCurrency) {
-    Objects.requireNonNull(exchangeRate, "汇率不能为空");
-    if (exchangeRate.signum() <= 0) {
-      throw new IllegalArgumentException("汇率必须是正数：" + exchangeRate);
-    }
-    return new Money(
-        amount.multiply(exchangeRate).setScale(CONVERTED_SCALE, RoundingMode.HALF_UP),
-        targetCurrency);
   }
 
   public boolean isNegative() {

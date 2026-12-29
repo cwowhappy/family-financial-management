@@ -418,7 +418,13 @@ class CategoryPolicyDomainServiceTest {
           Category.copyOfTemplate(
               UUID.randomUUID(),
               LEDGER_P,
-              new CategoryTemplateView(CategoryType.EXPENSE, "预置支出" + i, false, false, i),
+              new CategoryTemplateView(
+                  UUID.fromString("00000000-0000-0000-0000-000000000001"),
+                  CategoryType.EXPENSE,
+                  "预置支出" + i,
+                  false,
+                  false,
+                  i),
               NOW));
     }
     Category dining = customExpense("餐饮", null);

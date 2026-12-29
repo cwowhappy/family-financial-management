@@ -38,10 +38,23 @@ class CategorySetupServiceTest {
     List<CategoryTemplateView> seeds = new ArrayList<>();
     for (int i = 1; i <= 24; i++) {
       seeds.add(
-          new CategoryTemplateView(CategoryType.INCOME, "收入分类" + i, i % 4 == 0, i % 5 == 0, i));
+          new CategoryTemplateView(
+              UUID.fromString("00000000-0000-0000-0000-000000000001"),
+              CategoryType.INCOME,
+              "收入分类" + i,
+              i % 4 == 0,
+              i % 5 == 0,
+              i));
     }
     for (int i = 1; i <= 29; i++) {
-      seeds.add(new CategoryTemplateView(CategoryType.EXPENSE, "支出分类" + i, false, i % 3 == 0, i));
+      seeds.add(
+          new CategoryTemplateView(
+              UUID.fromString("00000000-0000-0000-0000-000000000001"),
+              CategoryType.EXPENSE,
+              "支出分类" + i,
+              false,
+              i % 3 == 0,
+              i));
     }
     StubTemplateRepository templates = new StubTemplateRepository(seeds);
     RecordingCategoryRepository categories = new RecordingCategoryRepository();
@@ -96,6 +109,11 @@ class CategorySetupServiceTest {
     public List<CategoryTemplateView> findAllOrdered() {
       return seeds;
     }
+
+    @Override
+    public Optional<CategoryTemplateView> findById(UUID id) {
+      return seeds.stream().filter(seed -> seed.id().equals(id)).findFirst();
+    }
   }
 
   /** 分类仓储的替身：只记录 saveAll 的调用。 */
@@ -129,6 +147,17 @@ class CategorySetupServiceTest {
 
     @Override
     public Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Optional<Category> findByLedgerIdAndTemplateId(UUID ledgerId, UUID templateId) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Optional<Category> findTopLevelByLedgerIdAndTypeAndName(
+        UUID ledgerId, CategoryType type, String name) {
       return Optional.empty();
     }
 

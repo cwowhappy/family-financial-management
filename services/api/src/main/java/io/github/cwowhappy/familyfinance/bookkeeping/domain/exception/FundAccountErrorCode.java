@@ -24,6 +24,9 @@ public enum FundAccountErrorCode implements ErrorCode {
   /** 期初日期不能晚于已有的交易（FS-ACT-02 异常第 1 条）。 */
   ACT_OPENING_DATE_AFTER_TRANSACTIONS("ACT_OPENING_DATE_AFTER_TRANSACTIONS"),
 
+  /** 金额的小数位超过了账户币种的规定（期初余额、信用额度；F-005 的设计 1.4.3 节，BAL-I05）。 */
+  ACT_AMOUNT_SCALE_EXCEEDED("ACT_AMOUNT_SCALE_EXCEEDED"),
+
   /** 账户已归档，先取消归档再改期初（FS-ACT-02 的前置条件）。 */
   ACT_ARCHIVED("ACT_ARCHIVED"),
 

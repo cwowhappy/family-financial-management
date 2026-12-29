@@ -155,8 +155,8 @@
   - `getCreatedBy()` 返回 `Optional`，因为系统生成的示例账本没有创建人
   - 预置的人民币行用固定的标识和字面量的时间
 - **遗留的问题**：
-  - 聚合还没有修改的方法，读出后再保存这条路径对从表的行（不重复、不丢）只有注释上的约定，没有测试。Task 9 出现修改账本的方法时补一个往返用例
-  - `JpaEnabledCurrencies` 到 F-005 仍然没有用处的话，随清单的修订删掉
+  - 聚合还没有修改的方法，读出后再保存这条路径对从表的行（不重复、不丢）只有注释上的约定，没有测试。Task 9 出现修改账本的方法时补一个往返用例（**随 F-005 已补，2026-12-30 标注**：`Ledger.changeSettings` 是第一个修改 `Ledger` 聚合的入口，从表增删的往返用例 SET-D03 随 F-005 的 Task 6 落，见 `features/F-005-multi-currency/test-cases/账本设置.md`）
+  - `JpaEnabledCurrencies` 到 F-005 仍然没有用处的话，随清单的修订删掉（**随 F-005 已删，2026-12-30 标注**：核过 main 和 test 都没有调用方，`ledger/infrastructure/persistence/JpaEnabledCurrencies.java` 已由控制者删掉，提交 `f6e6e8d`，记在 F-005 执行记录的 Task 13 一节）
 
 ### Task 8
 

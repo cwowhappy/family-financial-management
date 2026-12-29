@@ -46,9 +46,10 @@ apps/web/
 │   ├── features/                   业务功能，每个功能一个目录
 │   │   ├── auth/                   登录、注册、忘记密码的表单
 │   │   ├── account-settings/       修改密码、会话列表
-│   │   ├── ledger/                 账本概览、账本切换、首页的账户总览
+│   │   ├── ledger/                 账本概览、账本切换、账本设置（启用的币种）、首页的账户总览
 │   │   ├── accounts/               资金账户：合计、列表、添加和编辑的表单
 │   │   ├── categories/             分类与标签的管理页，新增、编辑、合并分类的页面
+│   │   ├── currency/               币种清单与汇率的取数封装（缓存、小数位的查找）
 │   │   ├── tags/                   标签的管理
 │   │   ├── transactions/           流水：带筛选的列表、详情、记一笔、转账（带幂等键）；家庭账本里带成员
 │   │   ├── family/                 家庭：创建和编辑家庭、成员、邀请（含二维码）、成员档案、退出与解散，加入页的表单
@@ -65,14 +66,14 @@ apps/web/
 │   │   ├── api-errors.ts           接口的错误到表单字段的映射
 │   │   ├── api-form-error.ts       把接口的错误落回 antd 的表单
 │   │   ├── amount-rules.ts         金额的格式和校验，各表单共用一份
-│   │   ├── format-amount.ts        金额的显示格式（千分位、保留两位）
+│   │   ├── format-amount.ts        金额的显示格式（千分位，小数位按币种，外币带币种代码）
 │   │   ├── ledger-date.ts          账本时区（Asia/Shanghai）的“今天”
 │   │   ├── query-params.ts         地址栏参数的读法（只该有一个值的取第一个，可重复的全收）
 │   │   ├── use-form-submit.ts      表单提交的骨架：提交中不再提交，成功失败都复位
 │   │   ├── use-item-action.ts      列表上单项动作的失败状态
 │   │   └── api/types.gen.ts        从 OpenAPI 生成的类型（纳入版本管理，不手改）
 │   └── proxy.ts                    内容安全策略：每个请求生成 nonce
-├── e2e/                            端到端测试：登录、冒烟、记第一笔账、日常记账、转账、分类与流水查找、家庭与成员的用例和公共的辅助
+├── e2e/                            端到端测试：登录、冒烟、记第一笔账、日常记账、转账、分类与流水查找、家庭与成员、多币种的用例和公共的辅助
 ├── Dockerfile                      镜像的构建，见[部署](../../deploy/README.md)
 ├── next.config.ts
 ├── eslint.config.mjs
@@ -88,7 +89,7 @@ apps/web/
 - 默认是服务端组件。需要状态、事件或者浏览器的接口时才写 `'use client'`，并尽量放在组件树的叶子节点上。
 - 页面里不直接写 `fetch`，一律走 `src/lib/api-client.ts`：同源的 `/api/v1`、Cookie、超时、错误的转换都在那里。接口返回的错误会转换成 `ApiError`，它的 `message` 可以直接展示给用户。
 - 服务端渲染时要取数，用 `src/lib/server-request.ts`：它走容器网络里的内部地址，并带上用户的 Cookie。
-- 金额在接口里是字符串，原样接收，不用浮点数；输入用文本框加共用的校验规则（`src/lib/amount-rules.ts`，整数最多 15 位、小数最多两位、要大于 0），显示用 `src/lib/format-amount.ts` 的 `formatAmount`。业务日期的“今天”按账本的时区（Asia/Shanghai）算（`src/lib/ledger-date.ts`），不用浏览器本机的日期。
+- 金额在接口里是字符串，原样接收，不用浮点数；输入用文本框加共用的校验规则（`src/lib/amount-rules.ts` 的 `amountRulesForDecimals` 工厂：整数最多 15 位、小数最多币种规定的位数、要大于 0——可以为负的期初余额不带最后一条），显示用 `src/lib/format-amount.ts`（`formatAmount` 按币种的小数位显示，`formatWithCurrency` 外币在金额后面带币种代码）。业务日期的“今天”按账本的时区（Asia/Shanghai）算（`src/lib/ledger-date.ts`），不用浏览器本机的日期。
 - 读地址栏的参数统一用 `src/lib/query-params.ts`（只该有一个值的取第一个、可重复的全收），不各写一份。
 - 不写 `console`：生产构建不输出控制台的日志，ESLint 会拦下（[安全设计](../../docs/technical/安全设计.md)第 7 章）。
 

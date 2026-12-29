@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
@@ -268,6 +269,75 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
     assertThat(page.expenseTotal()).isEqualByComparingTo("0.00").hasScaleOf(2);
   }
 
+  @Test
+  @DisplayName("收支合计含损益行的 0.01、转账本体不计入，合计仍按 base_amount 求和（BAL-D02）")
+  void totalsIncludeFxRowAndExcludeTransfers() {
+    // BAL-D02（需求 44；设计 1.4.4 节）：损益行是收支流水、计入收支合计（“收入 − 支出 = 现金净增加”恒等式的补口）；
+    // 转账不计入（现有口径）；合计按 base_amount 求和（本位币口径不变）
+    Seed seed = newLedger();
+    UUID ledger = seed.ledgerId();
+    UUID accountB = UUID.randomUUID();
+    UUID accountC = UUID.randomUUID();
+    UUID gain = insertCategory(UUID.randomUUID(), ledger, "INCOME");
+    UUID dining = insertCategory(UUID.randomUUID(), ledger, "EXPENSE");
+    insertAccount(accountB, ledger, "0");
+    insertAccount(accountC, ledger, "0");
+    // 一笔转入 C 的转账（20.00）+ 一条指向它的损益行（收入 0.01、挂 C）+ 一笔普通支出（30.00）
+    Transaction transfer =
+        saveTransaction(
+            ledger,
+            TransactionType.TRANSFER,
+            "20.00",
+            LocalDate.of(2026, 12, 26),
+            T0,
+            accountB,
+            accountC,
+            null,
+            false,
+            null,
+            seed.userId());
+    Transaction fxRow =
+        Transaction.recordExchangeGainLoss(
+            UUID.randomUUID(),
+            ledger,
+            TransactionType.INCOME,
+            Money.of("0.01", "CNY"),
+            LocalDate.of(2026, 12, 26),
+            2,
+            gain,
+            accountC,
+            transfer.getId(),
+            null,
+            T1);
+    transactionRepository.save(fxRow);
+    saveTransaction(
+        ledger,
+        TransactionType.EXPENSE,
+        "30.00",
+        LocalDate.of(2026, 12, 26),
+        T2,
+        accountC,
+        null,
+        dining,
+        false,
+        null,
+        seed.userId());
+
+    TransactionSearchPage page =
+        transactionRepository.search(
+            ledger,
+            TransactionFilter.of(null, null, null, null, null, null, null, null, null, null),
+            0,
+            50);
+
+    assertThat(page.total()).as("三行都在一页里（损益行是真实的流水）").isEqualTo(3);
+    assertThat(page.incomeTotal())
+        .as("收入合计含损益行的 0.01，转账不计入")
+        .isEqualByComparingTo("0.01")
+        .hasScaleOf(2);
+    assertThat(page.expenseTotal()).isEqualByComparingTo("30.00").hasScaleOf(2);
+  }
+
   // ---------------------------------------------------------------- 直接查库和造数的辅助
 
   /** 直接查库按同样的条件数行、求两个合计（对照 search 的三条查询）。 */
@@ -390,6 +460,12 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
                 ledgerId,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                "CNY",
+                Money.of(amount, "CNY"),
+                BigDecimal.ONE,
+                2,
                 date,
                 accountId,
                 toAccountId,
@@ -403,6 +479,10 @@ class TransactionSearchQueryTest extends AbstractIntegrationTest {
                 type,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 date,
                 accountId,
                 categoryId,

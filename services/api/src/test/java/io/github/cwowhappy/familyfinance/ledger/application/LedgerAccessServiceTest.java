@@ -10,6 +10,7 @@ import io.github.cwowhappy.familyfinance.ledger.domain.Ledger;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerPermission;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRepository;
 import io.github.cwowhappy.familyfinance.ledger.domain.LedgerRole;
+import io.github.cwowhappy.familyfinance.ledger.domain.LedgerStatus;
 import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerAccessDeniedException;
 import io.github.cwowhappy.familyfinance.ledger.domain.service.PermissionMatrixDomainService;
 import java.time.Instant;
@@ -283,6 +284,12 @@ class LedgerAccessServiceTest {
     }
 
     @Override
+    public Optional<Ledger> findForUpdate(UUID id) {
+      // 账本设置的排它锁（F-005 设计 1.6 节）：内存替身没有锁，行为同 findById
+      return findById(id);
+    }
+
+    @Override
     public List<Ledger> findByOwnerUserId(UUID ownerUserId) {
       return rows.values().stream()
           .filter(ledger -> ledger.getOwnerUserId().map(ownerUserId::equals).orElse(false))
@@ -294,6 +301,13 @@ class LedgerAccessServiceTest {
       return rows.values().stream()
           .filter(ledger -> ledger.getFamilyId().map(familyId::equals).orElse(false))
           .findFirst();
+    }
+
+    @Override
+    public List<Ledger> findAllActive() {
+      return rows.values().stream()
+          .filter(ledger -> ledger.getStatus() == LedgerStatus.ACTIVE)
+          .toList();
     }
   }
 }

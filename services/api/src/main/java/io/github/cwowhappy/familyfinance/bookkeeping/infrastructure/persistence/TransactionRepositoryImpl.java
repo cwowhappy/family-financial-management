@@ -8,6 +8,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionPage;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPage;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSums;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import jakarta.persistence.EntityManager;
@@ -78,6 +79,12 @@ class TransactionRepositoryImpl implements TransactionRepository {
   }
 
   @Override
+  public Optional<Transaction> findByLedgerIdAndRelatedTransactionId(
+      UUID ledgerId, UUID relatedTransactionId) {
+    return jpa.findByLedgerIdAndRelatedTransactionId(ledgerId, relatedTransactionId);
+  }
+
+  @Override
   public boolean existsByAccount(UUID ledgerId, UUID accountId) {
     return jpa.countByAccount(ledgerId, accountId) > 0;
   }
@@ -94,7 +101,8 @@ class TransactionRepositoryImpl implements TransactionRepository {
       return Map.of();
     }
     // 转出侧（收入、支出、转出）按 account_id 分组一次算完，转入侧按 to_account_id 分组再算一次；
-    // 合计的是原币金额（BR-06）。问到的账户全部出现在结果里，没有交易的四项全 0
+    // 合计的是实际记在账户上的金额（外币消费按实扣、其余按 amount），汇兑损益行不计入（设计 1.4.4 节）。
+    // 问到的账户全部出现在结果里，没有交易的四项全 0
     Map<UUID, JpaTransactions.AccountSideSums> bySide = new HashMap<>();
     for (JpaTransactions.AccountSideSums row :
         jpa.sumByAccountSide(
@@ -102,6 +110,7 @@ class TransactionRepositoryImpl implements TransactionRepository {
             TransactionType.INCOME,
             TransactionType.EXPENSE,
             TransactionType.TRANSFER,
+            TransactionSource.FX_GAIN_LOSS,
             accountIds)) {
       bySide.put(row.getAccountId(), row);
     }

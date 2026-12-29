@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -7,8 +8,10 @@ import {
 } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
 import { aCategory, aTransaction } from "@/features/transactions/test-fixtures";
+import { apiClient } from "@/lib/api-client";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TransactionDetailPage from "./page";
@@ -28,6 +31,13 @@ vi.mock("@/features/transactions/api", () => ({
   deleteTransaction: vi.fn(),
 }));
 
+// 编辑表单里的币种清单用 TanStack Query 取数（F-005）：替身在 apiClient 这一层，
+// jsdom 里没有真实的接口服务，不替的话取数会真的失败一次
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
 // 服务端取数换成替身：断言用路径里的标识取这一笔
 const serverRequest = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/server-request", () => ({ serverRequest }));
@@ -42,7 +52,7 @@ const TXN_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c60";
 const PROFILE_LI_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c91";
 const FAMILY_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3ca0";
 
-/** 渲染流水详情页：详情和表单要读当前账本的上下文，照账户页的测试包一层。 */
+/** 渲染流水详情页：详情和表单要读当前账本的上下文，币种清单用 Query 取数，照账户页的测试包上关掉重试的 QueryClientProvider。 */
 async function renderPage(
   searchParams: Record<string, string | string[]> = {},
   ledger = aLedger(),
@@ -51,12 +61,17 @@ async function renderPage(
     params: Promise.resolve({ transactionId: TXN_ID }),
     searchParams: Promise.resolve(searchParams),
   });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={ledger}>{ui}</CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider ledger={ledger}>{ui}</CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -118,6 +133,8 @@ describe("流水详情页", () => {
   beforeEach(() => {
     serverRequest.mockReset();
     requireUser.mockReset();
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
     push.mockClear();
     refresh.mockClear();
     vi.mocked(updateTransaction).mockReset();

@@ -7,13 +7,16 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
-import { ApiError } from "@/lib/api-client";
+import { apiClient, ApiError } from "@/lib/api-client";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type { AccountResponse, LedgerResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAccount, updateAccount } from "../api";
+import { decimalsOf } from "../../currency/api";
+import { aCurrencyList } from "../../currency/test-fixtures";
 import { anAccount } from "../test-fixtures";
 import { AccountForm } from "./AccountForm";
 
@@ -25,6 +28,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 
 // 接口的调用一律用替身，不访问真实的接口服务（测试规范第 3 章第 7 条）
 vi.mock("../api", () => ({ createAccount: vi.fn(), updateAccount: vi.fn() }));
+
+// 币种清单走 TanStack Query（表单按所选币种拦小数位，WEB-U64）：替身在
+// apiClient 这一层，真实的 fetchCurrencies/useCurrencies 参与取数，
+// decimalsOf/currencyNameOf 读到的就是真实清单
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
 
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
 const ACCOUNT_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
@@ -45,14 +56,24 @@ function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
   };
 }
 
-/** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。 */
-function renderForm(ui: ReactElement) {
+/** 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格；表单的币种清单用 Query 取数，包上关掉重试的 QueryClientProvider。 */
+function renderForm(
+  ui: ReactElement,
+  ledgerOverrides: Partial<LedgerResponse> = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider ledger={aLedger(ledgerOverrides)}>
+          {ui}
+        </CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -69,10 +90,12 @@ async function chooseIcon(user: UserEvent, icon: string) {
   await user.click(await screen.findByRole("option", { name: icon }));
 }
 
-describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16、WEB-U19）", () => {
+describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16、WEB-U19、WEB-U64）", () => {
   beforeEach(() => {
     vi.mocked(createAccount).mockReset();
     vi.mocked(updateAccount).mockReset();
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
     push.mockClear();
     refresh.mockClear();
   });
@@ -406,5 +429,67 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16、WEB-U19）", ()
     resolveSubmit(anAccount());
     await waitFor(() => expect(push).toHaveBeenCalledWith("/accounts"));
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  /** 币种清单到手（写进模块的字典）之后，按币种的规则和文案才是对的。 */
+  async function waitCurrenciesLoaded() {
+    await waitFor(() => expect(decimalsOf("JPY")).toBe(0));
+  }
+
+  it("账本启用了三种币种时币种选项就是启用清单；币种选日元时期初余额按 0 位小数拦下，改输负数能提交（WEB-U64）", async () => {
+    const user = userEvent.setup();
+    renderForm(<AccountForm mode="create" />, {
+      enabledCurrencies: ["CNY", "USD", "JPY"],
+    });
+    await waitCurrenciesLoaded();
+
+    // 币种的选项是账本启用清单（三种，一个不多）
+    await user.click(screen.getByRole("combobox", { name: "币种" }));
+    const optionNames = (await screen.findAllByRole("option")).map(
+      (option) => option.textContent,
+    );
+    expect(optionNames).toEqual(["CNY", "USD", "JPY"]);
+    await user.click(screen.getByRole("option", { name: "JPY" }));
+
+    await user.type(screen.getByLabelText("名称"), "日元现金");
+    await user.clear(screen.getByLabelText("期初余额"));
+    await user.type(screen.getByLabelText("期初余额"), "100.5");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    // 小数位的文案带币种名（日元 0 位）
+    expect(await screen.findByText("日元最多 0 位小数")).toBeInTheDocument();
+    expect(createAccount).not.toHaveBeenCalled();
+
+    // 期初可负（signed 不带“大于 0”那条）：-1000 直接过
+    await user.clear(screen.getByLabelText("期初余额"));
+    await user.type(screen.getByLabelText("期初余额"), "-1000");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(createAccount).toHaveBeenCalledWith(
+        LEDGER_ID,
+        expect.objectContaining({ openingBalance: "-1000", currency: "JPY" }),
+      ),
+    );
+    // 上一条提示随着校验通过退场（antd 的 leave 动画要走完）
+    await waitFor(() =>
+      expect(screen.queryByText("日元最多 0 位小数")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("币种选美元时额度按两位小数拦下，提示带币种名（WEB-U64）", async () => {
+    const user = userEvent.setup();
+    renderForm(<AccountForm mode="create" />, {
+      enabledCurrencies: ["CNY", "USD", "JPY"],
+    });
+    await waitCurrenciesLoaded();
+
+    await user.type(screen.getByLabelText("名称"), "美元信用卡");
+    await chooseOption(user, "类型", "信用卡");
+    await chooseOption(user, "币种", "USD");
+    await user.type(screen.getByLabelText("额度"), "100.500");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(await screen.findByText("美元最多 2 位小数")).toBeInTheDocument();
+    expect(createAccount).not.toHaveBeenCalled();
   });
 });

@@ -746,7 +746,13 @@ class CategoryServiceTest {
     return Category.copyOfTemplate(
         UUID.randomUUID(),
         LEDGER,
-        new CategoryTemplateView(CategoryType.EXPENSE, name, false, false, sortOrder),
+        new CategoryTemplateView(
+            UUID.fromString("00000000-0000-0000-0000-000000000001"),
+            CategoryType.EXPENSE,
+            name,
+            false,
+            false,
+            sortOrder),
         T0);
   }
 
@@ -755,7 +761,13 @@ class CategoryServiceTest {
     return Category.copyOfTemplate(
         UUID.randomUUID(),
         LEDGER,
-        new CategoryTemplateView(CategoryType.INCOME, name, false, false, sortOrder),
+        new CategoryTemplateView(
+            UUID.fromString("00000000-0000-0000-0000-000000000001"),
+            CategoryType.INCOME,
+            name,
+            false,
+            false,
+            sortOrder),
         T0);
   }
 

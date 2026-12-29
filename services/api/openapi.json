@@ -24,6 +24,13 @@
           "balance" : {
             "type" : [ "string", "null" ]
           },
+          "baseBalance" : {
+            "type" : [ "string", "null" ]
+          },
+          "baseBalanceAsOf" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
           "category" : {
             "enum" : [ "CASH", "CREDIT" ],
             "type" : "string"
@@ -96,7 +103,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "availableCredit", "balance", "category", "createdAt", "creditLimit", "currency", "dueDay", "hasTransactions", "icon", "id", "ledgerId", "minPaymentRatio", "name", "openingBalance", "openingDate", "outstanding", "sortOrder", "statementDay", "status", "type", "updatedAt", "usedCredit" ],
+        "required" : [ "availableCredit", "balance", "baseBalance", "baseBalanceAsOf", "category", "createdAt", "creditLimit", "currency", "dueDay", "hasTransactions", "icon", "id", "ledgerId", "minPaymentRatio", "name", "openingBalance", "openingDate", "outstanding", "sortOrder", "statementDay", "status", "type", "updatedAt", "usedCredit" ],
         "type" : "object"
       },
       "AccountTotals" : {
@@ -106,9 +113,15 @@
           },
           "creditOutstanding" : {
             "type" : "string"
+          },
+          "unconvertedAccountNames" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
-        "required" : [ "cashBalance", "creditOutstanding" ],
+        "required" : [ "cashBalance", "creditOutstanding", "unconvertedAccountNames" ],
         "type" : "object"
       },
       "CategoryDefaults" : {
@@ -176,6 +189,19 @@
           }
         },
         "required" : [ "icon", "id", "isPassiveIncome", "isPreset", "isPrincipalFlow", "name", "parentId", "sortOrder", "status", "type" ],
+        "type" : "object"
+      },
+      "ChangeLedgerSettingsRequest" : {
+        "properties" : {
+          "enabledCurrencies" : {
+            "items" : {
+              "type" : "string"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [ "enabledCurrencies" ],
         "type" : "object"
       },
       "ChangePasswordRequest" : {
@@ -298,6 +324,40 @@
         "required" : [ "name" ],
         "type" : "object"
       },
+      "CurrencyListResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CurrencyResponse"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "items" ],
+        "type" : "object"
+      },
+      "CurrencyResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "decimals" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "numericCode" : {
+            "type" : "string"
+          },
+          "symbol" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "code", "decimals", "name", "numericCode", "symbol" ],
+        "type" : "object"
+      },
       "CurrentLedgerResponse" : {
         "properties" : {
           "currentLedgerId" : {
@@ -320,6 +380,27 @@
       },
       "DissolveFamilyResponse" : { },
       "EmptyResponse" : { },
+      "ExchangeRateResponse" : {
+        "properties" : {
+          "basis" : {
+            "enum" : [ "ON_DATE", "LATEST", "NONE" ],
+            "type" : "string"
+          },
+          "rate" : {
+            "type" : [ "string", "null" ]
+          },
+          "rateDate" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
+          "requestedDate" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "required" : [ "basis", "rate", "rateDate", "requestedDate" ],
+        "type" : "object"
+      },
       "FamilyResponse" : {
         "properties" : {
           "avatar" : {
@@ -749,6 +830,16 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "conversionRate" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "pattern" : "[A-Z]{3}",
+            "type" : "string"
+          },
+          "exchangeRate" : {
+            "type" : "string"
+          },
           "fromAccountId" : {
             "format" : "uuid",
             "type" : "string"
@@ -762,8 +853,20 @@
             "minLength" : 0,
             "type" : "string"
           },
+          "recordFee" : {
+            "type" : "boolean"
+          },
+          "restoreAutoRate" : {
+            "type" : "boolean"
+          },
+          "settledAmount" : {
+            "type" : "string"
+          },
           "toAccountId" : {
             "format" : "uuid",
+            "type" : "string"
+          },
+          "toAmount" : {
             "type" : "string"
           },
           "transactionDate" : {
@@ -961,6 +1064,10 @@
           "categoryName" : {
             "type" : [ "string", "null" ]
           },
+          "conversionRate" : {
+            "description" : "转出币种→转入币种的汇率（表单上那条）：只有转账有",
+            "type" : [ "string", "null" ]
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -970,6 +1077,15 @@
           },
           "exchangeRate" : {
             "type" : "string"
+          },
+          "exchangeRateSource" : {
+            "enum" : [ "AUTO", "MANUAL" ],
+            "type" : "string"
+          },
+          "feeTransactionId" : {
+            "description" : "同一次代建的手续费行的标识：只在记一笔的响应里有值，详情和列表里恒为空",
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
           },
           "id" : {
             "format" : "uuid",
@@ -995,8 +1111,17 @@
           "principalAmount" : {
             "type" : [ "string", "null" ]
           },
+          "relatedTransactionId" : {
+            "description" : "引发汇兑损益的转账：只有损益行非空",
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "settledAmount" : {
+            "description" : "实际扣款金额（账户的币种）：只有外币消费的收入支出有",
+            "type" : [ "string", "null" ]
+          },
           "source" : {
-            "enum" : [ "MANUAL", "RECURRING_BILL", "INVESTMENT_INCOME", "INSURANCE_PREMIUM", "LOAN_REGISTRATION", "BORROWING_REGISTRATION", "IMPORT", "CROSS_LEDGER", "LOAN_REPAYMENT_OFFSET" ],
+            "enum" : [ "MANUAL", "RECURRING_BILL", "INVESTMENT_INCOME", "INSURANCE_PREMIUM", "LOAN_REGISTRATION", "BORROWING_REGISTRATION", "IMPORT", "CROSS_LEDGER", "LOAN_REPAYMENT_OFFSET", "FX_GAIN_LOSS" ],
             "type" : "string"
           },
           "toAccountId" : {
@@ -1004,6 +1129,22 @@
             "type" : [ "string", "null" ]
           },
           "toAccountName" : {
+            "type" : [ "string", "null" ]
+          },
+          "toAmount" : {
+            "description" : "转入金额（转入账户的币种）：只有转账有",
+            "type" : [ "string", "null" ]
+          },
+          "toBaseAmount" : {
+            "description" : "转入腿的本位币金额：只有转账有",
+            "type" : [ "string", "null" ]
+          },
+          "toCurrency" : {
+            "description" : "转入腿的币种：只有转账有",
+            "type" : [ "string", "null" ]
+          },
+          "toExchangeRate" : {
+            "description" : "转入币种→本位币的汇率：只有转账有",
             "type" : [ "string", "null" ]
           },
           "transactionDate" : {
@@ -1019,7 +1160,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "createdAt", "currency", "exchangeRate", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "source", "toAccountId", "toAccountName", "transactionDate", "type", "updatedAt" ],
+        "required" : [ "accountId", "accountName", "amount", "baseAmount", "categoryId", "categoryName", "conversionRate", "createdAt", "currency", "exchangeRate", "exchangeRateSource", "feeTransactionId", "id", "isPrincipalFlow", "ledgerId", "memberProfileId", "memberProfileName", "note", "principalAmount", "relatedTransactionId", "settledAmount", "source", "toAccountId", "toAccountName", "toAmount", "toBaseAmount", "toCurrency", "toExchangeRate", "transactionDate", "type", "updatedAt" ],
         "type" : "object"
       },
       "TransferAdminRequest" : {
@@ -1288,6 +1429,24 @@
           }
         },
         "tags" : [ "session-controller" ]
+      }
+    },
+    "/api/v1/currencies" : {
+      "get" : {
+        "operationId" : "listCurrencies",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CurrencyListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "currency-controller" ]
       }
     },
     "/api/v1/families" : {
@@ -2242,6 +2401,94 @@
           }
         },
         "tags" : [ "category-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/exchange-rates" : {
+      "get" : {
+        "operationId" : "getExchangeRate",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "date",
+          "required" : true,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "source",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Z]{3}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "target",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Z]{3}",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExchangeRateResponse"
+                }
+              }
+            },
+            "description" : "汇率和它的依据；取不到时 basis 是 NONE"
+          }
+        },
+        "tags" : [ "ledger-exchange-rate-controller" ]
+      }
+    },
+    "/api/v1/ledgers/{ledgerId}/settings" : {
+      "put" : {
+        "operationId" : "updateLedgerSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ledgerId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeLedgerSettingsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LedgerResponse"
+                }
+              }
+            },
+            "description" : "保存后的账本"
+          }
+        },
+        "tags" : [ "ledger-settings-controller" ]
       }
     },
     "/api/v1/ledgers/{ledgerId}/tags" : {

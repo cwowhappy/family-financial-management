@@ -6,6 +6,7 @@ import io.github.cwowhappy.familyfinance.account.domain.AuditLog;
 import io.github.cwowhappy.familyfinance.account.domain.AuditLogRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Session;
 import io.github.cwowhappy.familyfinance.account.domain.SessionRepository;
+import io.github.cwowhappy.familyfinance.account.infrastructure.JacksonAuditDetailSerializer;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import java.time.Clock;
 import java.time.Duration;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.annotation.Scheduled;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 定时清理任务的编排（设计 5.3 节）：任务把应用的当前时间交给两个应用服务，审计日志按 12 个月、 会话按 7 天清理，两个任务都在凌晨的上海时间执行。
@@ -45,7 +47,11 @@ class AccountMaintenanceJobsTest {
     UuidV7Generator idGenerator = new UuidV7Generator(Clock.fixed(T0, ZoneOffset.UTC));
     jobs =
         new AccountMaintenanceJobs(
-            new AuditLogService(auditLogs, idGenerator, retention),
+            new AuditLogService(
+                auditLogs,
+                idGenerator,
+                retention,
+                new JacksonAuditDetailSerializer(new ObjectMapper())),
             new SessionService(sessions, idGenerator, retention),
             Clock.fixed(T0, ZoneOffset.UTC));
   }

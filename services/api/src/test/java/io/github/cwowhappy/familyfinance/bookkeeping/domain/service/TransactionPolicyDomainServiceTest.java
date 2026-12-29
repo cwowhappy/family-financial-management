@@ -11,6 +11,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategorySnapshot;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.LedgerDates;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
@@ -96,6 +97,10 @@ class TransactionPolicyDomainServiceTest {
         TransactionType.EXPENSE,
         Money.of("12.50", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
         CATEGORY_FOOD,
@@ -113,6 +118,12 @@ class TransactionPolicyDomainServiceTest {
         LEDGER_P,
         Money.of("100", "CNY"),
         BigDecimal.ONE,
+        BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        "CNY",
+        Money.of("100", "CNY"),
+        BigDecimal.ONE,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
         ACCOUNT_B,
@@ -130,6 +141,10 @@ class TransactionPolicyDomainServiceTest {
         TransactionType.INCOME,
         Money.of("500", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
         CATEGORY_SALARY,
@@ -156,6 +171,114 @@ class TransactionPolicyDomainServiceTest {
             thrown -> assertThat(thrown.getErrorCode().code()).isEqualTo(expectedErrorCode));
   }
 
+  /**
+   * 汇率的领域兜底（需求 40；F-005 设计 2.4 节）：不是正数、削掉尾零后小数位超过 6 的汇率抛 {@code TXN_EXCHANGE_RATE_INVALID}； 接口层的
+   * {@code @Digits(fraction = 6)} 先拦 7 位小数的，0 和负数走到这里。 FX-I07 的前两行由这里兜住，第三行（7 位小数）由 {@code
+   * TransactionControllerValidationTest} 的接口校验拦。
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("rateRows")
+  @DisplayName("汇率的领域兜底：非正数和超过 6 位小数的汇率抛 TXN_EXCHANGE_RATE_INVALID，合规的通过")
+  void exchangeRateMustBePositiveWithAtMostSixDecimals(
+      String description, Transaction transaction, boolean transfer, String expectedErrorCode) {
+    // 收入支出传分类的快照、转账传转入账户的快照（快照要和交易的引用对得上，checkSnapshotsMatchReferences 拦）
+    ThrowingCallable check =
+        transfer
+            ? () ->
+                SERVICE.checkForRecord(
+                    transaction, accountA(), accountB(OPENING_DATE), null, 2, 2, 2, TODAY)
+            : () ->
+                SERVICE.checkForRecord(
+                    transaction, accountA(), null, foodCategory(), 2, 2, 2, TODAY);
+    if (expectedErrorCode == null) {
+      assertThatCode(check::call).doesNotThrowAnyException();
+      return;
+    }
+    assertThatThrownBy(check::call)
+        .isInstanceOfSatisfying(
+            TransactionException.class,
+            thrown -> assertThat(thrown.getErrorCode().code()).isEqualTo(expectedErrorCode));
+  }
+
+  static Stream<Arguments> rateRows() {
+    return Stream.of(
+        // FX-I07 的前两行：0 和负数走到领域兜底（接口层没有 @Positive）
+        arguments(
+            "汇率是 0",
+            expenseWithRate(new BigDecimal("0")),
+            false,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        arguments(
+            "汇率是 −1",
+            expenseWithRate(new BigDecimal("-1")),
+            false,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        // 削掉尾零后 7 位小数（接口层漏进来时领域兜住）
+        arguments(
+            "汇率是 7.1234567",
+            expenseWithRate(new BigDecimal("7.1234567")),
+            false,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        arguments(
+            "汇率是 7.123456（最多 6 位小数）", expenseWithRate(new BigDecimal("7.123456")), false, null),
+        // 转账行对 conversionRate、toExchangeRate 同样核（F-005 设计 2.4 节）
+        arguments(
+            "转账的 conversionRate 是 0",
+            transferWithRates(BigDecimal.ONE, new BigDecimal("0"), BigDecimal.ONE),
+            true,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()),
+        arguments(
+            "转账的 toExchangeRate 是 −1",
+            transferWithRates(BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("-1")),
+            true,
+            TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID.code()));
+  }
+
+  /** 汇率兜底用的一笔外币消费：100 美元记在人民币账户上，汇率由用例给。 */
+  private static Transaction expenseWithRate(BigDecimal exchangeRate) {
+    return Transaction.record(
+        UUID.randomUUID(),
+        LEDGER_P,
+        TransactionType.EXPENSE,
+        Money.of("100", "USD"),
+        exchangeRate,
+        ExchangeRateSource.MANUAL,
+        Money.of("725.00", "CNY"),
+        BigDecimal.ONE,
+        2,
+        LocalDate.of(2026, 12, 20),
+        ACCOUNT_A,
+        CATEGORY_FOOD,
+        false,
+        null,
+        null,
+        null,
+        NOW);
+  }
+
+  /** 汇率兜底用的一笔转账：三条汇率由用例给（转出→本位币、转出→转入、转入→本位币）。 */
+  private static Transaction transferWithRates(
+      BigDecimal exchangeRate, BigDecimal conversionRate, BigDecimal toExchangeRate) {
+    return Transaction.transfer(
+        UUID.randomUUID(),
+        LEDGER_P,
+        Money.of("100", "CNY"),
+        exchangeRate,
+        conversionRate,
+        ExchangeRateSource.AUTO,
+        "CNY",
+        Money.of("100", "CNY"),
+        toExchangeRate,
+        2,
+        LocalDate.of(2026, 12, 20),
+        ACCOUNT_A,
+        ACCOUNT_B,
+        null,
+        null,
+        null,
+        NOW);
+  }
+
   static Stream<Arguments> recordChecks() {
     AccountSnapshot creditCard =
         new AccountSnapshot(
@@ -171,15 +294,9 @@ class TransactionPolicyDomainServiceTest {
     AccountSnapshot inOtherLedger =
         new AccountSnapshot(
             ACCOUNT_A, LEDGER_Q, AccountType.CASH, AccountStatus.ACTIVE, "CNY", OPENING_DATE);
-    AccountSnapshot dollarAccount =
-        new AccountSnapshot(
-            ACCOUNT_B, LEDGER_P, AccountType.CASH, AccountStatus.ACTIVE, "USD", OPENING_DATE);
     AccountSnapshot archivedB =
         new AccountSnapshot(
             ACCOUNT_B, LEDGER_P, AccountType.CASH, AccountStatus.ARCHIVED, "CNY", OPENING_DATE);
-    AccountSnapshot dollarToAccount =
-        new AccountSnapshot(
-            ACCOUNT_B, LEDGER_P, AccountType.CASH, AccountStatus.ACTIVE, "USD", OPENING_DATE);
     AccountSnapshot toAccountInOtherLedger =
         new AccountSnapshot(
             ACCOUNT_B, LEDGER_Q, AccountType.CASH, AccountStatus.ACTIVE, "CNY", OPENING_DATE);
@@ -203,6 +320,10 @@ class TransactionPolicyDomainServiceTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 28),
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -218,6 +339,10 @@ class TransactionPolicyDomainServiceTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 11, 30),
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -233,21 +358,10 @@ class TransactionPolicyDomainServiceTest {
             TransactionType.EXPENSE,
             Money.of("1.005", "CNY"),
             BigDecimal.ONE,
-            LocalDate.of(2026, 12, 20),
-            ACCOUNT_A,
-            CATEGORY_FOOD,
-            false,
+            ExchangeRateSource.AUTO,
             null,
             null,
-            null,
-            NOW);
-    Transaction otherCurrency =
-        Transaction.record(
-            UUID.randomUUID(),
-            LEDGER_P,
-            TransactionType.EXPENSE,
-            Money.of("12.50", "CNY"),
-            BigDecimal.ONE,
+            2,
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -262,6 +376,12 @@ class TransactionPolicyDomainServiceTest {
             LEDGER_P,
             Money.of("100", "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
             LocalDate.of(2026, 12, 5),
             ACCOUNT_A,
             ACCOUNT_B,
@@ -273,104 +393,256 @@ class TransactionPolicyDomainServiceTest {
         arguments(
             "账户类型是信用卡",
             (ThrowingCallable)
-                () -> SERVICE.checkForRecord(expense(), creditCard, null, foodCategory(), 2, TODAY),
+                () ->
+                    SERVICE.checkForRecord(
+                        expense(), creditCard, null, foodCategory(), 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_ACCOUNT_NOT_USABLE.code()),
         arguments(
             "账户已归档",
             (ThrowingCallable)
-                () -> SERVICE.checkForRecord(expense(), archived, null, foodCategory(), 2, TODAY),
+                () ->
+                    SERVICE.checkForRecord(
+                        expense(), archived, null, foodCategory(), 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_ACCOUNT_NOT_USABLE.code()),
         arguments(
             "账户属于 Q",
             (ThrowingCallable)
                 () ->
                     SERVICE.checkForRecord(
-                        expense(), inOtherLedger, null, foodCategory(), 2, TODAY),
+                        expense(), inOtherLedger, null, foodCategory(), 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_ACCOUNT_NOT_USABLE.code()),
         arguments(
             "转入账户已归档",
             (ThrowingCallable)
-                () -> SERVICE.checkForRecord(transfer(), accountA(), archivedB, null, 2, TODAY),
+                () ->
+                    SERVICE.checkForRecord(transfer(), accountA(), archivedB, null, 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_ACCOUNT_NOT_USABLE.code()),
         arguments(
             "转入账户属于 Q",
             (ThrowingCallable)
                 () ->
                     SERVICE.checkForRecord(
-                        transfer(), accountA(), toAccountInOtherLedger, null, 2, TODAY),
+                        transfer(), accountA(), toAccountInOtherLedger, null, 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_ACCOUNT_NOT_USABLE.code()),
         arguments(
             "分类类型是收入（交易是支出）",
             (ThrowingCallable)
-                () -> SERVICE.checkForRecord(expense(), accountA(), null, incomeCategory, 2, TODAY),
+                () ->
+                    SERVICE.checkForRecord(
+                        expense(), accountA(), null, incomeCategory, 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_CATEGORY_NOT_USABLE.code()),
         arguments(
             "分类已隐藏",
             (ThrowingCallable)
-                () -> SERVICE.checkForRecord(expense(), accountA(), null, hiddenCategory, 2, TODAY),
+                () ->
+                    SERVICE.checkForRecord(
+                        expense(), accountA(), null, hiddenCategory, 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_CATEGORY_NOT_USABLE.code()),
         arguments(
             "分类属于 Q",
             (ThrowingCallable)
                 () ->
                     SERVICE.checkForRecord(
-                        expense(), accountA(), null, categoryInOtherLedger, 2, TODAY),
+                        expense(), accountA(), null, categoryInOtherLedger, 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_CATEGORY_NOT_USABLE.code()),
         arguments(
             "日期是 12-28（明天）",
             (ThrowingCallable)
                 () ->
                     SERVICE.checkForRecord(
-                        datedTomorrow, accountA(), null, foodCategory(), 2, TODAY),
+                        datedTomorrow, accountA(), null, foodCategory(), 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_DATE_AFTER_TODAY.code()),
         arguments(
             "日期是 11-30（早于期初日期）",
             (ThrowingCallable)
                 () ->
                     SERVICE.checkForRecord(
-                        datedBeforeOpening, accountA(), null, foodCategory(), 2, TODAY),
+                        datedBeforeOpening, accountA(), null, foodCategory(), 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_DATE_BEFORE_OPENING.code()),
         arguments(
             "金额 1.005（三位小数，人民币两位）",
             (ThrowingCallable)
                 () ->
-                    SERVICE.checkForRecord(overScaled, accountA(), null, foodCategory(), 2, TODAY),
-            TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()),
-        arguments(
-            // 表外多出的这一行（TXN-U10 的期望序列里没有）：依据是设计 1.3 节的表——“交易的币种等于资金账户的币种，
-            // 小数位不超过币种的规定”两个错因同一个码 TXN_AMOUNT_SCALE_EXCEEDED（主代码
-            // TransactionPolicyDomainService.checkAmountScale 的注释写明了两处合并）
-            "交易的币种和账户的币种不一样（CNY 的交易记在美元账户上）",
-            (ThrowingCallable)
-                () ->
                     SERVICE.checkForRecord(
-                        otherCurrency, dollarAccount, null, foodCategory(), 2, TODAY),
+                        overScaled, accountA(), null, foodCategory(), 2, 2, 2, TODAY),
             TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()),
-        arguments(
-            "转账时两个账户的币种不一样（CNY → USD）",
-            (ThrowingCallable)
-                () ->
-                    SERVICE.checkForRecord(transfer(), accountA(), dollarToAccount, null, 2, TODAY),
-            TransactionErrorCode.TXN_CURRENCY_MISMATCH.code()),
         arguments(
             "转账日期早于转入账户的期初日期（B 期初 12-10，日期 12-05）",
             (ThrowingCallable)
                 () ->
                     SERVICE.checkForRecord(
-                        transferDatedBeforeToOpening, accountA(), lateOpeningB, null, 2, TODAY),
+                        transferDatedBeforeToOpening,
+                        accountA(),
+                        lateOpeningB,
+                        null,
+                        2,
+                        2,
+                        2,
+                        TODAY),
             TransactionErrorCode.TXN_DATE_BEFORE_OPENING.code()),
         arguments(
             "收入全部合规",
             (ThrowingCallable)
-                () -> SERVICE.checkForRecord(income(), accountA(), null, salaryCategory, 2, TODAY),
+                () ->
+                    SERVICE.checkForRecord(
+                        income(), accountA(), null, salaryCategory, 2, 2, 2, TODAY),
             null),
         arguments(
             "转账全部合规",
             (ThrowingCallable)
                 () ->
                     SERVICE.checkForRecord(
-                        transfer(), accountA(), accountB(OPENING_DATE), null, 2, TODAY),
+                        transfer(), accountA(), accountB(OPENING_DATE), null, 2, 2, 2, TODAY),
             null));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("amountScaleChecksByCurrency")
+  @DisplayName("改造后的金额小数位检查：收入支出按交易币种核、实扣按账户币种核、转账按两个账户币种核（FX-U03）")
+  void amountScaleChecksFollowTheRowCurrency(
+      String description, ThrowingCallable check, String expectedErrorCode) {
+    // FX-U03（需求 38；设计 1.4.3 节）：三个小数位由测试直接传（decimalsOf 的替身口径）；
+    // “交易币种必须等于账户币种”的旧限制删掉（外币消费合法），同币种的行走原来的路径、行为不变
+    if (expectedErrorCode == null) {
+      assertThatCode(check::call).doesNotThrowAnyException();
+      return;
+    }
+    assertThatThrownBy(check::call)
+        .isInstanceOfSatisfying(
+            TransactionException.class,
+            thrown -> assertThat(thrown.getErrorCode().code()).isEqualTo(expectedErrorCode));
+  }
+
+  static Stream<Arguments> amountScaleChecksByCurrency() {
+    AccountSnapshot usdAccount =
+        new AccountSnapshot(
+            ACCOUNT_B, LEDGER_P, AccountType.CASH, AccountStatus.ACTIVE, "USD", OPENING_DATE);
+    AccountSnapshot jpyAccount =
+        new AccountSnapshot(
+            ACCOUNT_B, LEDGER_P, AccountType.CASH, AccountStatus.ACTIVE, "JPY", OPENING_DATE);
+    return Stream.of(
+        arguments(
+            "JPY 的交易记在 CNY 账户：amount 100.5 按交易币种 0 位拦",
+            (ThrowingCallable)
+                () ->
+                    SERVICE.checkForRecord(
+                        foreignExpense("100.5", "JPY", null),
+                        accountA(),
+                        null,
+                        foodCategory(),
+                        0,
+                        2,
+                        2,
+                        TODAY),
+            TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()),
+        arguments(
+            "USD 的交易记在 USD 账户：amount 100.005 按交易币种 2 位拦",
+            (ThrowingCallable)
+                () ->
+                    SERVICE.checkForRecord(
+                        foreignExpense("100.005", "USD", null),
+                        usdAccount,
+                        null,
+                        foodCategory(),
+                        2,
+                        2,
+                        2,
+                        TODAY),
+            TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()),
+        arguments(
+            "USD 的交易记在 CNY 账户：amount 100.00 加实扣 720.001，实扣按账户币种 2 位拦",
+            (ThrowingCallable)
+                () ->
+                    SERVICE.checkForRecord(
+                        foreignExpense("100.00", "USD", Money.of("720.001", "CNY")),
+                        accountA(),
+                        null,
+                        foodCategory(),
+                        2,
+                        2,
+                        2,
+                        TODAY),
+            TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()),
+        arguments(
+            "CNY 的交易记在 CNY 账户：旧限制删掉之后同币种照旧通过",
+            (ThrowingCallable)
+                () ->
+                    SERVICE.checkForRecord(
+                        foreignExpense("100.00", "CNY", null),
+                        accountA(),
+                        null,
+                        foodCategory(),
+                        2,
+                        2,
+                        2,
+                        TODAY),
+            null),
+        arguments(
+            "编辑路径（checkForChange）同样按交易币种拦",
+            (ThrowingCallable)
+                () ->
+                    SERVICE.checkForChange(
+                        foreignExpense("100.5", "JPY", null),
+                        foreignExpense("100.5", "JPY", null),
+                        accountA(),
+                        null,
+                        foodCategory(),
+                        0,
+                        2,
+                        2,
+                        TODAY),
+            TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()),
+        arguments(
+            "跨币种转账：转出 USD 100.00、转入 JPY 1000.5，转入金额按转入账户币种 0 位拦",
+            (ThrowingCallable)
+                () ->
+                    SERVICE.checkForRecord(
+                        crossCurrencyTransfer(), accountA(), jpyAccount, null, 2, 2, 0, TODAY),
+            TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED.code()));
+  }
+
+  /** 造一笔外币或本币的支出（不落库）：amount 按传入的币种，实扣人民币可空，分类 c餐饮、账户 A。 */
+  private static Transaction foreignExpense(String amount, String currency, Money settled) {
+    return Transaction.record(
+        UUID.randomUUID(),
+        LEDGER_P,
+        TransactionType.EXPENSE,
+        Money.of(amount, currency),
+        new BigDecimal("7.20"),
+        ExchangeRateSource.AUTO,
+        settled,
+        settled == null ? null : BigDecimal.ONE,
+        2,
+        LocalDate.of(2026, 12, 20),
+        ACCOUNT_A,
+        CATEGORY_FOOD,
+        false,
+        null,
+        null,
+        null,
+        NOW);
+  }
+
+  /** 造一笔跨币种转账（不落库）：转出 USD 100.00（转出腿汇率 1）、转入 JPY 1000.5（转入腿汇率 0.048）。 */
+  private static Transaction crossCurrencyTransfer() {
+    return Transaction.transfer(
+        UUID.randomUUID(),
+        LEDGER_P,
+        Money.of("100.00", "USD"),
+        BigDecimal.ONE,
+        BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        "JPY",
+        Money.of("1000.5", "JPY"),
+        new BigDecimal("0.048"),
+        2,
+        LocalDate.of(2026, 12, 20),
+        ACCOUNT_A,
+        ACCOUNT_B,
+        null,
+        null,
+        null,
+        NOW);
   }
 
   @Test
@@ -384,6 +656,10 @@ class TransactionPolicyDomainServiceTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             OPENING_DATE,
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -399,6 +675,10 @@ class TransactionPolicyDomainServiceTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             TODAY,
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -408,11 +688,11 @@ class TransactionPolicyDomainServiceTest {
             null,
             NOW);
 
-    assertThatCode(
-            () -> SERVICE.checkForRecord(atOpening, accountA(), null, foodCategory(), 2, TODAY))
+    assertThatCode(() ->
+            SERVICE.checkForRecord(atOpening, accountA(), null, foodCategory(), 2, 2, 2, TODAY))
         .doesNotThrowAnyException();
     assertThatCode(
-            () -> SERVICE.checkForRecord(atToday, accountA(), null, foodCategory(), 2, TODAY))
+            () -> SERVICE.checkForRecord(atToday, accountA(), null, foodCategory(), 2, 2, 2, TODAY))
         .doesNotThrowAnyException();
   }
 
@@ -427,6 +707,10 @@ class TransactionPolicyDomainServiceTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 28),
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -440,7 +724,8 @@ class TransactionPolicyDomainServiceTest {
     LocalDate today = LedgerDates.today(nextDayInShanghai);
     assertThat(today).isEqualTo(LocalDate.of(2026, 12, 28));
     assertThatCode(() ->
-            SERVICE.checkForRecord(datedShanghai28, accountA(), null, foodCategory(), 2, today))
+            SERVICE.checkForRecord(
+                datedShanghai28, accountA(), null, foodCategory(), 2, 2, 2, today))
         .doesNotThrowAnyException();
 
     Clock sameDayInShanghai = Clock.fixed(Instant.parse("2026-12-27T15:30:00Z"), ZoneOffset.UTC);
@@ -448,7 +733,7 @@ class TransactionPolicyDomainServiceTest {
     assertThat(earlierToday).isEqualTo(LocalDate.of(2026, 12, 27));
     assertThatThrownBy(() ->
             SERVICE.checkForRecord(
-                datedShanghai28, accountA(), null, foodCategory(), 2, earlierToday))
+                datedShanghai28, accountA(), null, foodCategory(), 2, 2, 2, earlierToday))
         .isInstanceOfSatisfying(
             TransactionException.class,
             thrown ->
@@ -467,6 +752,12 @@ class TransactionPolicyDomainServiceTest {
             LEDGER_P,
             Money.of("100", "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
             LocalDate.of(2026, 12, 9),
             ACCOUNT_B,
             ACCOUNT_A,
@@ -480,6 +771,12 @@ class TransactionPolicyDomainServiceTest {
             LEDGER_P,
             Money.of("100", "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
             LocalDate.of(2026, 12, 10),
             ACCOUNT_B,
             ACCOUNT_A,
@@ -488,13 +785,15 @@ class TransactionPolicyDomainServiceTest {
             null,
             NOW);
 
-    assertThatThrownBy(() -> SERVICE.checkForRecord(dateBefore, lateB, accountA(), null, 2, TODAY))
+    assertThatThrownBy(
+            () -> SERVICE.checkForRecord(dateBefore, lateB, accountA(), null, 2, 2, 2, TODAY))
         .isInstanceOfSatisfying(
             TransactionException.class,
             thrown ->
                 assertThat(thrown.getErrorCode())
                     .isEqualTo(TransactionErrorCode.TXN_DATE_BEFORE_OPENING));
-    assertThatCode(() -> SERVICE.checkForRecord(dateAtOpening, lateB, accountA(), null, 2, TODAY))
+    assertThatCode(
+            () -> SERVICE.checkForRecord(dateAtOpening, lateB, accountA(), null, 2, 2, 2, TODAY))
         .doesNotThrowAnyException();
   }
 
@@ -511,8 +810,16 @@ class TransactionPolicyDomainServiceTest {
         TransactionType.EXPENSE,
         Money.of("40", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_FOOD,
         false,
@@ -521,7 +828,8 @@ class TransactionPolicyDomainServiceTest {
         NOW);
 
     assertThatCode(() ->
-            SERVICE.checkForChange(changed, before, archivedA, null, foodCategory(), 2, TODAY))
+            SERVICE.checkForChange(
+                changed, before, archivedA, null, foodCategory(), 2, 2, 2, TODAY))
         .doesNotThrowAnyException();
   }
 
@@ -540,8 +848,16 @@ class TransactionPolicyDomainServiceTest {
         TransactionType.EXPENSE,
         Money.of("15", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 21),
         ACCOUNT_B,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_TRANSPORT,
         false,
@@ -553,8 +869,16 @@ class TransactionPolicyDomainServiceTest {
         TransactionType.EXPENSE,
         Money.of("15", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 21),
         ACCOUNT_A,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_TRANSPORT,
         false,
@@ -564,7 +888,7 @@ class TransactionPolicyDomainServiceTest {
 
     assertThatThrownBy(() ->
             SERVICE.checkForChange(
-                switchedToArchived, before, archivedB, null, transportCategory(), 2, TODAY))
+                switchedToArchived, before, archivedB, null, transportCategory(), 2, 2, 2, TODAY))
         .isInstanceOfSatisfying(
             TransactionException.class,
             thrown ->
@@ -572,7 +896,15 @@ class TransactionPolicyDomainServiceTest {
                     .isEqualTo(TransactionErrorCode.TXN_ACCOUNT_NOT_USABLE));
     assertThatThrownBy(() ->
             SERVICE.checkForChange(
-                switchedToHiddenCategory, before, accountA(), null, hiddenTransport, 2, TODAY))
+                switchedToHiddenCategory,
+                before,
+                accountA(),
+                null,
+                hiddenTransport,
+                2,
+                2,
+                2,
+                TODAY))
         .isInstanceOfSatisfying(
             TransactionException.class,
             thrown ->
@@ -594,9 +926,17 @@ class TransactionPolicyDomainServiceTest {
         TransactionType.TRANSFER,
         Money.of("100", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
         accountD,
+        "CNY",
+        Money.of("100", "CNY"),
+        BigDecimal.ONE,
+        BigDecimal.ONE,
         null,
         false,
         null,
@@ -605,7 +945,7 @@ class TransactionPolicyDomainServiceTest {
 
     assertThatThrownBy(() ->
             SERVICE.checkForChange(
-                switchedToArchived, before, accountA(), archivedD, null, 2, TODAY))
+                switchedToArchived, before, accountA(), archivedD, null, 2, 2, 2, TODAY))
         .isInstanceOfSatisfying(
             TransactionException.class,
             thrown ->
@@ -626,8 +966,16 @@ class TransactionPolicyDomainServiceTest {
         TransactionType.INCOME,
         Money.of("600", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         TODAY,
         ACCOUNT_A,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_SALARY,
         false,
@@ -636,7 +984,8 @@ class TransactionPolicyDomainServiceTest {
         NOW);
 
     assertThatCode(() ->
-            SERVICE.checkForChange(changed, before, accountA(), null, salaryCategory, 2, TODAY))
+            SERVICE.checkForChange(
+                changed, before, accountA(), null, salaryCategory, 2, 2, 2, TODAY))
         .doesNotThrowAnyException();
   }
 
@@ -644,12 +993,13 @@ class TransactionPolicyDomainServiceTest {
   @DisplayName("转账带着转入账户而快照是 null：抛 NullPointerException，不静默放行")
   void transferWithoutToAccountSnapshotIsRejected() {
     // 调用方的程序错误（评审指出）：缺了的快照不能让这个引用的全部检查被跳过；两个入口都要拦
-    assertThatThrownBy(() -> SERVICE.checkForRecord(transfer(), accountA(), null, null, 2, TODAY))
+    assertThatThrownBy(
+            () -> SERVICE.checkForRecord(transfer(), accountA(), null, null, 2, 2, 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("转入账户的快照不能为空");
     Transaction before = transfer();
-    assertThatThrownBy(
-            () -> SERVICE.checkForChange(transfer(), before, accountA(), null, null, 2, TODAY))
+    assertThatThrownBy(() ->
+            SERVICE.checkForChange(transfer(), before, accountA(), null, null, 2, 2, 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("转入账户的快照不能为空");
   }
@@ -658,7 +1008,8 @@ class TransactionPolicyDomainServiceTest {
   @DisplayName("收支带着分类而快照是 null：抛 NullPointerException，不静默放行")
   void expenseWithoutCategorySnapshotIsRejected() {
     // 调用方的程序错误（评审指出）：缺了的快照不能让这个引用的全部检查被跳过
-    assertThatThrownBy(() -> SERVICE.checkForRecord(expense(), accountA(), null, null, 2, TODAY))
+    assertThatThrownBy(
+            () -> SERVICE.checkForRecord(expense(), accountA(), null, null, 2, 2, 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("分类的快照不能为空");
   }
@@ -669,7 +1020,7 @@ class TransactionPolicyDomainServiceTest {
     // 调用方的程序错误（评审指出）：快照传多了同样是快照和交易的引用对不上
     assertThatThrownBy(() ->
             SERVICE.checkForRecord(
-                expense(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, TODAY))
+                expense(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, 2, 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("交易没有转入账户，转入账户的快照必须是空");
   }
@@ -680,7 +1031,7 @@ class TransactionPolicyDomainServiceTest {
     // 调用方的程序错误（评审指出）：快照传多了同样是快照和交易的引用对不上
     assertThatThrownBy(() ->
             SERVICE.checkForRecord(
-                transfer(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, TODAY))
+                transfer(), accountA(), accountB(OPENING_DATE), foodCategory(), 2, 2, 2, TODAY))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("交易没有分类，分类的快照必须是空");
   }

@@ -154,21 +154,29 @@ jobs:
           # 注册限流：一轮的注册次数——准备重置密码的账号 1 次；globalSetup 注册共用、接口用
           # 账号各 1 次（接口用的只在设了 E2E_BASE_URL 时注册）；用例里 E2E-02 1 次、E2E-03 2 次、
           # E2E-11 到 E2E-14 各 1 次、categories-and-search.spec.ts 的三条共用 1 次、
-          # family.spec.ts 的三条共用 2 次。PR 只跑
-          # @smoke：共 10 次（globalSetup 和准备账号不受 --grep
-          # 影响），失败重试（retries: 1）最坏 17 次。合并进 main 跑全量：共 13 次，带重试最坏 29 次
-          # （两个串行分组 categories-and-search.spec.ts、family.spec.ts，三条用例先后各失败一次时分组
-          # 最多跑四遍，分别多 3 次和 6 次；Task 17 用一次故意失败的运行数过：每跑一遍分组，
-          # beforeAll 就再注册一遍）。默认每分钟 5 次会挡住，调到 30。
+          # family.spec.ts 的三条共用 2 次、multi-currency.spec.ts 的三条共用 2 次。PR 只跑
+          # @smoke：共 12 次（globalSetup 和准备账号不受 --grep
+          # 影响），失败重试（retries: 1）最坏 21 次。合并进 main 跑全量：共 15 次，带重试最坏 37 次
+          # （三个串行分组 categories-and-search.spec.ts、family.spec.ts、multi-currency.spec.ts，
+          # 三条用例先后各失败一次时分组最多跑四遍，分别多 3 次、6 次和 6 次；Task 17 和 F-005 的
+          # Task 14 各用一次故意失败的运行数过：每跑一遍分组，beforeAll 就再注册一遍）。
+          # 默认每分钟 5 次会挡住，调到 40。
           # 查看和接受邀请、登录这两个限流也在下面调大（family.spec.ts 的文件头和各自行的注释写了原因）。
           REGISTRATION_INVITE_CODE=ci-only-invite-code-000000
-          APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE=30
+          # 汇率数据源用内置的固定表（测试规范 4.3：自动化的测试不访问真实的外部服务）
+          APP_EXCHANGE_PROVIDER=fixed
+          APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE=40
           # 查看和接受邀请的限流：family.spec.ts 每条用例调 1 次 check、1 次 accept，一轮分组
           # 共 6 次；串行分组整组重跑时，两遍的 12 次落在同一个 60 秒窗口里，超过默认的每分钟
           # 10 次（Task 17 量注册次数那一轮实证过一次 429），调到 30。
           APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE=30
-          # 登录的限流：全量一轮约 15 到 18 次登录（POST /api/v1/auth/login），带重试没有余量；
-          # 两次运行隔 50 秒共用同一个 60 秒窗口时撞出过一次 429（默认每分钟 20 次），调到 60。
+          # 登录的限流：全量一轮约 28 次登录（POST /api/v1/auth/login；F-005 的
+          # Task 14 本机实测 25 次，持续集成的全套再加 E2E-05、E2E-09、E2E-10
+          # 的约 3 次——multi-currency.spec.ts 一轮的 6 次：beforeAll 经接口
+          # 2 次、页面上 4 次，已计在内），带重试最坏约 50 次（串行分组整组重跑、
+          # 自己注册账号的用例各再跑一遍），离 60 约剩 10 的余量——再加带登录的
+          # 用例时要重估；两次运行隔 50 秒共用同一个 60 秒窗口时撞出过一次 429
+          # （默认每分钟 20 次），调到 60。
           APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE=60
           HTTP_PORT=8088
           HTTPS_PORT=8443

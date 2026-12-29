@@ -15,6 +15,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategorySnapshot;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.LedgerDates;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
@@ -160,10 +161,28 @@ public class TestAccounts {
       CreditTerms terms,
       String openingBalance,
       LocalDate openingDate) {
+    return createAccount(ledgerId, userId, name, type, "CNY", terms, openingBalance, openingDate);
+  }
+
+  /**
+   * 同 {@link #createAccount(UUID, UUID, String, AccountType, CreditTerms, String,
+   * LocalDate)}，币种由用例指定 （F-005 的外币用例用）：账本要先启用这个币种（{@code TestLedgers.enableCurrencies}），
+   * 期初余额和条款都按它（夹具直接用仓储建账户，不过应用服务的“币种必须启用”那道检查， 但 {@code accounts} 的币种外键指向字典，代码必须在币种种子里）。
+   */
+  public Account createAccount(
+      UUID ledgerId,
+      UUID userId,
+      String name,
+      AccountType type,
+      String currency,
+      CreditTerms terms,
+      String openingBalance,
+      LocalDate openingDate) {
     Objects.requireNonNull(ledgerId, "账本不能为空");
     Objects.requireNonNull(userId, "用户不能为空");
     Objects.requireNonNull(name, "名称不能为空");
     Objects.requireNonNull(type, "类型不能为空");
+    Objects.requireNonNull(currency, "币种不能为空");
     Objects.requireNonNull(openingBalance, "期初余额不能为空");
     Objects.requireNonNull(openingDate, "期初日期不能为空");
     Instant now = Instant.now(clock);
@@ -173,10 +192,10 @@ public class TestAccounts {
             ledgerId,
             name,
             type,
-            "CNY",
+            currency,
             null,
             nextSortOrder(ledgerId),
-            Money.of(openingBalance, "CNY"),
+            Money.of(openingBalance, currency),
             openingDate,
             terms,
             userId,
@@ -243,6 +262,13 @@ public class TestAccounts {
             ledgerId,
             Money.of(amount, from.getCurrencyCode()),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            from.getCurrencyCode(),
+            Money.of(amount, from.getCurrencyCode()),
+            BigDecimal.ONE,
+            // 折算的小数位按账本本位币（F-005 决策 09）：夹具里的账本经 LedgerService 取本位币
+            currencies.decimalsOf(ledgerService.getLedger(ledgerId).baseCurrency()),
             date,
             fromAccountId,
             toAccountId,
@@ -257,6 +283,8 @@ public class TestAccounts {
         snapshotOf(to),
         null,
         currencies.decimalsOf(from.getCurrencyCode()),
+        currencies.decimalsOf(from.getCurrencyCode()),
+        currencies.decimalsOf(to.getCurrencyCode()),
         LedgerDates.today(clock));
     return transactions.save(transaction);
   }
@@ -283,6 +311,10 @@ public class TestAccounts {
             type,
             Money.of(amount, account.getCurrencyCode()),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            currencies.decimalsOf(ledgerService.getLedger(ledgerId).baseCurrency()),
             date,
             accountId,
             categoryId,
@@ -297,6 +329,8 @@ public class TestAccounts {
         snapshotOf(account),
         toAccountId != null ? snapshotOf(accountOrThrow(ledgerId, toAccountId)) : null,
         snapshotOf(category),
+        currencies.decimalsOf(account.getCurrencyCode()),
+        currencies.decimalsOf(account.getCurrencyCode()),
         currencies.decimalsOf(account.getCurrencyCode()),
         LedgerDates.today(clock));
     return transactions.save(transaction);

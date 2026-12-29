@@ -166,7 +166,9 @@ public class FamilyService {
 
   /**
    * 修改家庭的名称和头像（FS-ACC-03 处理逻辑，FAM-I17 到 I19）：先锁家庭的行再判角色（不是管理员 403）， 规则和创建的相同（聚合的 {@code change}
-   * 再断言一遍）。家庭账本的名称跟着创建时取的，这里不改它（FAM-I17）。
+   * 再断言一遍）。家庭账本的名称随家庭改名（需求第 7 条，F-005 的决策 16 把 FAM-I17 的旧结论翻转）： 在家庭保存之后调 {@code
+   * LedgerService.renameFamilyLedger}——排它锁在家庭行之后（账本行 {@code findForUpdate}， 设计 1.6
+   * 节的次序：家庭行在前、账本行在后），和保存家庭同一个事务、同一个时刻。
    *
    * @param userId 当前的用户
    * @param request 请求
@@ -178,8 +180,10 @@ public class FamilyService {
     Family family = families.findForUpdate(familyId).orElseThrow(() -> missingFamily(familyId));
     FamilyMembership myMembership = family.requireActiveMembership(userId);
     requireAdmin(myMembership);
-    family.change(request.name(), Optional.ofNullable(request.avatar()), Instant.now(clock));
+    Instant now = Instant.now(clock);
+    family.change(request.name(), Optional.ofNullable(request.avatar()), now);
     families.save(family);
+    ledgerService.renameFamilyLedger(familyId, request.name(), now);
     return toFamilyResponse(family, myMembership, familyLedgerIdOf(familyId));
   }
 

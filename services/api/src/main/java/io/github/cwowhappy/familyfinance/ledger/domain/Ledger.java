@@ -1,5 +1,11 @@
 package io.github.cwowhappy.familyfinance.ledger.domain;
 
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerSettingsException;
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.SetErrorCode;
+import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,7 +18,9 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -24,6 +32,8 @@ import java.util.stream.Collectors;
  *
  * <p>不变量（LGR-U02）：个人账本必须有归属用户、归属家庭为空，家庭账本相反（数据库的 CHECK 约束兜底，设计 3.2 节）； 本位币必须在启用的币种里。
  * 一个用户最多一个正常的个人账本、一个家庭最多一个正常的家庭账本（BR-02），由带条件的唯一索引保证。
+ *
+ * <p>修改的入口：{@code changeSettings} 改启用的币种（F-005 的设计 1.3 节；聚合只收结果值， 字典的核对、排它锁、编排和审计在账本设置的应用服务里）。
  *
  * <p>标识在构造时由应用生成（决策 13），主键由应用赋值，所以和 {@code User} 一样带一个瞬态的“是否已保存”标记， 仓储的实现据此选 persist 或 merge。
  */
@@ -39,6 +49,9 @@ public class Ledger {
 
   /** 默认的本位币和启用的币种：人民币（FS-ACC-02 第 1 步）。 */
   public static final String DEFAULT_BASE_CURRENCY = "CNY";
+
+  /** 名称的上限，和迁移的列宽一致（列 {@code varchar(20)}，V0006）。 */
+  private static final int NAME_MAX_CODE_POINTS = 20;
 
   @Id private UUID id;
 
@@ -210,11 +223,16 @@ public class Ledger {
     return baseCurrency;
   }
 
-  /** 启用的币种的代码（设计 2.2 节接口里的 enabledCurrencies）。返回的是只读副本。 */
+  /**
+   * 启用的币种的代码（设计 2.2 节接口里的 enabledCurrencies）。返回的是只读副本； 次序是聚合集合里的次序（已有的币种在先、新启用的追加在末尾， {@code
+   * changeSettings} 的口径），响应层的输出排序在账本设置的任务里钉死。
+   */
   public Set<String> getEnabledCurrencies() {
-    return enabledCurrencies.stream()
-        .map(EnabledCurrency::getCurrencyCode)
-        .collect(Collectors.toUnmodifiableSet());
+    Set<String> codes =
+        enabledCurrencies.stream()
+            .map(EnabledCurrency::getCurrencyCode)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    return Collections.unmodifiableSet(codes);
   }
 
   public LedgerStatus getStatus() {
@@ -242,6 +260,58 @@ public class Ledger {
     }
     status = LedgerStatus.DELETED;
     updatedAt = now;
+  }
+
+  /**
+   * 改账本设置（F-005 的设计 1.3 节；SET-U01 到 SET-U03）：只改启用的币种——传入的集合整体替换现有的， 集合里没有的 {@link EnabledCurrency}
+   * 从聚合移掉（{@code orphanRemoval = true} 随保存删行）， 新加的追加到集合末尾（保留原来的次序、已有的不重复加）；类型、名称、图标、归属、本位币、状态都不碰。
+   *
+   * <p>本位币不在传入的集合里时抛 {@link LedgerSettingsException}（挂 {@code SET_BASE_CURRENCY_NOT_ENABLED}）—— 判定按
+   * {@code checkBaseCurrencyIsEnabled} 的口径、在改任何字段之前（对象不变），但不复用它本身： 它抛的 {@code
+   * IllegalArgumentException} 会被 {@code GlobalExceptionHandler} 兜成 500， 这里要的是 422。字典的核对（{@code
+   * SET_CURRENCY_NOT_FOUND}）、排它锁、编排、审计和 {@code rename} 都在账本设置的应用服务里（F-005 的账本设置任务）。
+   *
+   * @param enabledCurrencies 启用的币种的代码，整体替换；必须含本位币
+   * @param now 修改的时刻，修改时间取它
+   */
+  public void changeSettings(Set<String> enabledCurrencies, Instant now) {
+    Objects.requireNonNull(enabledCurrencies, "启用的币种不能为空");
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (!enabledCurrencies.contains(baseCurrency)) {
+      throw new LedgerSettingsException(SetErrorCode.SET_BASE_CURRENCY_NOT_ENABLED, "本位币必须在启用的币种里");
+    }
+    this.enabledCurrencies.removeIf(
+        currency -> !enabledCurrencies.contains(currency.getCurrencyCode()));
+    Set<String> kept =
+        this.enabledCurrencies.stream()
+            .map(EnabledCurrency::getCurrencyCode)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    for (String currencyCode : enabledCurrencies) {
+      if (!kept.contains(currencyCode)) {
+        EnabledCurrency currency = new EnabledCurrency(UuidV7Generator.next(now), currencyCode);
+        currency.attachTo(this, now);
+        this.enabledCurrencies.add(currency);
+      }
+    }
+    this.updatedAt = now;
+  }
+
+  /**
+   * 改名称（F-005 的设计 1.3 节；决策 16；SET-U04）：家庭账本的名称随家庭改名用——{@code FamilyService.update} 在家庭保存之后经 {@code
+   * LedgerService.renameFamilyLedger} 调它（锁的次序是家庭行在前、账本行在后，设计 1.6 节）。
+   * 个人账本不开放改名不是聚合的规则（聚合不知道自己该不该改名），是“没有入口”： 设置的请求对象没有名称字段、{@code renameFamilyLedger} 只按家庭找账本。
+   *
+   * <p>名称核对照 {@code Category.checkName} 的写法：去掉首尾空白后非空、不超过 20 个字（列 {@code varchar(20)}，V0006）；
+   * 核对不过时抛 {@code DomainException}（挂 {@code VALIDATION_FAILED}，明细 {@code name}/{@code
+   * NOT_BLANK}、{@code SIZE}），对象不变； 通过时 {@code name}、{@code updatedAt} 改，其余不碰。
+   *
+   * @param name 新名称，去掉首尾空白后非空、最多 20 个码点
+   * @param now 修改的时刻，修改时间取它
+   */
+  public void rename(String name, Instant now) {
+    Objects.requireNonNull(now, "当前时间不能为空");
+    this.name = checkName(name);
+    this.updatedAt = now;
   }
 
   /** 创建人，系统生成的示例账本为空。 */
@@ -296,5 +366,24 @@ public class Ledger {
     if (!enabled) {
       throw new IllegalArgumentException("本位币必须在启用的币种里");
     }
+  }
+
+  /** 核对名称：去掉首尾空白后 1 到 20 个字（列 varchar(20)，V0006；接口边缘还有 Bean Validation 兜着，这里再拦一遍）。 */
+  private static String checkName(String name) {
+    Objects.requireNonNull(name, "名称不能为空");
+    String trimmed = name.trim();
+    if (trimmed.isBlank()) {
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          "名称不能为空",
+          List.of(new ErrorDetail("name", "NOT_BLANK", "名称不能为空")));
+    }
+    if (trimmed.codePointCount(0, trimmed.length()) > NAME_MAX_CODE_POINTS) {
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          "名称最多 20 个字",
+          List.of(new ErrorDetail("name", "SIZE", "名称最多 20 个字")));
+    }
+    return trimmed;
   }
 }

@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
@@ -201,6 +202,10 @@ class TransactionsBulkUpdateTest extends AbstractIntegrationTest {
             TransactionType.EXPENSE,
             Money.of(amount, "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             date,
             accountId,
             categoryId,
@@ -220,6 +225,12 @@ class TransactionsBulkUpdateTest extends AbstractIntegrationTest {
             ledgerId,
             Money.of(amount, "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of(amount, "CNY"),
+            BigDecimal.ONE,
+            2,
             date,
             from,
             to,

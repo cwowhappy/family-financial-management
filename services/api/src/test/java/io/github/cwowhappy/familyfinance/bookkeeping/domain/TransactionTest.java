@@ -1,6 +1,8 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
@@ -64,6 +66,10 @@ class TransactionTest {
         TransactionType.EXPENSE,
         Money.of("12.50", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
         CATEGORY_FOOD,
@@ -82,6 +88,10 @@ class TransactionTest {
         TransactionType.INCOME,
         Money.of("500", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
         CATEGORY_SALARY,
@@ -130,6 +140,10 @@ class TransactionTest {
             TransactionType.INCOME,
             Money.of("500", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             CATEGORY_LEND_RECOVER,
@@ -159,6 +173,10 @@ class TransactionTest {
             TransactionType.EXPENSE,
             Money.of(amount, "CNY"),
             new BigDecimal(exchangeRate),
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -183,6 +201,407 @@ class TransactionTest {
         arguments("12.50 × 1.005", "12.50", "1.005", "12.56"),
         arguments("0.01 × 1.005", "0.01", "1.005", "0.01"),
         arguments("12.34 × 1.333", "12.34", "1.333", "16.45"));
+  }
+
+  @Test
+  @DisplayName("外币消费记一笔：原币金额、汇率、实扣金额和汇率来源都原样保存，本位币金额 = 实扣 × 账户币种→本位币（FX-U01）")
+  void recordForeignCurrencyExpenseKeepsSettledAmountAndRateSource() {
+    // FX-U01（需求 23、24；决策 05；设计 1.4.1 节）：实扣非空时 base_amount = settled × settledToBaseRate
+    // （账户币种→本位币的汇率由应用服务取好传入，这里是 1——账户 B 就是本位币账户），不再等于 amount × exchange_rate
+    Transaction auto =
+        Transaction.record(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            TransactionType.EXPENSE,
+            Money.of("100.00", "USD"),
+            new BigDecimal("7.20"),
+            ExchangeRateSource.AUTO,
+            Money.of("720.00", "CNY"),
+            BigDecimal.ONE,
+            2,
+            LocalDate.of(2026, 12, 29),
+            ACCOUNT_B,
+            CATEGORY_FOOD,
+            false,
+            null,
+            null,
+            ZHANG,
+            T0);
+    assertThat(auto.getAmount().compareTo(Money.of("100.00", "USD"))).isZero();
+    assertThat(auto.getExchangeRate()).isEqualByComparingTo("7.20");
+    assertThat(auto.getSettledAmount())
+        .hasValueSatisfying(v -> assertThat(v).isEqualByComparingTo("720.00"));
+    assertThat(auto.getBaseAmount()).isEqualByComparingTo("720.00");
+    assertThat(auto.getExchangeRateSource()).isEqualTo(ExchangeRateSource.AUTO);
+    assertThat(auto.getRelatedTransactionId()).as("record 建出来的行没有关联交易").isEmpty();
+
+    Transaction manual =
+        Transaction.record(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            TransactionType.EXPENSE,
+            Money.of("100.00", "USD"),
+            new BigDecimal("7.25"),
+            ExchangeRateSource.MANUAL,
+            Money.of("725.00", "CNY"),
+            BigDecimal.ONE,
+            2,
+            LocalDate.of(2026, 12, 29),
+            ACCOUNT_B,
+            CATEGORY_FOOD,
+            false,
+            null,
+            null,
+            ZHANG,
+            T0);
+    assertThat(manual.getExchangeRateSource()).isEqualTo(ExchangeRateSource.MANUAL);
+    assertThat(manual.getExchangeRate()).isEqualByComparingTo("7.25");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("applyAmountBranches")
+  @DisplayName("applyAmount 的分支：有实扣按实扣折本位币、没有按金额 × 汇率，都按本位币的小数位舍入（FX-U02）")
+  void applyAmountFollowsBranches(
+      String description,
+      String amount,
+      String exchangeRate,
+      String settledAmount,
+      int baseCurrencyDecimals,
+      String expectedBaseAmount) {
+    // FX-U02（需求 24；决策 05、09；设计 1.4.1 节）：折算的小数位不再写死两位，由调用方按本位币的小数位传入
+    Transaction transaction =
+        Transaction.record(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            TransactionType.EXPENSE,
+            Money.of(amount, "USD"),
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            settledAmount == null ? null : Money.of(settledAmount, "CNY"),
+            settledAmount == null ? null : BigDecimal.ONE,
+            baseCurrencyDecimals,
+            LocalDate.of(2026, 12, 29),
+            ACCOUNT_B,
+            CATEGORY_FOOD,
+            false,
+            null,
+            null,
+            ZHANG,
+            T0);
+
+    assertThat(transaction.getBaseAmount())
+        .as(description)
+        .isEqualByComparingTo(expectedBaseAmount);
+  }
+
+  static Stream<Arguments> applyAmountBranches() {
+    return Stream.of(
+        arguments("同币种无实扣：100 × 1 = 100.00", "100", "1", null, 2, "100.00"),
+        arguments("有实扣按实扣算：720.50 × 1 = 720.50", "100", "1", "720.50", 2, "720.50"),
+        arguments("实扣按 0 位小数的本位币舍入：720.50 → 721", "100", "1", "720.50", 0, "721"),
+        arguments("无实扣按金额 × 汇率算，0 位下舍入：100.50 × 1 → 101", "100.50", "1", null, 0, "101"));
+  }
+
+  @Test
+  @DisplayName("转账两腿各算进本位币金额：base_amount = 金额 × 汇率、to_base_amount = 转入金额 × 转入腿汇率（FX-U02）")
+  void transferComputesBaseAmountsForBothLegs() {
+    // FX-U02（设计 1.4.1 节）：transfer 的 exchangeRate 是“本行金额的币种→本位币”，表单上那条转出→转入在 conversionRate；
+    // toExchangeRate 是转入币种→本位币
+    Transaction transaction =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "JPY",
+            Money.of("1000", "JPY"),
+            new BigDecimal("0.048"),
+            2,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            null,
+            null,
+            ZHANG,
+            T0);
+
+    assertThat(transaction.getBaseAmount()).isEqualByComparingTo("100.00");
+    assertThat(transaction.getToBaseAmount())
+        .hasValueSatisfying(v -> assertThat(v).isEqualByComparingTo("48.00"));
+    assertThat(transaction.getToCurrency()).contains("JPY");
+    assertThat(transaction.getToAmount())
+        .hasValueSatisfying(v -> assertThat(v).isEqualByComparingTo("1000"));
+    assertThat(transaction.getConversionRate())
+        .hasValueSatisfying(v -> assertThat(v).isEqualByComparingTo("1"));
+    assertThat(transaction.getSettledAmount()).as("转账行没有实扣金额").isEmpty();
+    assertThat(transaction.getRelatedTransactionId()).as("transfer 建出来的行没有关联交易").isEmpty();
+  }
+
+  @Test
+  @DisplayName("转账两腿的补全：同币种 to_currency = 币种、to_amount = 金额、两条汇率都是 1；跨币种两腿各按本位币的小数位舍入（TRF-U02）")
+  void transferCompletesBothLegsAndRoundsEachBaseAmount() {
+    // TRF-U02（需求 32；决策 05；设计 1.4.1、1.4.5 节）：同币种的补全值照 Task 3 的等价值；跨币种的转出腿
+    // 100.00 × 1 = 100.00，转入腿 13.89 × 7.20 = 100.008 → 100.01（两腿各按本位币的小数位 HALF_UP）
+    Transaction sameCurrency =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            null,
+            null,
+            ZHANG,
+            T0);
+
+    assertThat(sameCurrency.getToCurrency()).as("同币种：to_currency = 币种").contains("CNY");
+    assertThat(sameCurrency.getToAmount())
+        .hasValueSatisfying(
+            v -> assertThat(v).as("同币种：to_amount = 金额").isEqualByComparingTo("100"));
+    assertThat(sameCurrency.getConversionRate())
+        .hasValueSatisfying(
+            v -> assertThat(v).as("同币种：conversion_rate 1").isEqualByComparingTo("1"));
+    assertThat(sameCurrency.getToExchangeRate())
+        .hasValueSatisfying(v ->
+            assertThat(v)
+                .as("同币种：to_exchange_rate = exchange_rate")
+                .isEqualByComparingTo(sameCurrency.getExchangeRate()));
+    assertThat(sameCurrency.getBaseAmount()).isEqualByComparingTo("100.00");
+    assertThat(sameCurrency.getToBaseAmount())
+        .hasValueSatisfying(v -> assertThat(v).isEqualByComparingTo("100.00"));
+
+    Transaction crossCurrency =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100.00", "CNY"),
+            BigDecimal.ONE,
+            new BigDecimal("0.138889"),
+            ExchangeRateSource.AUTO,
+            "USD",
+            Money.of("13.89", "USD"),
+            new BigDecimal("7.20"),
+            2,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            null,
+            null,
+            ZHANG,
+            T0);
+
+    assertThat(crossCurrency.getBaseAmount())
+        .as("转出腿：100.00 × 1 = 100.00")
+        .isEqualByComparingTo("100.00");
+    assertThat(crossCurrency.getToBaseAmount())
+        .hasValueSatisfying(v ->
+            assertThat(v).as("转入腿：13.89 × 7.20 = 100.008 → 100.01").isEqualByComparingTo("100.01"));
+  }
+
+  @Test
+  @DisplayName("实扣金额和“实扣→本位币”的汇率只给一个：抛 NullPointerException，调用方的程序错误（FX-U01）")
+  void settledAmountAndSettledToBaseRateMustComeTogether() {
+    // FX-U01（设计 1.4.1 节）：settledAmount 非空时 settledToBaseRate 必填，为空时必须也是空
+    assertThatNullPointerException()
+        .isThrownBy(() ->
+            Transaction.record(
+                UUID.randomUUID(),
+                LEDGER_ID,
+                TransactionType.EXPENSE,
+                Money.of("100.00", "USD"),
+                new BigDecimal("7.20"),
+                ExchangeRateSource.AUTO,
+                Money.of("720.00", "CNY"),
+                null,
+                2,
+                LocalDate.of(2026, 12, 29),
+                ACCOUNT_B,
+                CATEGORY_FOOD,
+                false,
+                null,
+                null,
+                ZHANG,
+                T0));
+    assertThatNullPointerException()
+        .isThrownBy(() ->
+            Transaction.record(
+                UUID.randomUUID(),
+                LEDGER_ID,
+                TransactionType.EXPENSE,
+                Money.of("100.00", "USD"),
+                new BigDecimal("7.20"),
+                ExchangeRateSource.AUTO,
+                null,
+                BigDecimal.ONE,
+                2,
+                LocalDate.of(2026, 12, 29),
+                ACCOUNT_B,
+                CATEGORY_FOOD,
+                false,
+                null,
+                null,
+                ZHANG,
+                T0));
+  }
+
+  @Test
+  @DisplayName("汇兑损益行：来源 FX_GAIN_LOSS、汇率 1、来源自动、relatedTransactionId 是传入的值，本位币金额按本位币小数位（FX-U02）")
+  void recordExchangeGainLossBuildsTheLinkedRow() {
+    // 设计 1.4.5 节（决策 06）：只有这个工厂写 relatedTransactionId；type 只能是收入或支出，传转账是调用方的程序错误
+    UUID transferId = UUID.randomUUID();
+    Transaction transaction =
+        Transaction.recordExchangeGainLoss(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            TransactionType.EXPENSE,
+            Money.of("0.5", "CNY"),
+            LocalDate.of(2026, 12, 20),
+            2,
+            CATEGORY_FOOD,
+            ACCOUNT_B,
+            transferId,
+            null,
+            T0);
+
+    assertThat(transaction.getType()).isEqualTo(TransactionType.EXPENSE);
+    assertThat(transaction.getAmount().compareTo(Money.of("0.5", "CNY"))).isZero();
+    assertThat(transaction.getExchangeRate()).isEqualByComparingTo("1");
+    assertThat(transaction.getExchangeRateSource()).isEqualTo(ExchangeRateSource.AUTO);
+    assertThat(transaction.getSource()).isEqualTo(TransactionSource.FX_GAIN_LOSS);
+    assertThat(transaction.getRelatedTransactionId()).contains(transferId);
+    assertThat(transaction.getBaseAmount()).isEqualByComparingTo("0.50");
+    assertThat(transaction.getCategoryId()).contains(CATEGORY_FOOD);
+    assertThat(transaction.getAccountId()).isEqualTo(ACCOUNT_B);
+    assertThatNullPointerException()
+        .as("汇兑损益行传转账类型是调用方的程序错误")
+        .isThrownBy(() ->
+            Transaction.recordExchangeGainLoss(
+                UUID.randomUUID(),
+                LEDGER_ID,
+                TransactionType.TRANSFER,
+                Money.of("0.5", "CNY"),
+                LocalDate.of(2026, 12, 20),
+                2,
+                CATEGORY_FOOD,
+                ACCOUNT_B,
+                transferId,
+                null,
+                T0));
+    assertThatNullPointerException()
+        .as("汇兑损益行传空类型同样是调用方的程序错误")
+        .isThrownBy(() ->
+            Transaction.recordExchangeGainLoss(
+                UUID.randomUUID(),
+                LEDGER_ID,
+                null,
+                Money.of("0.5", "CNY"),
+                LocalDate.of(2026, 12, 20),
+                2,
+                CATEGORY_FOOD,
+                ACCOUNT_B,
+                transferId,
+                null,
+                T0));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("transferLegValuesOnAnExpenseChange")
+  @DisplayName("change 给收入支出带了转账转入腿的值：抛 NullPointerException，调用方的程序错误")
+  void changeRejectsTransferLegValuesOnAnExpense(
+      String description,
+      String toCurrency,
+      Money toAmount,
+      BigDecimal toExchangeRate,
+      BigDecimal conversionRate) {
+    // 设计 1.4.1 节（ck_transactions_by_type 要求收入支出行两腿全空）：聚合是最后一道，带了就是程序错误
+    assertThatNullPointerException()
+        .isThrownBy(() ->
+            lunchExpense()
+                .change(
+                    TransactionType.EXPENSE,
+                    Money.of("15", "CNY"),
+                    BigDecimal.ONE,
+                    ExchangeRateSource.AUTO,
+                    null,
+                    null,
+                    2,
+                    LocalDate.of(2026, 12, 21),
+                    ACCOUNT_B,
+                    null,
+                    toCurrency,
+                    toAmount,
+                    toExchangeRate,
+                    conversionRate,
+                    CATEGORY_TRANSPORT,
+                    false,
+                    null,
+                    "晚饭",
+                    T1));
+  }
+
+  static Stream<Arguments> transferLegValuesOnAnExpenseChange() {
+    return Stream.of(
+        arguments("带转入腿的币种", "JPY", null, null, null),
+        arguments("带转入金额", null, Money.of("1000", "JPY"), null, null),
+        arguments("带转入腿的汇率", null, null, new BigDecimal("0.048"), null),
+        arguments("带转出→转入的汇率", null, null, null, BigDecimal.ONE));
+  }
+
+  @Test
+  @DisplayName("change 给转账带了实扣金额：抛 NullPointerException，调用方的程序错误")
+  void changeRejectsSettledAmountOnATransfer() {
+    // 设计 1.4.1 节（ck_transactions_by_type 要求转账行 settled_amount 为空）：聚合是最后一道
+    Transaction transferred =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            null,
+            null,
+            ZHANG,
+            T0);
+    assertThatNullPointerException()
+        .isThrownBy(() ->
+            transferred.change(
+                TransactionType.TRANSFER,
+                Money.of("100", "CNY"),
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                Money.of("100", "CNY"),
+                BigDecimal.ONE,
+                2,
+                LocalDate.of(2026, 12, 20),
+                ACCOUNT_A,
+                ACCOUNT_B,
+                "CNY",
+                Money.of("100", "CNY"),
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                null,
+                false,
+                null,
+                null,
+                T1));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -237,6 +656,10 @@ class TransactionTest {
                         TransactionType.EXPENSE,
                         Money.of("12.50", "CNY"),
                         BigDecimal.ONE,
+                        ExchangeRateSource.AUTO,
+                        null,
+                        null,
+                        2,
                         LocalDate.of(2026, 12, 20),
                         ACCOUNT_A,
                         null,
@@ -257,6 +680,10 @@ class TransactionTest {
         TransactionType.EXPENSE,
         amount,
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         transactionDate,
         accountId,
         CATEGORY_FOOD,
@@ -277,6 +704,12 @@ class TransactionTest {
             LEDGER_ID,
             Money.of("100", "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             ACCOUNT_B,
@@ -306,6 +739,12 @@ class TransactionTest {
                 LEDGER_ID,
                 Money.of("100", "CNY"),
                 BigDecimal.ONE,
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                "CNY",
+                Money.of("100", "CNY"),
+                BigDecimal.ONE,
+                2,
                 LocalDate.of(2026, 12, 20),
                 ACCOUNT_A,
                 ACCOUNT_A,
@@ -320,6 +759,115 @@ class TransactionTest {
   }
 
   @Test
+  @DisplayName("record 传转账类型是调用方的程序错误：抛 IllegalArgumentException")
+  void recordRejectsTransferType() {
+    // 设计 1.3 节（工厂各自只收自己类型的字段）：转账用 transfer，record 传 TRANSFER 是程序错误
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            Transaction.record(
+                UUID.randomUUID(),
+                LEDGER_ID,
+                TransactionType.TRANSFER,
+                Money.of("100", "CNY"),
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
+                LocalDate.of(2026, 12, 20),
+                ACCOUNT_A,
+                CATEGORY_FOOD,
+                false,
+                null,
+                null,
+                ZHANG,
+                T0));
+  }
+
+  @Test
+  @DisplayName("change 传了类型用不到的引用：VALIDATION_FAILED 拦下（UNEXPECTED，聚合兜底的同一规则）")
+  void changeRejectsReferencesOfTheWrongType() {
+    // 设计 2.2 节（请求体按类型有字段集；聚合的 checkUnexpected 是同一规则的兜底）：转账带分类、支出带转入账户
+    Transaction transferred =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER_ID,
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
+            LocalDate.of(2026, 12, 20),
+            ACCOUNT_A,
+            ACCOUNT_B,
+            null,
+            null,
+            ZHANG,
+            T0);
+    assertThatThrownBy(() ->
+            transferred.change(
+                TransactionType.TRANSFER,
+                Money.of("100", "CNY"),
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
+                LocalDate.of(2026, 12, 20),
+                ACCOUNT_A,
+                ACCOUNT_B,
+                "CNY",
+                Money.of("100", "CNY"),
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                CATEGORY_FOOD,
+                false,
+                null,
+                null,
+                T1))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            thrown -> {
+              assertThat(thrown.getErrorCode()).isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+              assertThat(thrown.getDetails().get(0).field()).isEqualTo("categoryId");
+              assertThat(thrown.getDetails().get(0).code()).isEqualTo("UNEXPECTED");
+            });
+
+    assertThatThrownBy(() ->
+            lunchExpense()
+                .change(
+                    TransactionType.EXPENSE,
+                    Money.of("15", "CNY"),
+                    BigDecimal.ONE,
+                    ExchangeRateSource.AUTO,
+                    null,
+                    null,
+                    2,
+                    LocalDate.of(2026, 12, 21),
+                    ACCOUNT_B,
+                    ACCOUNT_A,
+                    null,
+                    null,
+                    null,
+                    null,
+                    CATEGORY_TRANSPORT,
+                    false,
+                    null,
+                    "晚饭",
+                    T1))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            thrown -> {
+              assertThat(thrown.getErrorCode()).isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+              assertThat(thrown.getDetails().get(0).field()).isEqualTo("toAccountId");
+              assertThat(thrown.getDetails().get(0).code()).isEqualTo("UNEXPECTED");
+            });
+  }
+
+  @Test
   @DisplayName("编辑按传入的值改金额、账户、分类、日期和备注；类型不能改")
   void changeAppliesValuesButKeepsType() {
     // TXN-U07（FS-TXN-06 处理逻辑第 1、2 步；TXN-R03；验收 40）：改成收入抛 TXN_TYPE_IMMUTABLE，对象不变
@@ -329,8 +877,16 @@ class TransactionTest {
         TransactionType.EXPENSE,
         Money.of("15", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 21),
         ACCOUNT_B,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_TRANSPORT,
         false,
@@ -353,8 +909,16 @@ class TransactionTest {
                 TransactionType.INCOME,
                 Money.of("15", "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 LocalDate.of(2026, 12, 21),
                 ACCOUNT_B,
+                null,
+                null,
+                null,
+                null,
                 null,
                 CATEGORY_TRANSPORT,
                 false,
@@ -382,8 +946,16 @@ class TransactionTest {
         TransactionType.INCOME,
         Money.of("500", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_LEND_RECOVER,
         true,
@@ -397,8 +969,16 @@ class TransactionTest {
         TransactionType.INCOME,
         Money.of("500", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 20),
         ACCOUNT_A,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_SALARY,
         false,
@@ -439,6 +1019,10 @@ class TransactionTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -453,6 +1037,12 @@ class TransactionTest {
             LEDGER_ID,
             Money.of("100", "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("100", "CNY"),
+            BigDecimal.ONE,
+            2,
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             ACCOUNT_B,
@@ -465,8 +1055,16 @@ class TransactionTest {
         TransactionType.EXPENSE,
         Money.of("15", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 21),
         ACCOUNT_B,
+        null,
+        null,
+        null,
+        null,
         null,
         CATEGORY_TRANSPORT,
         false,
@@ -485,6 +1083,10 @@ class TransactionTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 20),
             ACCOUNT_A,
             CATEGORY_FOOD,
@@ -508,8 +1110,16 @@ class TransactionTest {
                 TransactionType.EXPENSE,
                 Money.of("15", "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 LocalDate.of(2026, 12, 21),
                 ACCOUNT_B,
+                null,
+                null,
+                null,
+                null,
                 null,
                 CATEGORY_TRANSPORT,
                 false,

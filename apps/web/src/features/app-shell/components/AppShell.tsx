@@ -20,6 +20,7 @@ const NAV_ITEMS = [
   { href: "/transactions", label: "流水" },
   { href: "/accounts", label: "账户" },
   { href: "/settings/categories", label: "分类与标签" },
+  { href: "/settings/ledger", label: "账本设置" },
   { href: "/family", label: "家庭" },
   { href: "/settings/account", label: "设置" },
 ];

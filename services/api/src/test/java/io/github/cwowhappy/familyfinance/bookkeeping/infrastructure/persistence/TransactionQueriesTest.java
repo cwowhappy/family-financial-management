@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RecordedRefs;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
@@ -455,6 +456,85 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
     assertThat(none.items()).isEmpty();
   }
 
+  @Test
+  @DisplayName("损益行不进余额、外币消费按实扣进余额（BAL-D01）")
+  void fxRowIsExcludedFromBalanceAndForeignExpenseCountsSettledAmount() {
+    // BAL-D01（需求 23、34、45；BR-06；设计 1.4.4 节）：账户 C 期初 500、一笔转入 13.89、一条指向它的损益行
+    // （收入 0.01、source FX_GAIN_LOSS、挂 C）——损益的 0.01 被排除（sumByAccountSide 的 source <> FX_GAIN_LOSS；
+    // sumByToAccount 本来就进不来损益行，它的 to_account_id 是空）；账户 A：一笔外币消费实扣 721.00（amount 100 USD）
+    UUID ledgerP = newLedger();
+    UUID accountA = UUID.randomUUID();
+    UUID accountB = UUID.randomUUID();
+    UUID accountC = UUID.randomUUID();
+    UUID expenseCategory = insertCategory(UUID.randomUUID(), ledgerP, "EXPENSE");
+    insertAccount(accountA, ledgerP, "0");
+    insertAccount(accountB, ledgerP, "0");
+    insertAccount(accountC, ledgerP, "500");
+
+    Transaction transfer =
+        saveTransaction(
+            ledgerP,
+            TransactionType.TRANSFER,
+            "13.89",
+            LocalDate.of(2026, 12, 18),
+            T2,
+            accountB,
+            accountC,
+            null,
+            null);
+    Transaction fxRow =
+        Transaction.recordExchangeGainLoss(
+            UUID.randomUUID(),
+            ledgerP,
+            TransactionType.INCOME,
+            Money.of("0.01", "CNY"),
+            LocalDate.of(2026, 12, 18),
+            2,
+            expenseCategory,
+            accountC,
+            transfer.getId(),
+            null,
+            T3);
+    transactionRepository.save(fxRow);
+    // 账户 A 的外币消费：amount 100（美元，交易币种）、settled 721.00（人民币，账户币种就是本位币）
+    Transaction foreignExpense =
+        Transaction.record(
+            UUID.randomUUID(),
+            ledgerP,
+            TransactionType.EXPENSE,
+            Money.of("100", "USD"),
+            new BigDecimal("7.20"),
+            ExchangeRateSource.AUTO,
+            Money.of("721.00", "CNY"),
+            BigDecimal.ONE,
+            2,
+            LocalDate.of(2026, 12, 20),
+            accountA,
+            expenseCategory,
+            false,
+            null,
+            null,
+            null,
+            T4);
+    transactionRepository.save(foreignExpense);
+
+    Map<UUID, TransactionSums> sums =
+        transactionRepository.summarizeByAccount(ledgerP, List.of(accountA, accountC));
+    TransactionSums sumsC = sums.get(accountC);
+    assertThat(sumsC.income()).as("损益行的 0.01 被排除").isEqualByComparingTo("0");
+    assertThat(sumsC.expense()).isEqualByComparingTo("0");
+    assertThat(sumsC.transferOut()).isEqualByComparingTo("0");
+    assertThat(sumsC.transferIn()).as("转入的 13.89 计转入项").isEqualByComparingTo("13.89");
+    TransactionSums sumsA = sums.get(accountA);
+    assertThat(sumsA.expense())
+        .as("外币消费按实扣进余额（coalesce(settled_amount, amount)），不是 100.00")
+        .isEqualByComparingTo("721.00");
+
+    // 余额（照 BR-06 拼）：C = 500 + 13.89 = 513.89（损益不重复计入）
+    Account loadedC = accountRepository.findById(ledgerP, accountC).orElseThrow();
+    assertThat(balanceService.cashBalance(loadedC, sumsC)).isEqualByComparingTo("513.89");
+  }
+
   /** 不筛任何条件的查找条件（F-003 的 search 用）。 */
   private static TransactionFilter noFilter() {
     return TransactionFilter.of(null, null, null, null, null, null, null, null, null, null);
@@ -579,6 +659,12 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 ledgerId,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                "CNY",
+                Money.of(amount, "CNY"),
+                BigDecimal.ONE,
+                2,
                 date,
                 accountId,
                 toAccountId,
@@ -592,6 +678,10 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 type,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 date,
                 accountId,
                 categoryId,

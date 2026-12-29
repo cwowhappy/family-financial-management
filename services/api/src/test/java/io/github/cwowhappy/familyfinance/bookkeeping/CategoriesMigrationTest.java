@@ -107,7 +107,8 @@ class CategoriesMigrationTest extends AbstractIntegrationTest {
   void foreignKeyColumnsAreIndexed() {
     // 数据库规范 6.1：外键的列要有索引。ledger_id 由 ix_categories_ledger_id 覆盖，复合外键
     // (parent_id, ledger_id) 由 ix_categories_parent_id_ledger_id 覆盖（按父分类查子分类也用它），
-    // created_by 由 ix_categories_created_by 覆盖；UNIQUE (id, ledger_id) 是复合外键的引用目标
+    // created_by 由 ix_categories_created_by 覆盖；template_id 由 ix_categories_template_id 覆盖
+    // （F-005 的 V0019：系统代建的行按链接找分类）；UNIQUE (id, ledger_id) 是复合外键的引用目标
     List<Map<String, Object>> rows =
         jdbcTemplate.queryForList(
             "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()"
@@ -124,6 +125,7 @@ class CategoriesMigrationTest extends AbstractIntegrationTest {
             "ix_categories_ledger_id",
             "ix_categories_parent_id_ledger_id",
             "ix_categories_created_by",
+            "ix_categories_template_id",
             "ux_categories_ledger_id_type_parent_id_name");
   }
 

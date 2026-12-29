@@ -19,7 +19,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 审计日志的动作约束（迁移 V0015 放宽后的 {@code ck_audit_logs_action}）。用例是 FAM-D12，见 test-cases/家庭.md。
+ * 审计日志的动作约束（迁移 V0015、V0020 先后放宽后的 {@code ck_audit_logs_action}）。用例是 FAM-D12（见 test-cases/家庭.md）和
+ * SET-D01 的前半（F-005 的 V0020 加 {@code LEDGER_SETTINGS_CHANGED}，见
+ * features/F-005-multi-currency/test-cases/账本设置.md； {@code detail} 列由 {@code expected-columns.csv}
+ * 钉）。
  *
  * <p>约束直接用 JDBC 插行来验（照 {@code TagsMigrationTest} 的做法，绕过领域层，约束本身就是最后一道）： 动作的取值写成字符串，钉住迁移里的 CHECK 和
  * {@code AuditAction} 的声明一致。服务的上下文能启动，本身就说明实体和迁移对得上（{@code ddl-auto: validate}）。
@@ -28,7 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @IntegrationTest
 class AuditActionsMigrationTest extends AbstractIntegrationTest {
 
-  /** 迁移 V0015 之后的十个合法动作（设计 3.2 节的 V0015，次序照 {@code AuditAction} 的声明次序）。 */
+  /** 迁移 V0020 之后的十一个合法动作（设计 3.2 节的 V0020，次序照 {@code AuditAction} 的声明次序）。 */
   private static final List<String> LEGAL_ACTIONS =
       List.of(
           "LOGIN_SUCCESS",
@@ -40,15 +43,16 @@ class AuditActionsMigrationTest extends AbstractIntegrationTest {
           "FAMILY_MEMBER_JOINED",
           "FAMILY_MEMBER_REMOVED",
           "FAMILY_ADMIN_TRANSFERRED",
-          "FAMILY_DISSOLVED");
+          "FAMILY_DISSOLVED",
+          "LEDGER_SETTINGS_CHANGED");
 
   @Autowired private Clock clock;
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
   @Test
-  @DisplayName("审计日志的十个合法动作各插一条都成功，别的动作被 ck_audit_logs_action 拒绝（FAM-D12）")
-  void tenLegalActionsAreAcceptedAndAnythingElseIsRejected() {
+  @DisplayName("审计日志的十一个合法动作各插一条都成功，别的动作被 ck_audit_logs_action 拒绝（FAM-D12、SET-D01）")
+  void legalActionsAreAcceptedAndAnythingElseIsRejected() {
     // FAM-D12（决策 11）：行数按本用例的用户标识计数，别的用例留下的行不进来，也不用清整张表
     UUID userId = newUser();
     for (String action : LEGAL_ACTIONS) {
@@ -67,7 +71,7 @@ class AuditActionsMigrationTest extends AbstractIntegrationTest {
             "SELECT count(*) FROM audit_logs WHERE user_id = ?::uuid",
             Integer.class,
             userId.toString());
-    assertThat(insertedRows).isEqualTo(10);
+    assertThat(insertedRows).isEqualTo(11);
   }
 
   /**

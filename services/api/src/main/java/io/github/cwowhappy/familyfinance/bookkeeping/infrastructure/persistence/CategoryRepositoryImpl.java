@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryStatus;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -85,6 +86,17 @@ class CategoryRepositoryImpl implements CategoryRepository {
   @Override
   public Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id) {
     return jpa.findByLedgerIdAndId(ledgerId, id);
+  }
+
+  @Override
+  public Optional<Category> findByLedgerIdAndTemplateId(UUID ledgerId, UUID templateId) {
+    return jpa.findByLedgerIdAndTemplateId(ledgerId, templateId);
+  }
+
+  @Override
+  public Optional<Category> findTopLevelByLedgerIdAndTypeAndName(
+      UUID ledgerId, CategoryType type, String name) {
+    return jpa.findTopLevelByLedgerIdAndTypeAndName(ledgerId, type, name);
   }
 
   @Override

@@ -7,6 +7,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
@@ -548,8 +549,10 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
   // ---------------------------------------------------------------- FAM-I17 到 I19：修改家庭
 
   @Test
-  @DisplayName("管理员修改名称和头像：200，变了；家庭账本的名称不变（FAM-I17）")
-  void updateChangesFamilyButNotLedgerName() throws Exception {
+  @DisplayName("管理员修改名称和头像：200，变了；家庭账本的名称随家庭改名（FAM-I17 随 F-005 的需求第 7 条改为联动）")
+  void updateAlsoRenamesFamilyLedger() throws Exception {
+    // FAM-I17（F-005 决策 16）：家庭账本的名称始终等于家庭的名称——家庭改名之后 GET /ledgers/{P} 的 name 是新名称
+    // （旧断言“家庭账本的名称不变”随改名联动翻转，见 features/F-005-multi-currency/test-cases/README.md 第 3 章）
     TestAccounts.TestAccount zhang = testAccounts.create("famu" + suffix());
     UUID familyId = testFamilies.createFamily(zhang.userId(), "张家");
     testFamilies.createFamilyLedger(familyId, "张家", zhang.userId());
@@ -568,7 +571,7 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(items)
         .filteredOn(item -> "FAMILY".equals(item.get("type")))
         .extracting(item -> item.get("name"))
-        .containsExactly("张家");
+        .containsExactly("新张家");
   }
 
   @Test
@@ -1249,6 +1252,10 @@ class FamilyEndpointsIntegrationTest extends AbstractIntegrationTest {
                 TransactionType.EXPENSE,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 DEC_20,
                 accountId,
                 categoryId,

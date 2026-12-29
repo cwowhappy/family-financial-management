@@ -21,6 +21,13 @@ public interface TransactionRepository {
   Optional<Transaction> findByLedgerIdAndId(UUID ledgerId, UUID transactionId);
 
   /**
+   * 按转账找它名下还没删除的汇兑损益行（编辑、删除转账时的联动，F-005 设计 1.4.5 节；GR-20）： 只返回没删除的（{@code deleted_at}
+   * 为空）——逻辑删除过的损益行 可能不止一条，都被过滤掉； 没删除的至多一条（联动保证：异向是删旧建新，差额 0 是删），取不到就当没有。
+   */
+  Optional<Transaction> findByLedgerIdAndRelatedTransactionId(
+      UUID ledgerId, UUID relatedTransactionId);
+
+  /**
    * 这个账户上有没有交易（ACT-R01、ACT-R02：有没有交易决定币种和类型能不能改）： 转出或转入都算（“记到这个账户的交易”，转账是两个账户）， 含已删除但还没清除的——这些交易在
    * M5 可以恢复，恢复后币种必须还对得上（全局约束的“已删除的交易”一条）。
    */

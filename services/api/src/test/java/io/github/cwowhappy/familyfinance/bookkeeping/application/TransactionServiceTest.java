@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -27,6 +28,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateView;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.IdempotencyGateway;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RequestFingerprint;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.StoredResponse;
@@ -34,12 +36,18 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPage;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionException;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.FxSettlementDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
+import io.github.cwowhappy.familyfinance.currency.application.ExchangeRateQueryService;
+import io.github.cwowhappy.familyfinance.currency.application.RateBasis;
+import io.github.cwowhappy.familyfinance.currency.application.ResolvedRate;
+import io.github.cwowhappy.familyfinance.currency.application.dto.CurrencyResponse;
 import io.github.cwowhappy.familyfinance.family.application.MemberProfileAccess;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
@@ -56,6 +64,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -89,6 +98,11 @@ class TransactionServiceTest {
 
   private static final UUID LEDGER = UUID.randomUUID();
 
+  /** F-005 的用例里固定的账户和分类标识（FX-U06 的底子交易引用它们，锁的替身按它们返回）。 */
+  private static final UUID ACCOUNT_ID = UUID.randomUUID();
+
+  private static final UUID CATEGORY_ID = UUID.randomUUID();
+
   private static final String PATH = "/api/v1/ledgers/" + LEDGER + "/transactions";
 
   private static final String RAW_BODY = "{\"type\":\"EXPENSE\",\"amount\":\"12.50\"}";
@@ -106,6 +120,12 @@ class TransactionServiceTest {
   private final LedgerAccessService ledgerAccess = mock(LedgerAccessService.class);
 
   private final CurrencyQueryService currencies = mock(CurrencyQueryService.class);
+
+  /** 汇率查询的替身（F-005）：FX-U06 的表驱动里按日期给值，同币种的行用例不经过它。 */
+  private final ExchangeRateQueryService rates = mock(ExchangeRateQueryService.class);
+
+  /** 预置分类定位的替身（F-005）：编排的用例里手续费那笔的分支单独核。 */
+  private final PresetCategoryLocator presetCategories = mock(PresetCategoryLocator.class);
 
   /** 领域服务的 spy：包住真实的实例（规则照常生效，不换替身），只为了用 {@code InOrder} 断言 检查被调的次序——检查在两把锁之后、保存之前（F-003 决策 04）。 */
   private final TransactionPolicyDomainService policy = spy(new TransactionPolicyDomainService());
@@ -127,6 +147,10 @@ class TransactionServiceTest {
   @BeforeEach
   void setUp() {
     Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
+    // 损益的联动用包着真实实现的实例（仓储、定位器和标识生成器都是上面的替身）：联动的行为是真的，替身只替到仓储这一层
+    FxGainLossLinker fxLinker =
+        new FxGainLossLinker(
+            transactions, categories, presetCategories, new UuidV7Generator(clock));
     service =
         new TransactionService(
             accounts,
@@ -137,6 +161,9 @@ class TransactionServiceTest {
             policy,
             categoryPolicy,
             currencies,
+            rates,
+            presetCategories,
+            fxLinker,
             ledgerAccess,
             ledgers,
             memberProfiles,
@@ -150,6 +177,10 @@ class TransactionServiceTest {
     // 成员档案的规则按账本的类型判：用例里的账本都是个人账本（成员为空，姓名映射空）
     when(ledgers.getLedger(LEDGER)).thenReturn(personalLedger());
     when(memberProfiles.namesOf(any())).thenReturn(Map.of());
+    // 小数位：流水列表的金额输出按币种位（F-005 决策 10）——字典替身给人民币 2 位
+    when(currencies.decimalsOf("CNY")).thenReturn(2);
+    when(currencies.listAll())
+        .thenReturn(List.of(new CurrencyResponse("CNY", "人民币", "156", 2, "¥")));
   }
 
   private void stubIdempotencyNewKey(String key, String fingerprintValue) {
@@ -176,7 +207,14 @@ class TransactionServiceTest {
         categoryId,
         null,
         date,
-        note);
+        note,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null);
   }
 
   // ---------------------------------------------------------------- 幂等的四条分支
@@ -446,7 +484,14 @@ class TransactionServiceTest {
             null,
             null,
             LocalDate.of(2026, 12, 20),
-            "搬家");
+            "搬家",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
 
     assertThatThrownBy(() -> service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY))
         .isInstanceOf(DomainException.class)
@@ -474,6 +519,13 @@ class TransactionServiceTest {
             null,
             null,
             LocalDate.of(2026, 12, 20),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
             null);
 
     assertThatThrownBy(() -> service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY))
@@ -500,7 +552,14 @@ class TransactionServiceTest {
                 null,
                 null,
                 LocalDate.of(2026, 12, 20),
-                "搬家"),
+                "搬家",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
             "accountId",
             "转账不带 accountId，转出账户写 fromAccountId"),
         org.junit.jupiter.params.provider.Arguments.of(
@@ -514,7 +573,14 @@ class TransactionServiceTest {
                 category,
                 null,
                 LocalDate.of(2026, 12, 20),
-                "搬家"),
+                "搬家",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
             "categoryId",
             "转账没有分类"),
         org.junit.jupiter.params.provider.Arguments.of(
@@ -528,6 +594,13 @@ class TransactionServiceTest {
                 category,
                 null,
                 LocalDate.of(2026, 12, 20),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 null),
             "fromAccountId",
             "只有转账有转出账户"),
@@ -542,6 +615,13 @@ class TransactionServiceTest {
                 category,
                 null,
                 LocalDate.of(2026, 12, 20),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 null),
             "toAccountId",
             "只有转账有转入账户"));
@@ -585,7 +665,14 @@ class TransactionServiceTest {
                 null,
                 null,
                 LocalDate.of(2026, 12, 20),
-                "搬家"),
+                "搬家",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
             TransactionType.TRANSFER,
             "accountId",
             "转账不带 accountId，转出账户写 fromAccountId"),
@@ -600,7 +687,14 @@ class TransactionServiceTest {
                 category,
                 null,
                 LocalDate.of(2026, 12, 20),
-                "搬家"),
+                "搬家",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
             TransactionType.TRANSFER,
             "categoryId",
             "转账没有分类"),
@@ -615,6 +709,13 @@ class TransactionServiceTest {
                 category,
                 null,
                 LocalDate.of(2026, 12, 20),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 null),
             TransactionType.EXPENSE,
             "fromAccountId",
@@ -630,6 +731,13 @@ class TransactionServiceTest {
                 category,
                 null,
                 LocalDate.of(2026, 12, 20),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 null),
             TransactionType.EXPENSE,
             "toAccountId",
@@ -695,7 +803,7 @@ class TransactionServiceTest {
     String key = aKey();
     stubIdempotencyNewKey(key, "fp1");
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
-    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of());
+    when(categories.findAllForUpdate(LEDGER, Set.of(dining.getId()))).thenReturn(List.of());
 
     assertThatThrownBy(() ->
             service.record(
@@ -733,7 +841,14 @@ class TransactionServiceTest {
             null,
             null,
             LocalDate.of(2026, 12, 20),
-            "搬家");
+            "搬家",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
 
     RecordTransactionResult result =
         service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY);
@@ -765,7 +880,7 @@ class TransactionServiceTest {
     String key = aKey();
     stubIdempotencyNewKey(key, "fp1");
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
-    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
+    when(categories.findAllForUpdate(LEDGER, Set.of(dining.getId()))).thenReturn(List.of(dining));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
@@ -780,12 +895,14 @@ class TransactionServiceTest {
         RAW_BODY);
 
     // 收入支出恰好锁引用的这一个分类（转账没有分类，不锁，见 transferLocksBothAccountsBeforeSaving）
-    verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    verify(categories).findAllForUpdate(LEDGER, Set.of(dining.getId()));
     // 次序断言把检查排进去（policy 是包着真实实例的 spy）：检查被夹在两把锁和保存之间，是断言的事实，不是推理
     InOrder order = inOrder(accounts, categories, policy, transactions);
     order.verify(accounts).findAllForUpdate(any(), anyCollection());
-    order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
-    order.verify(policy).checkForRecord(any(), any(), any(), any(), anyInt(), any());
+    order.verify(categories).findAllForUpdate(LEDGER, Set.of(dining.getId()));
+    order
+        .verify(policy)
+        .checkForRecord(any(), any(), any(), any(), anyInt(), anyInt(), anyInt(), any());
     order.verify(transactions).save(any(Transaction.class));
   }
 
@@ -799,7 +916,7 @@ class TransactionServiceTest {
     when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
         .thenReturn(Optional.of(transaction));
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
-    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
+    when(categories.findAllForUpdate(LEDGER, Set.of(dining.getId()))).thenReturn(List.of(dining));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
@@ -811,12 +928,14 @@ class TransactionServiceTest {
         transaction.getId(),
         expenseRequest(a.getId(), dining.getId(), "15", LocalDate.of(2026, 12, 20), "晚饭"));
 
-    verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
+    verify(categories).findAllForUpdate(LEDGER, Set.of(dining.getId()));
     // 检查被夹在两把锁和保存之间（policy 是包着真实实例的 spy，规则照常生效）
     InOrder order = inOrder(accounts, categories, policy, transactions);
     order.verify(accounts).findAllForUpdate(any(), anyCollection());
-    order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
-    order.verify(policy).checkForChange(any(), any(), any(), any(), any(), anyInt(), any());
+    order.verify(categories).findAllForUpdate(LEDGER, Set.of(dining.getId()));
+    order
+        .verify(policy)
+        .checkForChange(any(), any(), any(), any(), any(), anyInt(), anyInt(), anyInt(), any());
     order.verify(transactions).save(transaction);
   }
 
@@ -833,7 +952,7 @@ class TransactionServiceTest {
         .thenReturn(Optional.of(transaction));
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
-    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
+    when(categories.findAllForUpdate(LEDGER, Set.of(dining.getId()))).thenReturn(List.of(dining));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
 
@@ -874,6 +993,13 @@ class TransactionServiceTest {
             null,
             null,
             LocalDate.of(2026, 12, 20),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
             null);
 
     assertThatThrownBy(() -> service.update(USER, LEDGER, transaction.getId(), request))
@@ -896,7 +1022,7 @@ class TransactionServiceTest {
     a.archive(T0);
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a));
     when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a));
-    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
+    when(categories.findAllForUpdate(LEDGER, Set.of(dining.getId()))).thenReturn(List.of(dining));
     when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
 
@@ -924,7 +1050,7 @@ class TransactionServiceTest {
     when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
         .thenReturn(Optional.of(transaction));
     when(accounts.findAllForUpdate(eq(LEDGER), anyCollection())).thenReturn(List.of(a, archived));
-    when(categories.findAllForUpdate(LEDGER, List.of(dining.getId()))).thenReturn(List.of(dining));
+    when(categories.findAllForUpdate(LEDGER, Set.of(dining.getId()))).thenReturn(List.of(dining));
     when(currencies.decimalsOf("CNY")).thenReturn(2);
 
     assertThatThrownBy(() ->
@@ -1179,6 +1305,913 @@ class TransactionServiceTest {
         .isEqualTo(GlobalErrorCode.NOT_FOUND);
   }
 
+  // ---------------------------------------------------------------- F-005：编辑的汇率语义（FX-U06）和字段集
+
+  /** FX-U06 的编辑请求：交易币种保持美元（和账户不同），汇率三件套由用例给；账户由用例给（币种对变了的行换成别的币种的账户）。 */
+  private RecordTransactionRequest fxEditRequest(
+      UUID accountId, BigDecimal exchangeRate, Boolean restoreAutoRate, LocalDate date) {
+    return new RecordTransactionRequest(
+        TransactionType.EXPENSE,
+        new BigDecimal("100"),
+        accountId,
+        null,
+        null,
+        CATEGORY_ID,
+        null,
+        date,
+        null,
+        "USD",
+        exchangeRate,
+        null,
+        null,
+        restoreAutoRate,
+        null,
+        null);
+  }
+
+  /** FX-U06 币种对变了的那一行用的日元账户（标识固定，锁定替身按它返回）。 */
+  private static final UUID JPY_ACCOUNT_ID = UUID.randomUUID();
+
+  /** 造一个日元账户（真的聚合）：其余同 {@link #accountA()}。 */
+  private static Account jpyAccount() {
+    return Account.create(
+        JPY_ACCOUNT_ID,
+        LEDGER,
+        "现金D",
+        AccountType.DEBIT_CARD,
+        "JPY",
+        null,
+        2,
+        Money.of("10000", "JPY"),
+        LocalDate.of(2026, 12, 1),
+        null,
+        USER,
+        T0);
+  }
+
+  private void stubFxEdit(Transaction transaction, UUID accountId) {
+    when(ledgers.getLedger(LEDGER)).thenReturn(fxLedger());
+    when(transactions.findByLedgerIdAndId(LEDGER, transaction.getId()))
+        .thenReturn(Optional.of(transaction));
+    Account target = accountId.equals(ACCOUNT_ID) ? accountA() : jpyAccount();
+    // 锁定列表把原来引用的账户和改后的账户都给出来（update 把改动前后的引用合起来锁）
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenReturn(List.of(accountA(), target));
+    when(categories.findAllForUpdate(LEDGER, Set.of(CATEGORY_ID))).thenReturn(List.of(dining()));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(accountA(), target));
+    when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(dining()));
+    when(currencies.decimalsOf("USD")).thenReturn(2);
+    // 汇率查询替身按 2026-12-24 返回 7.00（FX-U06 的前置条件；账户币种人民币就是本位币，走同币种的分支不查它）
+    when(rates.rate("USD", "CNY", "CNY", LocalDate.of(2026, 12, 24)))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("7.00"), LocalDate.of(2026, 12, 24), RateBasis.ON_DATE)));
+    // 币种对变了的那一行（换到日元账户）：USD→JPY 的自动交叉汇率 7.20 ÷ 0.048 = 150
+    when(rates.rate("USD", "JPY", "CNY", LocalDate.of(2026, 12, 24)))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("150"), LocalDate.of(2026, 12, 24), RateBasis.ON_DATE)));
+    // “实扣→本位币”的那条腿：JPY→CNY
+    when(rates.rateToBase("JPY", "CNY", LocalDate.of(2026, 12, 24)))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("0.048"), LocalDate.of(2026, 12, 24), RateBasis.ON_DATE)));
+    when(currencies.decimalsOf("JPY")).thenReturn(0);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("fxEditRateSemantics")
+  @DisplayName("编辑外币交易的汇率语义六种：手动、恢复自动、自动重取、手动保持、币种对变了重取、没变才沿用（FX-U06）")
+  void updateExchangeRateSemantics(
+      String description,
+      Transaction existing,
+      java.util.UUID accountId,
+      BigDecimal requestExchangeRate,
+      Boolean restoreAutoRate,
+      String expectedRate,
+      String expectedSettled,
+      ExchangeRateSource expectedSource) {
+    LocalDate newDate = LocalDate.of(2026, 12, 24);
+    stubFxEdit(existing, accountId == null ? ACCOUNT_ID : accountId);
+
+    TransactionResponse response =
+        service.update(
+            USER,
+            LEDGER,
+            existing.getId(),
+            fxEditRequest(
+                accountId == null ? ACCOUNT_ID : accountId,
+                requestExchangeRate,
+                restoreAutoRate,
+                newDate));
+
+    assertThat(response.exchangeRate()).as("%s：汇率", description).isEqualByComparingTo(expectedRate);
+    assertThat(response.settledAmount())
+        .as("%s：实扣", description)
+        .isEqualByComparingTo(expectedSettled);
+    assertThat(response.exchangeRateSource()).as("%s：来源", description).isEqualTo(expectedSource);
+    verify(transactions).save(existing);
+  }
+
+  static Stream<org.junit.jupiter.params.provider.Arguments> fxEditRateSemantics() {
+    return Stream.of(
+        // 请求带 exchangeRate 7.25 → 按手动：汇率 7.25、实扣沿用原值 725.00、来源 MANUAL
+        org.junit.jupiter.params.provider.Arguments.of(
+            "带 exchangeRate 7.25（原 MANUAL）",
+            recordedForeignExpenseStatic(
+                new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            null,
+            new BigDecimal("7.25"),
+            null,
+            "7.25",
+            "725.00",
+            ExchangeRateSource.MANUAL),
+        // 带 restoreAutoRate:true → 汇率换成自动 7.00、实扣回默认（100 × 7.00 = 700.00）、来源 AUTO
+        org.junit.jupiter.params.provider.Arguments.of(
+            "带 restoreAutoRate:true（原 MANUAL）",
+            recordedForeignExpenseStatic(
+                new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            null,
+            null,
+            Boolean.TRUE,
+            "7",
+            "700.00",
+            ExchangeRateSource.AUTO),
+        // 什么都不带、原来源 AUTO → 按新日期重取 7.00、实扣回默认 700.00、来源 AUTO
+        org.junit.jupiter.params.provider.Arguments.of(
+            "什么都不带（原 AUTO）",
+            recordedForeignExpenseStatic(new BigDecimal("7.10"), ExchangeRateSource.AUTO, "710.00"),
+            null,
+            null,
+            null,
+            "7",
+            "700.00",
+            ExchangeRateSource.AUTO),
+        // 什么都不带、原来源 MANUAL → 汇率 7.25 不变、实扣沿用 725.00、来源 MANUAL
+        org.junit.jupiter.params.provider.Arguments.of(
+            "什么都不带（原 MANUAL）",
+            recordedForeignExpenseStatic(
+                new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            null,
+            null,
+            null,
+            "7.25",
+            "725.00",
+            ExchangeRateSource.MANUAL),
+        // 币种对变了（换成日元账户）、原 MANUAL、不带汇率：旧值属于旧的币种对，不沿用——
+        // 按新币种对重取交叉 150、实扣回默认 100 × 150 = 15000（日元 0 位）、来源 AUTO（评审修复轮加的两行）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "币种对变了（原 MANUAL）：重取",
+            recordedForeignExpenseStatic(
+                new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            JPY_ACCOUNT_ID,
+            null,
+            null,
+            "150",
+            "15000",
+            ExchangeRateSource.AUTO),
+        // 币种对没变、原 MANUAL、不带汇率：照旧沿用（钉住“只在币种对变了时”这一条，免得把 FX-I12 的语义改坏）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "币种对没变（原 MANUAL）：沿用",
+            recordedForeignExpenseStatic(
+                new BigDecimal("7.25"), ExchangeRateSource.MANUAL, "725.00"),
+            ACCOUNT_ID,
+            null,
+            null,
+            "7.25",
+            "725.00",
+            ExchangeRateSource.MANUAL));
+  }
+
+  /** 静态造数（MethodSource 里用）：FX-U06 的底子交易。 */
+  private static Transaction recordedForeignExpenseStatic(
+      BigDecimal exchangeRate, ExchangeRateSource source, String settledAmount) {
+    return Transaction.record(
+        UUID.randomUUID(),
+        LEDGER,
+        TransactionType.EXPENSE,
+        Money.of("100", "USD"),
+        exchangeRate,
+        source,
+        settledAmount == null ? null : Money.of(settledAmount, "CNY"),
+        settledAmount == null ? null : BigDecimal.ONE,
+        2,
+        LocalDate.of(2026, 12, 20),
+        ACCOUNT_ID,
+        CATEGORY_ID,
+        false,
+        null,
+        null,
+        USER,
+        T0);
+  }
+
+  @Test
+  @DisplayName("差额不大于 0 带 recordFee：VALIDATION_FAILED、明细恰好一条 recordFee/UNEXPECTED（FX-I05 的编排）")
+  void recordFeeWithNonPositiveDifferenceFails() {
+    Account a = accountA();
+    Category dining = dining();
+    String key = aKey();
+    stubIdempotencyNewKey(key, "fp1");
+    when(ledgers.getLedger(LEDGER)).thenReturn(fxLedger());
+    stubReferences(a, dining);
+    when(currencies.decimalsOf("USD")).thenReturn(2);
+    when(rates.rate("USD", "CNY", "CNY", LocalDate.of(2026, 12, 20)))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("7.20"), LocalDate.of(2026, 12, 20), RateBasis.ON_DATE)));
+    RecordTransactionRequest request = fxRecordRequest(LocalDate.of(2026, 12, 20), "720.00", true);
+
+    assertThatThrownBy(() -> service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY))
+        .isInstanceOf(DomainException.class)
+        .extracting(
+            e -> ((DomainException) e).getErrorCode(), e -> ((DomainException) e).getDetails())
+        .containsExactly(
+            GlobalErrorCode.VALIDATION_FAILED,
+            List.of(new ErrorDetail("recordFee", "UNEXPECTED", "实际扣款金额不大于折算金额，没有手续费可记")));
+    verify(transactions, never()).save(any());
+  }
+
+  @Test
+  @DisplayName("币种不在账本启用的清单里：VALIDATION_FAILED、明细恰好一条 currency/UNEXPECTED（设计 2.4 节）")
+  void currencyOutsideEnabledListFails() {
+    Account a = accountA();
+    Category dining = dining();
+    String key = aKey();
+    stubIdempotencyNewKey(key, "fp1");
+    stubReferences(a, dining);
+    RecordTransactionRequest request = fxRecordRequest(LocalDate.of(2026, 12, 20), "720.00", null);
+    // 币种换成字典里有的、账本没启用的欧元（fxRecordRequest 给的是美元）
+    RecordTransactionRequest eur =
+        new RecordTransactionRequest(
+            TransactionType.EXPENSE,
+            new BigDecimal("100"),
+            a.getId(),
+            null,
+            null,
+            dining.getId(),
+            null,
+            LocalDate.of(2026, 12, 20),
+            null,
+            "EUR",
+            null,
+            new BigDecimal("720.00"),
+            null,
+            null,
+            null,
+            null);
+
+    assertThatThrownBy(() -> service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY))
+        .isInstanceOf(DomainException.class)
+        .extracting(
+            e -> ((DomainException) e).getErrorCode(), e -> ((DomainException) e).getDetails())
+        .containsExactly(
+            GlobalErrorCode.VALIDATION_FAILED,
+            List.of(new ErrorDetail("currency", "UNEXPECTED", "币种必须是账户的币种，或者是本账本启用的币种")));
+    assertThatThrownBy(() -> service.record(USER, LEDGER, eur, key, "POST", PATH, RAW_BODY))
+        .isInstanceOf(DomainException.class)
+        .extracting(e -> ((DomainException) e).getDetails())
+        .isEqualTo(List.of(new ErrorDetail("currency", "UNEXPECTED", "币种必须是账户的币种，或者是本账本启用的币种")));
+    verify(transactions, never()).save(any());
+  }
+
+  @Test
+  @DisplayName("同币种的交易带实际扣款金额：VALIDATION_FAILED、明细恰好一条 settledAmount/UNEXPECTED（设计 2.4 节）")
+  void sameCurrencyWithSettledAmountIsUnexpected() {
+    Account a = cashAccount("现金A", "100", 0);
+    Category dining = category("餐饮", CategoryType.EXPENSE, false);
+    String key = aKey();
+    stubIdempotencyNewKey(key, "fp1");
+    stubReferences(a, dining);
+    RecordTransactionRequest request =
+        new RecordTransactionRequest(
+            TransactionType.EXPENSE,
+            new BigDecimal("12.50"),
+            a.getId(),
+            null,
+            null,
+            dining.getId(),
+            null,
+            LocalDate.of(2026, 12, 20),
+            null,
+            null,
+            null,
+            new BigDecimal("12.50"),
+            null,
+            null,
+            null,
+            null);
+
+    assertThatThrownBy(() -> service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY))
+        .isInstanceOf(DomainException.class)
+        .extracting(
+            e -> ((DomainException) e).getErrorCode(), e -> ((DomainException) e).getDetails())
+        .containsExactly(
+            GlobalErrorCode.VALIDATION_FAILED,
+            List.of(new ErrorDetail("settledAmount", "UNEXPECTED", "同币种的交易没有实际扣款金额")));
+    verify(transactions, never()).save(any());
+  }
+
+  /** FX 消费的记一笔请求：美元记在人民币账户上，实扣和 recordFee 由用例给。 */
+  private RecordTransactionRequest fxRecordRequest(
+      LocalDate date, String settledAmount, Boolean recordFee) {
+    return new RecordTransactionRequest(
+        TransactionType.EXPENSE,
+        new BigDecimal("100"),
+        ACCOUNT_ID,
+        null,
+        null,
+        CATEGORY_ID,
+        null,
+        date,
+        null,
+        "USD",
+        null,
+        settledAmount == null ? null : new BigDecimal(settledAmount),
+        recordFee,
+        null,
+        null,
+        null);
+  }
+
+  // ------------------------------------------- F-005：跨币种转账与汇兑损益（TRF-I09 的四行、TRF-I08、GR-20、FX-I14）
+
+  /** 跨币种转账的转入账户 C（美元），标识固定（锁定替身按它返回）。 */
+  private static final UUID USD_ACCOUNT_ID = UUID.randomUUID();
+
+  /** 同币种转账的第二个人民币账户 A2，标识固定。 */
+  private static final UUID SECOND_CNY_ACCOUNT_ID = UUID.randomUUID();
+
+  private static final UUID GAIN_CATEGORY_ID = UUID.randomUUID();
+
+  private static final UUID LOSS_CATEGORY_ID = UUID.randomUUID();
+
+  /** 损益联动的用例里的转账日期（TRF-I09 的底子转账都是这一天）。 */
+  private static final LocalDate TRANSFER_DATE = LocalDate.of(2026, 12, 20);
+
+  /** 转出账户 A：人民币（标识固定，锁定替身按它返回）。 */
+  private static Account cnyAccountA() {
+    return cashAccount(ACCOUNT_ID, "现金A", "100", 0);
+  }
+
+  /** 转入账户 C：美元（真的聚合）。 */
+  private static Account usdAccountC() {
+    return Account.create(
+        USD_ACCOUNT_ID,
+        LEDGER,
+        "现金C",
+        AccountType.DEBIT_CARD,
+        "USD",
+        null,
+        1,
+        Money.of("500", "USD"),
+        LocalDate.of(2026, 12, 1),
+        null,
+        USER,
+        T0);
+  }
+
+  /** 汇兑收益的分类（真的聚合，从预置行复制）。 */
+  private static Category gainCategory() {
+    return Category.copyOfTemplate(
+        GAIN_CATEGORY_ID,
+        LEDGER,
+        new CategoryTemplateView(
+            PresetCategoryLocator.EXCHANGE_GAIN_TEMPLATE_ID,
+            CategoryType.INCOME,
+            "汇兑收益",
+            false,
+            false,
+            1),
+        T0);
+  }
+
+  /** 汇兑损失的分类（真的聚合）。 */
+  private static Category lossCategory() {
+    return Category.copyOfTemplate(
+        LOSS_CATEGORY_ID,
+        LEDGER,
+        new CategoryTemplateView(
+            PresetCategoryLocator.EXCHANGE_LOSS_TEMPLATE_ID,
+            CategoryType.EXPENSE,
+            "汇兑损失",
+            false,
+            false,
+            1),
+        T0);
+  }
+
+  /** 一笔跨币种转账 A→C（真的聚合，不落库）：转出腿 100.00 × 1、转入腿 toAmount × 7.20。 */
+  private static Transaction crossCurrencyTransfer(String toAmount) {
+    return Transaction.transfer(
+        UUID.randomUUID(),
+        LEDGER,
+        Money.of("100", "CNY"),
+        BigDecimal.ONE,
+        FxSettlementDomainService.conversionRateOf(
+            Money.of("100", "CNY"), Money.of(toAmount, "USD")),
+        ExchangeRateSource.AUTO,
+        "USD",
+        Money.of(toAmount, "USD"),
+        new BigDecimal("7.20"),
+        2,
+        TRANSFER_DATE,
+        ACCOUNT_ID,
+        USD_ACCOUNT_ID,
+        null,
+        null,
+        USER,
+        T0);
+  }
+
+  /** 一行已有的汇兑损益（真的聚合）：类型和金额由用例给，挂在转入账户名下、指向底子转账。 */
+  private static Transaction existingFxRow(
+      TransactionType type, String amount, UUID categoryId, UUID transferId) {
+    return Transaction.recordExchangeGainLoss(
+        UUID.randomUUID(),
+        LEDGER,
+        type,
+        Money.of(amount, "CNY"),
+        TRANSFER_DATE,
+        2,
+        categoryId,
+        USD_ACCOUNT_ID,
+        transferId,
+        null,
+        T0);
+  }
+
+  /** 把跨币种转账的编排替身备好：两个账户、两条到本位币的汇率、交叉汇率、损益分类。 */
+  private void stubCrossCurrencyTransfer(Transaction transfer) {
+    when(transactions.findByLedgerIdAndId(LEDGER, transfer.getId()))
+        .thenReturn(Optional.of(transfer));
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenReturn(List.of(cnyAccountA(), usdAccountC()));
+    when(accounts.findAllByLedgerId(LEDGER, true))
+        .thenReturn(List.of(cnyAccountA(), usdAccountC()));
+    when(currencies.decimalsOf("USD")).thenReturn(2);
+    when(rates.rateToBase("USD", "CNY", TRANSFER_DATE))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(new BigDecimal("7.20"), TRANSFER_DATE, RateBasis.ON_DATE)));
+    when(rates.rate("CNY", "USD", "CNY", TRANSFER_DATE))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(new BigDecimal("0.138889"), TRANSFER_DATE, RateBasis.ON_DATE)));
+    when(presetCategories.find(
+            LEDGER, PresetCategoryLocator.EXCHANGE_GAIN_TEMPLATE_ID, CategoryType.INCOME, "汇兑收益"))
+        .thenReturn(Optional.of(gainCategory()));
+    when(presetCategories.find(
+            LEDGER, PresetCategoryLocator.EXCHANGE_LOSS_TEMPLATE_ID, CategoryType.EXPENSE, "汇兑损失"))
+        .thenReturn(Optional.of(lossCategory()));
+    when(categories.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenAnswer(invocation -> {
+          Collection<?> ids = invocation.getArgument(1);
+          return ids.contains(GAIN_CATEGORY_ID) ? List.of(gainCategory()) : List.of(lossCategory());
+        });
+  }
+
+  /** 跨币种转账的编辑请求：只改转入金额（其余照底子），转出金额 100、日期不变。 */
+  private RecordTransactionRequest transferEditRequest(String toAmount) {
+    return new RecordTransactionRequest(
+        TransactionType.TRANSFER,
+        new BigDecimal("100"),
+        null,
+        ACCOUNT_ID,
+        USD_ACCOUNT_ID,
+        null,
+        null,
+        TRANSFER_DATE,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        toAmount == null ? null : new BigDecimal(toAmount),
+        null);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("fxLinkageRows")
+  @DisplayName("损益行的联动三行：没有→建、同向→改、异向→删旧建新（TRF-I09 ①②③ 的编排）")
+  void updateTransferLinksTheFxRow(
+      String description,
+      TransactionType existingType,
+      String existingAmount,
+      String editedToAmount,
+      TransactionType expectedType,
+      String expectedAmount) {
+    // 底子转账统一是 ③ 的形状（转入 13.00、两腿 100.00/93.60、损失 6.40）；“原来没有损益行”用替身返回空表达——
+    // 联动只看“查到查不到”，和底子转账自身的差额无关
+    Transaction transfer = crossCurrencyTransfer("13.00");
+    UUID transferId = transfer.getId();
+    Transaction existingRow =
+        existingType == null
+            ? null
+            : existingFxRow(
+                existingType,
+                existingAmount,
+                existingType == TransactionType.INCOME ? GAIN_CATEGORY_ID : LOSS_CATEGORY_ID,
+                transferId);
+    if (existingRow != null) {
+      when(transactions.findByLedgerIdAndRelatedTransactionId(LEDGER, transferId))
+          .thenReturn(Optional.of(existingRow));
+    }
+    stubCrossCurrencyTransfer(transfer);
+
+    service.update(USER, LEDGER, transferId, transferEditRequest(editedToAmount));
+
+    // 编辑后的两腿是 100.00 / 100.80，收益 0.80
+    ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
+    verify(transactions, atLeastOnce()).save(saved.capture());
+    List<Transaction> savedFxRows =
+        saved.getAllValues().stream()
+            .filter(row -> row.getSource() == TransactionSource.FX_GAIN_LOSS)
+            .toList();
+    if (existingRow == null) {
+      // ①：原来没有而差额不是 0 → 建一行新的，不再有别的损益行
+      assertThat(savedFxRows).as("%s：恰好建了一行损益", description).hasSize(1);
+      Transaction newRow = savedFxRows.getFirst();
+      assertThat(newRow.isDeleted()).as("%s：新行不是删除的", description).isFalse();
+      assertThat(newRow.getType()).as("%s：新行的类型", description).isEqualTo(expectedType);
+      assertThat(newRow.getAmount().amount())
+          .as("%s：新行的金额", description)
+          .isEqualByComparingTo(expectedAmount);
+      assertThat(newRow.getRelatedTransactionId())
+          .as("%s：指向这笔转账", description)
+          .contains(transferId);
+      assertThat(newRow.getAccountId()).as("%s：挂在转入账户名下", description).isEqualTo(USD_ACCOUNT_ID);
+      return;
+    }
+    if (existingRow.getType() == expectedType) {
+      // ②：同向 → 原行金额改成新的差额，不再建新行
+      assertThat(existingRow.isDeleted()).as("%s：同向的行不删", description).isFalse();
+      assertThat(existingRow.getType()).as("%s：类型不变", description).isEqualTo(expectedType);
+      assertThat(existingRow.getAmount().amount())
+          .as("%s：金额改成新的差额", description)
+          .isEqualByComparingTo(expectedAmount);
+      assertThat(savedFxRows).as("%s：动的只有原来那一行，没有建新行", description).containsExactly(existingRow);
+      return;
+    }
+    // ③：方向变了 → 旧行逻辑删、新行是目标方向（Transaction.change 不让改类型）
+    assertThat(existingRow.isDeleted()).as("%s：旧行逻辑删", description).isTrue();
+    verify(transactions).save(existingRow);
+    assertThat(savedFxRows).as("%s：删了旧的一行、建了新的一行", description).hasSize(2);
+    Transaction newRow =
+        savedFxRows.stream().filter(row -> !row.isDeleted()).findFirst().orElseThrow();
+    assertThat(newRow.getType()).as("%s：新行的类型", description).isEqualTo(expectedType);
+    assertThat(newRow.getAmount().amount())
+        .as("%s：新行的金额", description)
+        .isEqualByComparingTo(expectedAmount);
+    assertThat(newRow.getRelatedTransactionId()).as("%s：指向这笔转账", description).contains(transferId);
+  }
+
+  static Stream<org.junit.jupiter.params.provider.Arguments> fxLinkageRows() {
+    return Stream.of(
+        // ①：替身里没有已存的损益行，编辑转入 14.00（收益 0.80）→ 建一行收益 0.80
+        org.junit.jupiter.params.provider.Arguments.of(
+            "原来没有而差额不是 0：建", null, null, "14.00", TransactionType.INCOME, "0.80"),
+        // ②：已存的损益行是收益 0.01（同向），编辑转入 14.00（收益 0.80）→ 原行金额改成 0.80
+        org.junit.jupiter.params.provider.Arguments.of(
+            "有且同向：改", TransactionType.INCOME, "0.01", "14.00", TransactionType.INCOME, "0.80"),
+        // ③：已存的损益行是支出 6.40（异向），编辑转入 14.00（收益 0.80）→ 删旧建新
+        org.junit.jupiter.params.provider.Arguments.of(
+            "方向变了：删旧建新", TransactionType.EXPENSE, "6.40", "14.00", TransactionType.INCOME, "0.80"));
+  }
+
+  @Test
+  @DisplayName("差额变 0：编辑后两腿相等，损益行逻辑删、不建新行（TRF-I09 ④ 的编排）")
+  void updateTransferToZeroDifferenceDeletesTheFxRow() {
+    // ④ 的底子照用例：D（日元）→A（人民币）转出 1000、转入 48.00，两腿 48.00/48.00 差额 0 没有损益行；
+    // 改成转入 50.00 建了收益 2.00 之后，再改回 48.00 差额变 0——这里直接造“已有收益行、编辑回两腿相等”的形状
+    Account jpyAccount =
+        Account.create(
+            UUID.randomUUID(),
+            LEDGER,
+            "现金D",
+            AccountType.DEBIT_CARD,
+            "JPY",
+            null,
+            2,
+            Money.of("10000", "JPY"),
+            LocalDate.of(2026, 12, 1),
+            null,
+            USER,
+            T0);
+    Transaction transfer =
+        Transaction.transfer(
+            UUID.randomUUID(),
+            LEDGER,
+            Money.of("1000", "JPY"),
+            new BigDecimal("0.048"),
+            new BigDecimal("0.048"),
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("50.00", "CNY"),
+            BigDecimal.ONE,
+            2,
+            TRANSFER_DATE,
+            jpyAccount.getId(),
+            ACCOUNT_ID,
+            null,
+            null,
+            USER,
+            T0);
+    Transaction fxRow =
+        existingFxRow(TransactionType.INCOME, "2.00", GAIN_CATEGORY_ID, transfer.getId());
+    when(transactions.findByLedgerIdAndId(LEDGER, transfer.getId()))
+        .thenReturn(Optional.of(transfer));
+    when(transactions.findByLedgerIdAndRelatedTransactionId(LEDGER, transfer.getId()))
+        .thenReturn(Optional.of(fxRow));
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenReturn(List.of(jpyAccount, cnyAccountA()));
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(jpyAccount, cnyAccountA()));
+    when(rates.rateToBase("JPY", "CNY", TRANSFER_DATE))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(new BigDecimal("0.048"), TRANSFER_DATE, RateBasis.ON_DATE)));
+    when(currencies.decimalsOf("JPY")).thenReturn(0);
+    when(presetCategories.find(
+            LEDGER, PresetCategoryLocator.EXCHANGE_GAIN_TEMPLATE_ID, CategoryType.INCOME, "汇兑收益"))
+        .thenReturn(Optional.of(gainCategory()));
+
+    // 编辑转入 48.00：两腿 48.00/48.00，差额 0
+    service.update(
+        USER,
+        LEDGER,
+        transfer.getId(),
+        new RecordTransactionRequest(
+            TransactionType.TRANSFER,
+            new BigDecimal("1000"),
+            null,
+            jpyAccount.getId(),
+            ACCOUNT_ID,
+            null,
+            null,
+            TRANSFER_DATE,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            new BigDecimal("48.00"),
+            null));
+
+    assertThat(fxRow.isDeleted()).as("差额 0 时损益行逻辑删").isTrue();
+    ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
+    verify(transactions, atLeastOnce()).save(saved.capture());
+    assertThat(saved.getAllValues())
+        .as("保存的是转账行和被删的损益行，没有建新行")
+        .containsExactlyInAnyOrder(transfer, fxRow);
+  }
+
+  @Test
+  @DisplayName("删除转账把名下还没删除的损益行一起逻辑删，同一个编排里先后保存（GR-20；TRF-I10 的编排）")
+  void deleteTransferDeletesTheLinkedFxRow() {
+    Transaction transfer = crossCurrencyTransfer("13.89");
+    Transaction fxRow =
+        existingFxRow(TransactionType.INCOME, "0.01", GAIN_CATEGORY_ID, transfer.getId());
+    when(transactions.findByLedgerIdAndId(LEDGER, transfer.getId()))
+        .thenReturn(Optional.of(transfer));
+    when(transactions.findByLedgerIdAndRelatedTransactionId(LEDGER, transfer.getId()))
+        .thenReturn(Optional.of(fxRow));
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenReturn(List.of(cnyAccountA(), usdAccountC()));
+
+    service.delete(USER, LEDGER, transfer.getId());
+
+    assertThat(transfer.isDeleted()).as("转账行逻辑删").isTrue();
+    assertThat(fxRow.isDeleted()).as("损益行跟着逻辑删").isTrue();
+    InOrder order = inOrder(transactions);
+    order.verify(transactions).save(transfer);
+    order.verify(transactions).save(fxRow);
+  }
+
+  @Test
+  @DisplayName("删除差额为 0 的转账：没有损益行可带走，只删转账自己")
+  void deleteTransferWithoutFxRowDeletesOnlyTheTransfer() {
+    Transaction transfer = crossCurrencyTransfer("13.89");
+    when(transactions.findByLedgerIdAndId(LEDGER, transfer.getId()))
+        .thenReturn(Optional.of(transfer));
+    when(transactions.findByLedgerIdAndRelatedTransactionId(LEDGER, transfer.getId()))
+        .thenReturn(Optional.empty());
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenReturn(List.of(cnyAccountA(), usdAccountC()));
+
+    service.delete(USER, LEDGER, transfer.getId());
+
+    assertThat(transfer.isDeleted()).isTrue();
+    verify(transactions, times(1)).save(any(Transaction.class));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("fxRowAccessKinds")
+  @DisplayName("update、delete 碰到汇兑损益行抛 TXN_FX_NOT_EDITABLE，且不加锁、不保存（TRF-I08 的编排）")
+  void fxRowAccessIsRejectedBeforeLocking(String description, boolean delete) {
+    Transaction fxRow =
+        existingFxRow(TransactionType.EXPENSE, "0.01", LOSS_CATEGORY_ID, UUID.randomUUID());
+    when(transactions.findByLedgerIdAndId(LEDGER, fxRow.getId())).thenReturn(Optional.of(fxRow));
+
+    if (delete) {
+      assertThatThrownBy(() -> service.delete(USER, LEDGER, fxRow.getId()))
+          .isInstanceOf(TransactionException.class)
+          .extracting(e -> ((TransactionException) e).getErrorCode())
+          .isEqualTo(TransactionErrorCode.TXN_FX_NOT_EDITABLE);
+    } else {
+      assertThatThrownBy(() ->
+              service.update(
+                  USER,
+                  LEDGER,
+                  fxRow.getId(),
+                  new RecordTransactionRequest(
+                      TransactionType.EXPENSE,
+                      new BigDecimal("0.02"),
+                      UUID.randomUUID(),
+                      null,
+                      null,
+                      UUID.randomUUID(),
+                      null,
+                      LocalDate.of(2026, 12, 20),
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                      null,
+                      null)))
+          .isInstanceOf(TransactionException.class)
+          .extracting(e -> ((TransactionException) e).getErrorCode())
+          .isEqualTo(TransactionErrorCode.TXN_FX_NOT_EDITABLE);
+    }
+    verify(accounts, never()).findAllForUpdate(any(), anyCollection());
+    verify(transactions, never()).save(any());
+  }
+
+  static Stream<org.junit.jupiter.params.provider.Arguments> fxRowAccessKinds() {
+    return Stream.of(
+        org.junit.jupiter.params.provider.Arguments.of("编辑", false),
+        org.junit.jupiter.params.provider.Arguments.of("删除", true));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("transferFieldSetRequests")
+  @DisplayName(
+      "字段集五行：转账带 exchangeRate、currency、restoreAutoRate、同币种转账带 conversionRate、收入支出带 conversionRate 各是 UNEXPECTED（FX-I14 的编排）")
+  void transferFieldSetIsRejected(
+      String description, RecordTransactionRequest request, String field, String message) {
+    String key = aKey();
+    stubIdempotencyNewKey(key, "fp1");
+    // 锁定替身把三个账户都给出来：跨币种的两个、同币种行的第二个人民币账户（字段集的检查在锁账户之后）
+    when(accounts.findAllForUpdate(eq(LEDGER), anyCollection()))
+        .thenReturn(
+            List.of(
+                cnyAccountA(),
+                Account.create(
+                    SECOND_CNY_ACCOUNT_ID,
+                    LEDGER,
+                    "现金A2",
+                    AccountType.DEBIT_CARD,
+                    "CNY",
+                    null,
+                    1,
+                    Money.of("0", "CNY"),
+                    LocalDate.of(2026, 12, 1),
+                    null,
+                    USER,
+                    T0),
+                usdAccountC()));
+
+    assertThatThrownBy(() -> service.record(USER, LEDGER, request, key, "POST", PATH, RAW_BODY))
+        .isInstanceOf(DomainException.class)
+        .extracting(
+            e -> ((DomainException) e).getErrorCode(), e -> ((DomainException) e).getDetails())
+        .containsExactly(
+            GlobalErrorCode.VALIDATION_FAILED,
+            List.of(new ErrorDetail(field, "UNEXPECTED", message)));
+    verify(transactions, never()).save(any());
+  }
+
+  static Stream<org.junit.jupiter.params.provider.Arguments> transferFieldSetRequests() {
+    return Stream.of(
+        // 转账（两个账户币种不同）带 exchangeRate：那条汇率是“转出币种→本位币”，转账不认（补充说明更正 2）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "转账带 exchangeRate",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("100"),
+                null,
+                ACCOUNT_ID,
+                USD_ACCOUNT_ID,
+                null,
+                null,
+                TRANSFER_DATE,
+                null,
+                null,
+                new BigDecimal("7.25"),
+                null,
+                null,
+                null,
+                null,
+                null),
+            "exchangeRate",
+            "转账不认手动汇率"),
+        // 同币种转账带 conversionRate：两个账户币种相同时跨币种的字段不认（TRF-I01 的第二次、FX-I14）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "同币种转账带 conversionRate",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("100"),
+                null,
+                ACCOUNT_ID,
+                SECOND_CNY_ACCOUNT_ID,
+                null,
+                null,
+                TRANSFER_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new BigDecimal("1")),
+            "conversionRate",
+            "同币种的转账不认转出→转入的汇率"),
+        // 收入支出带 conversionRate：只有转账有（FX-I14）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "收入支出带 conversionRate",
+            new RecordTransactionRequest(
+                TransactionType.EXPENSE,
+                new BigDecimal("12.50"),
+                ACCOUNT_ID,
+                null,
+                null,
+                CATEGORY_ID,
+                null,
+                TRANSFER_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new BigDecimal("1")),
+            "conversionRate",
+            "只有转账有转出→转入的汇率"),
+        // 跨币种转账带 currency：币种本身就在转账的拒绝之列（设计 2.4 节的字段集表“转账”行的第一项）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "跨币种转账带 currency",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("100"),
+                null,
+                ACCOUNT_ID,
+                USD_ACCOUNT_ID,
+                null,
+                null,
+                TRANSFER_DATE,
+                null,
+                "USD",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
+            "currency",
+            "转账不认交易的币种"),
+        // 跨币种转账带 restoreAutoRate：恢复自动汇率只属于外币消费的编辑（设计 2.4 节，同一行的第五项）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "跨币种转账带 restoreAutoRate",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("100"),
+                null,
+                ACCOUNT_ID,
+                USD_ACCOUNT_ID,
+                null,
+                null,
+                TRANSFER_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Boolean.TRUE,
+                null,
+                null),
+            "restoreAutoRate",
+            "转账不认恢复自动汇率"));
+  }
+
   // ---------------------------------------------------------------- 造数和替身的辅助
 
   /** 不筛任何条件的查找条件（全部为空）。 */
@@ -1211,6 +2244,20 @@ class TransactionServiceTest {
         null);
   }
 
+  /** FX 的用例里的个人账本：启用了美元（外币消费的币种必须在启用清单里，设计 2.4 节）。 */
+  private static LedgerResponse fxLedger() {
+    return new LedgerResponse(
+        LEDGER,
+        "个人账本",
+        LedgerType.PERSONAL,
+        "default",
+        "CNY",
+        List.of("CNY", "USD"),
+        LedgerStatus.ACTIVE,
+        T0,
+        null);
+  }
+
   /** 替身：锁回账户和分类（快照都从锁到的实例里取），名称的映射也照它们准备（响应的组装）。 */
   private void stubReferences(Account account, Category category) {
     if (account != null) {
@@ -1218,7 +2265,7 @@ class TransactionServiceTest {
       when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(account));
     }
     if (category != null) {
-      when(categories.findAllForUpdate(LEDGER, List.of(category.getId())))
+      when(categories.findAllForUpdate(LEDGER, Set.of(category.getId())))
           .thenReturn(List.of(category));
       when(categories.findAllByLedgerId(LEDGER)).thenReturn(List.of(category));
     }
@@ -1227,8 +2274,13 @@ class TransactionServiceTest {
 
   /** 造一个储蓄卡账户（真的聚合）：币种人民币，期初日期 2026-12-01。 */
   private static Account cashAccount(String name, String openingBalance, int sortOrder) {
+    return cashAccount(UUID.randomUUID(), name, openingBalance, sortOrder);
+  }
+
+  /** 同 {@link #cashAccount(String, String, int)}，标识由调用方给。 */
+  private static Account cashAccount(UUID id, String name, String openingBalance, int sortOrder) {
     return Account.create(
-        UUID.randomUUID(),
+        id,
         LEDGER,
         name,
         AccountType.DEBIT_CARD,
@@ -1242,12 +2294,43 @@ class TransactionServiceTest {
         T0);
   }
 
+  /** FX-U06 的账户 A：标识固定（底子交易引用它，锁的替身按它返回）。 */
+  private static Account accountA() {
+    return cashAccount(ACCOUNT_ID, "现金A", "100", 0);
+  }
+
+  /** FX-U06 的分类：标识固定（底子交易引用它，锁的替身按它返回）。 */
+  private static Category dining() {
+    return category(CATEGORY_ID, "餐饮", CategoryType.EXPENSE, false);
+  }
+
   /** 造一个分类（从预置的种子行复制）。 */
   private static Category category(String name, CategoryType type, boolean principalFlow) {
     return Category.copyOfTemplate(
         UUID.randomUUID(),
         LEDGER,
-        new CategoryTemplateView(type, name, false, principalFlow, 1),
+        new CategoryTemplateView(
+            UUID.fromString("00000000-0000-0000-0000-000000000001"),
+            type,
+            name,
+            false,
+            principalFlow,
+            1),
+        T0);
+  }
+
+  /** 同 {@link #category(String, CategoryType, boolean)}，标识由调用方给。 */
+  private static Category category(UUID id, String name, CategoryType type, boolean principalFlow) {
+    return Category.copyOfTemplate(
+        id,
+        LEDGER,
+        new CategoryTemplateView(
+            UUID.fromString("00000000-0000-0000-0000-000000000001"),
+            type,
+            name,
+            false,
+            principalFlow,
+            1),
         T0);
   }
 
@@ -1259,6 +2342,10 @@ class TransactionServiceTest {
         TransactionType.EXPENSE,
         Money.of("12.50", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         date,
         accountId,
         categoryId,
@@ -1276,6 +2363,12 @@ class TransactionServiceTest {
         LEDGER,
         Money.of("60", "CNY"),
         BigDecimal.ONE,
+        BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        "CNY",
+        Money.of("60", "CNY"),
+        BigDecimal.ONE,
+        2,
         date,
         fromAccountId,
         toAccountId,

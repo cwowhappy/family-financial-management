@@ -28,8 +28,16 @@ import java.util.UUID;
  * 交易（FS-TXN-01、03、06，设计 1.3 节）：记一笔的收入、支出和现金账户之间的转账。
  *
  * <p>记一笔用 {@link #record}（收入、支出），转账用 {@link #transfer}：两个工厂各自只收自己类型的字段， 转账没有分类、收入支出没有转入账户，由 {@code
- * ck_transactions_by_type} 兜底。本位币金额 = 原币金额 × 汇率， {@code HALF_UP}
- * 保留两位（GR-13）；分类带本金往来标记时本金金额等于金额（GR-10、BR-12）。 归属的账本和引用的账户、分类只持标识，跨聚合的规则（账户和分类能不能用、日期和期初）在 {@code
+ * ck_transactions_by_type} 兜底。 {@link #recordExchangeGainLoss} 建汇兑损益行（F-005 的决策
+ * 06：跨币种转账的折算差额记成真实的收支流水）， 只有它写 {@code relatedTransactionId}。 本位币金额的算法按行的类型分支（设计 1.4.1
+ * 节）：收入支出行有实扣金额时 {@code base_amount = settled_amount × (账户币种→本位币)}、没有时 {@code = amount ×
+ * exchange_rate}；转账行两腿各算（转入腿进 {@code to_base_amount}）；折算的小数位由调用方按账本本位币的小数位传入（决策 09），一律 {@code
+ * HALF_UP}。
+ *
+ * <p>F-005 起两类行的汇率列语义（设计 1.4.1 节末段）：转账行的 {@code exchange_rate} 仍是“本行金额的币种→本位币”， 表单上那条转出→转入的汇率在
+ * {@code conversion_rate}；外币消费的 {@code exchange_rate} 是“原币→账户币种”（表单上那条）， {@code base_amount}
+ * 是实扣折成本位币。汇率的来源（自动、手动）在 {@code exchange_rate_source}。
+ * 分类带本金往来标记时本金金额等于金额（GR-10、BR-12）。归属的账本和引用的账户、分类只持标识，跨聚合的规则（账户和分类能不能用、金额的小数位、日期和期初）在 {@code
  * TransactionPolicyDomainService}（设计 1.3 节）。
  *
  * <p>标识在构造时由应用生成（决策 13），主键由应用赋值，所以带一个瞬态的“是否已保存”标记， 仓储的实现据此选 persist 或 merge。时间由调用方传入：工厂方法和每个修改方法都带
@@ -54,15 +62,27 @@ public class Transaction {
   @Column(name = "amount", nullable = false, precision = 19, scale = 4)
   private BigDecimal amount;
 
-  /** 原币的币种，外键到 currencies.code（设计 3.2 节）。Task 6 起取自资金账户的币种。 */
+  /** 原币的币种，外键到 currencies.code（设计 3.2 节）。 */
   @Column(name = "currency_code", length = 3, nullable = false)
   private String currencyCode;
 
-  /** 汇率：1 单位原币等于 exchange_rate 单位本位币（Money.convert 的方向）。本位币等于原币的币种时是 1。 */
+  /**
+   * 汇率：1 单位本行的币种等于 exchange_rate 单位本位币。 收入支出行的语义随 F-005 分两种（设计 1.4.1 节）：同币种或账户币种不是原币时是折本位币的那条，
+   * 外币消费是“原币→账户币种”（表单上那条）；转账行恒为“转出币种→本位币”。
+   */
   @Column(name = "exchange_rate", nullable = false, precision = 24, scale = 10)
   private BigDecimal exchangeRate;
 
-  /** 本位币金额（GR-13）：原币金额 × 汇率，HALF_UP 保留两位。 */
+  /** 汇率的来源（需求 23）：自动或手动，见 {@link ExchangeRateSource}；列默认 AUTO。 */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "exchange_rate_source", nullable = false)
+  private ExchangeRateSource exchangeRateSource;
+
+  /** 实际扣款金额（账户的币种，需求 23）：只有外币消费（交易的币种 ≠ 账户的币种）的收入支出有。 余额按它记账（设计 1.4.4 节的合计口径）。 */
+  @Column(name = "settled_amount", precision = 19, scale = 4)
+  private BigDecimal settledAmount;
+
+  /** 本位币金额（需求 24）：按行的类型分支算（见类注释），小数位按账本本位币。 */
   @Column(name = "base_amount", nullable = false, precision = 19, scale = 2)
   private BigDecimal baseAmount;
 
@@ -85,6 +105,34 @@ public class Transaction {
   @Column(name = "to_account_id")
   private UUID toAccountId;
 
+  /** 转入腿的币种，只有转账有（外键 to_currency_code，设计 3.2 节）。 */
+  @Column(name = "to_currency_code", length = 3)
+  private String toCurrencyCode;
+
+  /** 转入金额（转入账户的币种，需求 32），只有转账有。 */
+  @Column(name = "to_amount", precision = 19, scale = 4)
+  private BigDecimal toAmount;
+
+  /** 转入币种→本位币的汇率（写 {@code to_base_amount} 用的那条），只有转账有。 */
+  @Column(name = "to_exchange_rate", precision = 24, scale = 10)
+  private BigDecimal toExchangeRate;
+
+  /** 转入腿的本位币金额（需求 32），只有转账有。 */
+  @Column(name = "to_base_amount", precision = 19, scale = 2)
+  private BigDecimal toBaseAmount;
+
+  /** 转出币种→转入币种的汇率（表单上那条，需求 31），只有转账有。 */
+  @Column(name = "conversion_rate", precision = 24, scale = 10)
+  private BigDecimal conversionRate;
+
+  /**
+   * 引发汇兑损益的转账（复合外键 (related_transaction_id, ledger_id)，带 {@code ON DELETE CASCADE}——
+   * 物理清除转账行时由数据库连带删掉损益行，设计 1.4.5 节写明的例外）。只有汇兑损益行有： {@code record}、{@code transfer} 建出来的行一律是空，{@code
+   * change} 的参数表里没有它、改不了。
+   */
+  @Column(name = "related_transaction_id")
+  private UUID relatedTransactionId;
+
   /**
    * 成员档案（家庭账本里的流水记的成员，设计 1.5 节；决策 07）：列可空——个人账本的流水永远是空， 必填与否取决于账本的类型，由应用服务判。跨聚合按标识引用（外键
    * member_profile_id，F-004 的 V0014）， 档案的归属（是不是这个账本所属家庭的）和能不能用也由应用服务核对（{@code
@@ -97,7 +145,7 @@ public class Transaction {
   @Column(name = "note", length = 200)
   private String note;
 
-  /** 来源（GR-22）：这次只有手动，系统生成的交易随各自的功能进来。 */
+  /** 来源（GR-22）：用户手工填写的是 MANUAL，汇兑损益行是 FX_GAIN_LOSS（决策 06），其余取值随各自的功能进来。 */
   @Enumerated(EnumType.STRING)
   @Column(name = "source", nullable = false)
   private TransactionSource source;
@@ -124,18 +172,23 @@ public class Transaction {
   protected Transaction() {}
 
   /**
-   * 记一笔收入或支出（FS-TXN-01 处理逻辑第 2、3、4 步）：金额大于 0，状态正常、来源为手动； 分类带本金往来标记时本金金额等于金额，否则为空；本位币金额 = 金额 ×
-   * 汇率（{@code HALF_UP} 保留两位）。 转账不在这里，用 {@link #transfer}。
+   * 记一笔收入或支出（FS-TXN-01 处理逻辑第 2、3、4 步）：金额大于 0，来源为手动； 分类带本金往来标记时本金金额等于金额，否则为空。 本位币金额按实扣分支算（见类注释）。
+   * 转账不在这里，用 {@link #transfer}；汇兑损益行用 {@link #recordExchangeGainLoss}。
    *
    * <p>金额不是正数、日期缺字段、账户和分类缺字段抛 {@code VALIDATION_FAILED}（明细见设计 2.3 节的末段）； 传 {@link
-   * TransactionType#TRANSFER} 是调用方的程序错误，抛 {@code IllegalArgumentException}。 引用的账户和分类能不能用由
+   * TransactionType#TRANSFER} 是调用方的程序错误，抛 {@code IllegalArgumentException}。 {@code settledAmount} 和
+   * {@code settledToBaseRate} 只给一个是调用方的程序错误，抛 {@code NullPointerException}。 引用的账户和分类能不能用、金额的小数位由
    * TransactionPolicyDomainService 核对（设计 1.3 节），这里不查。
    *
    * @param id 交易的标识，由应用生成（决策 13）
    * @param ledgerId 归属的账本
    * @param type 交易的类型，收入或支出
-   * @param amount 原币金额，大于 0，币种取自资金账户（Task 6）
-   * @param exchangeRate 汇率，币种等于本位币时是 1
+   * @param amount 原币金额，大于 0；外币消费时币种是账本启用的原币、同币种时是账户的币种
+   * @param exchangeRate 原币→账户币种的汇率（外币消费，表单上那条）或本行金额的币种→本位币的汇率，同币种时是 1
+   * @param exchangeRateSource 汇率的来源：自动或手动
+   * @param settledAmount 实际扣款金额（账户的币种），可空：外币消费的实扣，同币种的行传空
+   * @param settledToBaseRate 账户币种→本位币的汇率：{@code settledAmount} 非空时必填，为空时必须也是空（应用服务取好传入）
+   * @param baseCurrencyDecimals 账本本位币的小数位，本位币金额按它舍入（决策 09）
    * @param transactionDate 交易日期
    * @param accountId 资金账户：收入的收款账户、支出的付款账户
    * @param categoryId 分类，和交易的类型一致
@@ -151,6 +204,10 @@ public class Transaction {
       TransactionType type,
       Money amount,
       BigDecimal exchangeRate,
+      ExchangeRateSource exchangeRateSource,
+      Money settledAmount,
+      BigDecimal settledToBaseRate,
+      int baseCurrencyDecimals,
       LocalDate transactionDate,
       UUID accountId,
       UUID categoryId,
@@ -164,10 +221,12 @@ public class Transaction {
     Objects.requireNonNull(type, "交易类型不能为空");
     Objects.requireNonNull(amount, "金额不能为空");
     Objects.requireNonNull(exchangeRate, "汇率不能为空");
+    Objects.requireNonNull(exchangeRateSource, "汇率的来源不能为空");
     Objects.requireNonNull(now, "当前时间不能为空");
     if (type == TransactionType.TRANSFER) {
       throw new IllegalArgumentException("record 只用于收入和支出，转账用 transfer");
     }
+    checkSettledPair(settledAmount, settledToBaseRate);
     checkAmount(amount);
     checkDate(transactionDate);
     checkRequired(accountId, "accountId", "资金账户必须提供");
@@ -176,7 +235,6 @@ public class Transaction {
     transaction.id = id;
     transaction.ledgerId = ledgerId;
     transaction.type = type;
-    transaction.principalAmount = categoryIsPrincipalFlow ? amount.amount() : null;
     transaction.transactionDate = transactionDate;
     transaction.accountId = accountId;
     transaction.categoryId = categoryId;
@@ -187,21 +245,38 @@ public class Transaction {
     transaction.createdBy = createdBy;
     transaction.createdAt = now;
     transaction.updatedAt = now;
-    applyAmount(transaction, amount, exchangeRate);
+    transaction.principalAmount = categoryIsPrincipalFlow ? amount.amount() : null;
+    applyLineAmounts(
+        transaction,
+        amount,
+        exchangeRate,
+        exchangeRateSource,
+        settledAmount,
+        settledToBaseRate,
+        baseCurrencyDecimals);
     return transaction;
   }
 
   /**
-   * 记一笔转账（FS-TXN-03 处理逻辑第 1、4 步）：转出和转入不能相同（{@code TXN_SAME_ACCOUNT}）， 没有分类、本金金额为空；同币种时转入金额等于金额，汇率传
-   * 1。收入和支出用 {@link #record}。
+   * 记一笔转账（FS-TXN-03 处理逻辑第 1、4 步）：转出和转入不能相同（{@code TXN_SAME_ACCOUNT}）， 没有分类、本金金额为空。两腿各带各的币种和汇率（F-005
+   * 的决策 05）：转出腿的 {@code exchange_rate} 是“转出币种→本位币”， 转入腿的币种、金额、汇率各占一列，表单上那条转出→转入的汇率在 {@code
+   * conversionRate}；同币种时 {@code toCurrency} 是账户的币种、 {@code toAmount} 等于金额、两条汇率都是 1。转账行不带实扣金额（{@code
+   * ck_transactions_by_type} 兜底）。 收入和支出用 {@link #record}。
    *
-   * <p>金额不是正数、日期或两个账户缺字段抛 {@code VALIDATION_FAILED}（明细见设计 2.3 节的末段）。 引用的两个账户能不能用、币种是否一致由
-   * TransactionPolicyDomainService 核对（设计 1.3 节），这里不查。
+   * <p>金额不是正数、日期或两个账户缺字段抛 {@code VALIDATION_FAILED}（明细见设计 2.3 节的末段）； 转入腿的四个值缺了任何一个是调用方的程序错误，抛
+   * {@code NullPointerException}。 引用的两个账户能不能用、金额的小数位由 TransactionPolicyDomainService 核对（设计 1.3
+   * 节），这里不查。
    *
    * @param id 交易的标识，由应用生成（决策 13）
    * @param ledgerId 归属的账本
    * @param amount 转出金额，按转出账户的币种，大于 0
-   * @param exchangeRate 汇率，两个账户同币种时是 1
+   * @param exchangeRate 转出币种→本位币的汇率，转出账户就是本位币时是 1
+   * @param conversionRate 转出币种→转入币种的汇率（表单上那条）
+   * @param exchangeRateSource 汇率的来源：自动或手动
+   * @param toCurrency 转入腿的币种
+   * @param toAmount 转入金额，按转入账户的币种，大于 0
+   * @param toExchangeRate 转入币种→本位币的汇率
+   * @param baseCurrencyDecimals 账本本位币的小数位，两条腿的本位币金额都按它舍入（决策 09）
    * @param transactionDate 交易日期
    * @param fromAccountId 转出账户
    * @param toAccountId 转入账户，不能与转出账户相同
@@ -216,6 +291,12 @@ public class Transaction {
       UUID ledgerId,
       Money amount,
       BigDecimal exchangeRate,
+      BigDecimal conversionRate,
+      ExchangeRateSource exchangeRateSource,
+      String toCurrency,
+      Money toAmount,
+      BigDecimal toExchangeRate,
+      int baseCurrencyDecimals,
       LocalDate transactionDate,
       UUID fromAccountId,
       UUID toAccountId,
@@ -227,6 +308,11 @@ public class Transaction {
     Objects.requireNonNull(ledgerId, "归属的账本不能为空");
     Objects.requireNonNull(amount, "金额不能为空");
     Objects.requireNonNull(exchangeRate, "汇率不能为空");
+    Objects.requireNonNull(conversionRate, "转出→转入的汇率不能为空");
+    Objects.requireNonNull(exchangeRateSource, "汇率的来源不能为空");
+    Objects.requireNonNull(toCurrency, "转入腿的币种不能为空");
+    Objects.requireNonNull(toAmount, "转入金额不能为空");
+    Objects.requireNonNull(toExchangeRate, "转入币种→本位币的汇率不能为空");
     Objects.requireNonNull(now, "当前时间不能为空");
     checkAmount(amount);
     checkDate(transactionDate);
@@ -250,16 +336,90 @@ public class Transaction {
     transaction.createdBy = createdBy;
     transaction.createdAt = now;
     transaction.updatedAt = now;
-    applyAmount(transaction, amount, exchangeRate);
+    transaction.exchangeRateSource = exchangeRateSource;
+    transaction.toCurrencyCode = toCurrency;
+    transaction.toAmount = toAmount.amount();
+    transaction.toExchangeRate = toExchangeRate;
+    transaction.conversionRate = conversionRate;
+    applyLineAmounts(
+        transaction, amount, exchangeRate, exchangeRateSource, null, null, baseCurrencyDecimals);
+    transaction.toBaseAmount =
+        toAmount.multiply(toExchangeRate, baseCurrencyDecimals, RoundingMode.HALF_UP).amount();
     return transaction;
   }
 
   /**
-   * 编辑流水（FS-TXN-06 处理逻辑第 1、2 步；TXN-R03）：改金额、账户（转账是两个账户）、分类、日期和备注， 类型不能改——传进来的 {@code type} 和原来的不一样抛
-   * {@code TXN_TYPE_IMMUTABLE}，对象不变； 本金金额按新分类的标记重算（FS-TXN-04 第 5 步），本位币金额按新金额和汇率重算。
+   * 记一笔汇兑损益（F-005 的决策 06；设计 1.4.5 节）：跨币种转账的折算差额由系统生成——类型收入（收益）或支出（损失）， 币种是账本的本位币、汇率
+   * 1、汇率的来源自动，分类传入（汇兑收益、汇兑损失）， {@code relatedTransactionId} 指向引发它的转账。 只有这个工厂写 {@code
+   * relatedTransactionId}（{@link #record}、{@link #transfer} 建出来的行一律是空， {@code change}
+   * 的参数表里没有它、改不了）。传 {@link TransactionType#TRANSFER} 是调用方的程序错误，抛 {@code NullPointerException}。
+   *
+   * @param id 交易的标识，由应用生成（决策 13）
+   * @param ledgerId 归属的账本
+   * @param type 交易的类型，收入（汇兑收益）或支出（汇兑损失）
+   * @param amount 差额的绝对值，按账本的本位币，大于 0
+   * @param transactionDate 交易日期，随引发它的转账
+   * @param baseCurrencyDecimals 账本本位币的小数位，本位币金额按它舍入
+   * @param categoryId 分类（汇兑收益或汇兑损失）
+   * @param accountId 挂的账户：引发它的转账的转入账户
+   * @param relatedTransactionId 引发它的转账行的标识
+   * @param memberProfileId 成员档案：原样保存、不判空，由调用方按账本的类型传
+   * @param now 记账的时刻，记账时间和修改时间都取它
+   */
+  public static Transaction recordExchangeGainLoss(
+      UUID id,
+      UUID ledgerId,
+      TransactionType type,
+      Money amount,
+      LocalDate transactionDate,
+      int baseCurrencyDecimals,
+      UUID categoryId,
+      UUID accountId,
+      UUID relatedTransactionId,
+      UUID memberProfileId,
+      Instant now) {
+    Objects.requireNonNull(id, "标识不能为空");
+    Objects.requireNonNull(ledgerId, "归属的账本不能为空");
+    Objects.requireNonNull(amount, "金额不能为空");
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (type != TransactionType.INCOME && type != TransactionType.EXPENSE) {
+      throw new NullPointerException("汇兑损益行只能是收入或支出");
+    }
+    checkAmount(amount);
+    Transaction transaction = new Transaction();
+    transaction.id = id;
+    transaction.ledgerId = ledgerId;
+    transaction.type = type;
+    transaction.transactionDate = transactionDate;
+    transaction.categoryId = categoryId;
+    transaction.accountId = accountId;
+    transaction.toAccountId = null;
+    transaction.memberProfileId = memberProfileId;
+    transaction.note = null;
+    transaction.source = TransactionSource.FX_GAIN_LOSS;
+    transaction.createdBy = null;
+    transaction.createdAt = now;
+    transaction.updatedAt = now;
+    transaction.principalAmount = null;
+    transaction.relatedTransactionId = relatedTransactionId;
+    transaction.amount = amount.amount();
+    transaction.currencyCode = amount.currency();
+    transaction.exchangeRate = BigDecimal.ONE;
+    transaction.exchangeRateSource = ExchangeRateSource.AUTO;
+    transaction.settledAmount = null;
+    transaction.baseAmount =
+        amount.multiply(BigDecimal.ONE, baseCurrencyDecimals, RoundingMode.HALF_UP).amount();
+    return transaction;
+  }
+
+  /**
+   * 编辑流水（FS-TXN-06 处理逻辑第 1、2 步；TXN-R03）：改金额、实扣、汇率和来源、账户（转账是两个账户）、分类、日期和备注， 类型不能改——传进来的 {@code type}
+   * 和原来的不一样抛 {@code TXN_TYPE_IMMUTABLE}，对象不变； 本金金额按新分类的标记重算（FS-TXN-04 第 5 步），本位币金额按新值重算。 {@code
+   * relatedTransactionId} 不在参数表里、改不了（只有汇兑损益工厂写它）。
    *
    * <p>编辑时接口的请求体带 {@code type}（设计 2.2 节：同新建，类型必须和原来一样）。缺必填项的明细和新建一致（设计 2.3 节的末段）；
-   * 支出收入带了转入账户、转账带了分类，同样是 {@code VALIDATION_FAILED}（明细码 {@code UNEXPECTED}）。 引用改动之后能不能用由
+   * 支出收入带了转入账户、转账带了分类，同样是 {@code VALIDATION_FAILED}（明细码 {@code UNEXPECTED}）；
+   * 收入支出带了转账两腿的值、转账缺了两腿的值或带了实扣，是调用方的程序错误，抛 {@code NullPointerException}。 引用改动之后能不能用、金额的小数位由
    * TransactionPolicyDomainService.checkForChange 核对（设计 1.3 节），这里不查。
    * 已删除的交易不能再修改（聚合不变量的兜底；接口上对已删除的交易 {@code PUT} 是 404，由应用服务负责）。
    *
@@ -269,9 +429,17 @@ public class Transaction {
       TransactionType type,
       Money amount,
       BigDecimal exchangeRate,
+      ExchangeRateSource exchangeRateSource,
+      Money settledAmount,
+      BigDecimal settledToBaseRate,
+      int baseCurrencyDecimals,
       LocalDate transactionDate,
       UUID accountId,
       UUID toAccountId,
+      String toCurrency,
+      Money toAmount,
+      BigDecimal toExchangeRate,
+      BigDecimal conversionRate,
       UUID categoryId,
       boolean categoryIsPrincipalFlow,
       UUID memberProfileId,
@@ -280,6 +448,7 @@ public class Transaction {
     Objects.requireNonNull(type, "交易类型不能为空");
     Objects.requireNonNull(amount, "金额不能为空");
     Objects.requireNonNull(exchangeRate, "汇率不能为空");
+    Objects.requireNonNull(exchangeRateSource, "汇率的来源不能为空");
     Objects.requireNonNull(now, "当前时间不能为空");
     if (isDeleted()) {
       throw new IllegalStateException("已删除的交易不能修改");
@@ -287,19 +456,44 @@ public class Transaction {
     if (type != this.type) {
       throw new TransactionException(TransactionErrorCode.TXN_TYPE_IMMUTABLE, "交易的类型不能修改");
     }
+    checkSettledPair(settledAmount, settledToBaseRate);
     checkAmount(amount);
     checkDate(transactionDate);
     checkRequired(accountId, "accountId", "资金账户必须提供");
     if (type == TransactionType.TRANSFER) {
+      Objects.requireNonNull(toCurrency, "转入腿的币种不能为空");
+      Objects.requireNonNull(toAmount, "转入金额不能为空");
+      Objects.requireNonNull(toExchangeRate, "转入币种→本位币的汇率不能为空");
+      Objects.requireNonNull(conversionRate, "转出→转入的汇率不能为空");
+      if (settledAmount != null) {
+        throw new NullPointerException("转账不能带实际扣款金额");
+      }
       checkRequired(toAccountId, "toAccountId", "转入账户必须提供");
       checkUnexpected(categoryId, "categoryId", "转账没有分类");
       this.categoryId = null;
       this.toAccountId = toAccountId;
+      this.toCurrencyCode = toCurrency;
+      this.toAmount = toAmount.amount();
+      this.toExchangeRate = toExchangeRate;
+      this.toBaseAmount =
+          toAmount.multiply(toExchangeRate, baseCurrencyDecimals, RoundingMode.HALF_UP).amount();
+      this.conversionRate = conversionRate;
     } else {
+      if (toCurrency != null
+          || toAmount != null
+          || toExchangeRate != null
+          || conversionRate != null) {
+        throw new NullPointerException("收入支出不能带转账转入腿的值");
+      }
       checkRequired(categoryId, "categoryId", "分类必须提供");
       checkUnexpected(toAccountId, "toAccountId", "只有转账有转入账户");
       this.categoryId = categoryId;
       this.toAccountId = null;
+      this.toCurrencyCode = null;
+      this.toAmount = null;
+      this.toExchangeRate = null;
+      this.toBaseAmount = null;
+      this.conversionRate = null;
     }
     this.principalAmount = categoryIsPrincipalFlow ? amount.amount() : null;
     this.transactionDate = transactionDate;
@@ -307,7 +501,14 @@ public class Transaction {
     this.memberProfileId = memberProfileId;
     this.note = note;
     this.updatedAt = now;
-    applyAmount(this, amount, exchangeRate);
+    applyLineAmounts(
+        this,
+        amount,
+        exchangeRate,
+        exchangeRateSource,
+        settledAmount,
+        settledToBaseRate,
+        baseCurrencyDecimals);
   }
 
   /** 逻辑删除（FS-TXN-06 处理逻辑第 4 步；GR-18）：记删除的时间和删除人。已经删除的保持不变（幂等，TXN-U09）。 */
@@ -343,7 +544,17 @@ public class Transaction {
     return exchangeRate;
   }
 
-  /** 本位币金额（GR-13），本位币是账本的属性，需要币种时由调用方带上。 */
+  /** 汇率的来源（需求 23）：自动或手动。 */
+  public ExchangeRateSource getExchangeRateSource() {
+    return exchangeRateSource;
+  }
+
+  /** 实际扣款金额（账户的币种），空表示同币种的行、没有实扣。 */
+  public Optional<BigDecimal> getSettledAmount() {
+    return Optional.ofNullable(settledAmount);
+  }
+
+  /** 本位币金额（需求 24），本位币是账本的属性，需要币种时由调用方带上。 */
   public BigDecimal getBaseAmount() {
     return baseAmount;
   }
@@ -370,6 +581,36 @@ public class Transaction {
   /** 转入账户，只有转账有。 */
   public Optional<UUID> getToAccountId() {
     return Optional.ofNullable(toAccountId);
+  }
+
+  /** 转入腿的币种，只有转账有。 */
+  public Optional<String> getToCurrency() {
+    return Optional.ofNullable(toCurrencyCode);
+  }
+
+  /** 转入金额（转入账户的币种），只有转账有。 */
+  public Optional<BigDecimal> getToAmount() {
+    return Optional.ofNullable(toAmount);
+  }
+
+  /** 转入币种→本位币的汇率，只有转账有。 */
+  public Optional<BigDecimal> getToExchangeRate() {
+    return Optional.ofNullable(toExchangeRate);
+  }
+
+  /** 转入腿的本位币金额，只有转账有。 */
+  public Optional<BigDecimal> getToBaseAmount() {
+    return Optional.ofNullable(toBaseAmount);
+  }
+
+  /** 转出币种→转入币种的汇率（表单上那条），只有转账有。 */
+  public Optional<BigDecimal> getConversionRate() {
+    return Optional.ofNullable(conversionRate);
+  }
+
+  /** 引发汇兑损益的转账，只有汇兑损益行有。 */
+  public Optional<UUID> getRelatedTransactionId() {
+    return Optional.ofNullable(relatedTransactionId);
   }
 
   /** 成员档案（家庭账本里的流水记的成员，设计 1.5 节），个人账本的流水没有。 */
@@ -430,13 +671,54 @@ public class Transaction {
     persisted = true;
   }
 
-  /** 原币金额和币种、汇率、本位币金额四个值一起保存（代码规范 2.2）：本位币金额 = 金额 × 汇率，HALF_UP 保留两位（GR-13）。 */
-  private static void applyAmount(Transaction transaction, Money amount, BigDecimal exchangeRate) {
+  /**
+   * 本行的金额、币种、汇率、来源、实扣和本位币金额一起保存（代码规范 2.2）： record、change 的收入支出行和 transfer
+   * 的转出腿共用——“本行”对收入支出是原币、对转账是转出币种。 本位币金额的分支见 {@link #applyBaseAmount}。
+   */
+  private static void applyLineAmounts(
+      Transaction transaction,
+      Money amount,
+      BigDecimal exchangeRate,
+      ExchangeRateSource exchangeRateSource,
+      Money settledAmount,
+      BigDecimal settledToBaseRate,
+      int baseCurrencyDecimals) {
     transaction.amount = amount.amount();
     transaction.currencyCode = amount.currency();
     transaction.exchangeRate = exchangeRate;
+    transaction.exchangeRateSource = exchangeRateSource;
+    transaction.settledAmount = settledAmount == null ? null : settledAmount.amount();
+    applyBaseAmount(
+        transaction, amount, exchangeRate, settledAmount, settledToBaseRate, baseCurrencyDecimals);
+  }
+
+  /**
+   * 本位币金额的分支（设计 1.4.1 节；决策 09）：有实扣按实扣折本位币（{@code settledToBaseRate} 是账户币种→本位币的汇率， 由应用服务取好传入），没有按金额
+   * × 汇率； 折算的小数位由调用方按本位币传入（{@code Money.multiply} 是唯一的折算路径），一律 {@code HALF_UP}。
+   */
+  private static void applyBaseAmount(
+      Transaction transaction,
+      Money amount,
+      BigDecimal exchangeRate,
+      Money settledAmount,
+      BigDecimal settledToBaseRate,
+      int baseCurrencyDecimals) {
     transaction.baseAmount =
-        amount.multiply(exchangeRate, Money.CONVERTED_SCALE, RoundingMode.HALF_UP).amount();
+        settledAmount != null
+            ? settledAmount
+                .multiply(settledToBaseRate, baseCurrencyDecimals, RoundingMode.HALF_UP)
+                .amount()
+            : amount.multiply(exchangeRate, baseCurrencyDecimals, RoundingMode.HALF_UP).amount();
+  }
+
+  /** 实扣金额和“实扣→本位币”的汇率必须同时给、同时不给——调用方的程序错误（设计 1.4.1 节）： 只给一头的话，本位币金额的分支不知道走哪条。 */
+  private static void checkSettledPair(Money settledAmount, BigDecimal settledToBaseRate) {
+    if (settledAmount != null && settledToBaseRate == null) {
+      throw new NullPointerException("实扣金额非空时，“实扣→本位币”的汇率必须一起给");
+    }
+    if (settledAmount == null && settledToBaseRate != null) {
+      throw new NullPointerException("实扣金额为空时，“实扣→本位币”的汇率也必须是空");
+    }
   }
 
   /** 金额必须是正数（FS-TXN-01 异常第 1 条；验收 24）。 */

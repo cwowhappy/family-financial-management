@@ -1,14 +1,17 @@
 "use client";
 
 import { Select, type SelectProps } from "antd";
+import type { Rule } from "antd/es/form";
+import Decimal from "decimal.js";
 import { categoryIcon } from "@/features/categories/category-icons";
 import {
   buildCategoryTree,
   flattenTree,
   indentLabel,
 } from "@/features/categories/category-tree";
+import { decimalsOf } from "@/features/currency/api";
 import { sortProfilesByName } from "@/features/family/profile-sort";
-import { positiveAmount } from "@/lib/amount-rules";
+import { amountRulesForDecimals, decimalPlacesOf } from "@/lib/amount-rules";
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import type {
   AccountResponse,
@@ -130,70 +133,115 @@ export const CategorySelect = AccountSelect;
 export const MemberSelect = AccountSelect;
 
 /**
- * 数字的写法（WEB-U06 的“请输入数字”）：带可选的负号、整数、可选的小数部分；
- * `abc`、`.5`、`1e3` 都不算。负号放行给后面的“大于 0”去报（WEB-U06 规定
- * `-5` 的提示是“金额必须大于 0”），所以这里和 AMOUNT_PATTERN 不一样。
+ * 金额的校验（WEB-U06 逐字的文案）：规则由 lib/amount-rules.ts 的工厂按两位
+ * 生成（F-005 设计 4.9——规则只有一份，这里的数字格式、整数/小数位的助手也
+ * 挪到了那边）。导出名和调用方式不变，三个表单的调用点不用改；记一笔、转账
+ * 和编辑表单按交易币种传小数位（Task 10、11）时改成调工厂。每条输入只出现
+ * 命中的第一条提示，配合 Form.Item 的 `validateFirst` 使用——antd 6.7.5 默认
+ * 把没通过的规则全显示出来，`validateFirst` 遇到第一条没过的就停。
  */
-const NUMERIC_AMOUNT_PATTERN = /^-?\d+(\.\d+)?$/;
-
-/** 整数部分（负号不算在内）。 */
-function integerPartOf(value: string): string {
-  return value.replace(/^-/, "").split(".")[0];
-}
-
-/** 小数位的位数（没有小数点是 0）。 */
-function decimalPlacesOf(value: string): number {
-  const dot = value.indexOf(".");
-  return dot < 0 ? 0 : value.length - dot - 1;
+export function amountRules() {
+  return amountRulesForDecimals(2);
 }
 
 /**
- * 金额的校验（WEB-U06 逐字的文案）：每条输入只出现命中的第一条提示，配合
- * Form.Item 的 `validateFirst` 使用——antd 6.7.5 默认把没通过的规则全显示
- * 出来（实测 `abc` 会同时报“请输入数字”和“金额最多两位小数”），`validateFirst`
- * 遇到第一条没过的就停。顺序照 WEB-U06：空 → 不是数字 → 整数位 → 小数位
- * → 大于 0（整数 15 位、小数两位的上限是设计 4.3）。
+ * 实际扣款金额的校验（F-005 设计 4.3、WEB-U56）：金额的规则去掉“必填”的那条
+ * ——实扣非必填，缺了由接口报 REQUIRED、明细落到输入框下；填了按账户币种的
+ * 小数位核，文案照工厂的拼法（“人民币最多 2 位小数”）。照账户表单“取工厂的
+ * 规则数组再切”的做法。
  */
-export function amountRules() {
+export function settledAmountRules(decimals: number, currencyName?: string) {
+  return amountRulesForDecimals(decimals, currencyName).slice(1);
+}
+
+/** 汇率的写法（需求第 40 条）：正数、普通记法；负号在这里就拦下。 */
+const RATE_PATTERN = /^\d+(\.\d+)?$/;
+
+/**
+ * 汇率的校验（F-005 设计 4.3、WEB-U56）：非必填——取不到自动汇率时由接口的
+ * 422 说明（`TXN_EXCHANGE_RATE_REQUIRED`），不在这里拦空值；填了要是数字、
+ * 大于 0、最多 6 位小数（需求第 40 条）。文案说的是“汇率”不是“金额”，所以
+ * 不走金额的工厂，单独一份。
+ */
+export function exchangeRateRules(): Rule[] {
   return [
-    { required: true, message: "请输入金额" },
-    { pattern: NUMERIC_AMOUNT_PATTERN, message: "请输入数字" },
+    { pattern: RATE_PATTERN, message: "汇率要是数字" },
     {
       validator: (_rule: unknown, value?: string) =>
-        !value ||
-        !NUMERIC_AMOUNT_PATTERN.test(value) ||
-        integerPartOf(value).length <= 15
+        !value || !RATE_PATTERN.test(value) || Decimal(value).gt(0)
           ? Promise.resolve()
-          : Promise.reject(new Error("金额的整数部分最多 15 位")),
+          : Promise.reject(new Error("汇率要大于 0")),
     },
     {
       validator: (_rule: unknown, value?: string) =>
-        !value ||
-        !NUMERIC_AMOUNT_PATTERN.test(value) ||
-        decimalPlacesOf(value) <= 2
+        !value || !RATE_PATTERN.test(value) || decimalPlacesOf(value) <= 6
           ? Promise.resolve()
-          : Promise.reject(new Error("金额最多两位小数")),
+          : Promise.reject(new Error("汇率最多 6 位小数")),
     },
-    positiveAmount("金额必须大于 0"),
   ];
 }
 
+/**
+ * 交易日期的格式（TXN-R01）：表单里日期是普通输入框，按日期取汇率之前先核
+ * 格式（F-005 设计 4.10），导出给表单共用一份。
+ */
+export const TRANSACTION_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 /** 交易日期的校验（TXN-R01、GR-26）：必填、格式、不晚于账本时区的今天。 */
 export function transactionDateRules() {
-  const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
   return [
     { required: true, message: "请输入交易日期" },
-    { pattern: DATE_PATTERN, message: "交易日期的格式是 YYYY-MM-DD" },
+    {
+      pattern: TRANSACTION_DATE_PATTERN,
+      message: "交易日期的格式是 YYYY-MM-DD",
+    },
     {
       validator: (_rule: unknown, value?: string) =>
-        !value || !DATE_PATTERN.test(value) || value <= todayInLedgerZone()
+        !value ||
+        !TRANSACTION_DATE_PATTERN.test(value) ||
+        value <= todayInLedgerZone()
           ? Promise.resolve()
           : Promise.reject(new Error("交易日期不能晚于今天")),
     },
   ];
 }
 
-/** 编辑接口正文里有的字段：接口错误里能对上输入框的才落到输入框下。 */
+/**
+ * 折算金额（F-005 设计 4.3）：原币金额 × 汇率，按目标币种（账户币种）的小数位
+ * `ROUND_HALF_UP`（需求第 39 条）。解析不了、汇率不是正数时返回 null——折算
+ * 的显示留空、实扣的默认值不动。
+ */
+export function convertedAmountOf(
+  amount: string | undefined,
+  rate: string | undefined,
+  currency: string,
+): string | null {
+  if (!amount || !rate) {
+    return null;
+  }
+  let parsedAmount: Decimal;
+  let parsedRate: Decimal;
+  try {
+    parsedAmount = new Decimal(amount);
+    parsedRate = new Decimal(rate);
+  } catch {
+    return null;
+  }
+  if (!parsedAmount.isFinite() || !parsedRate.isFinite() || !parsedRate.gt(0)) {
+    return null;
+  }
+  return parsedAmount
+    .times(parsedRate)
+    .toFixed(decimalsOf(currency), Decimal.ROUND_HALF_UP);
+}
+
+/**
+ * 交易接口的错误明细里能对上输入框的字段名（接口设计 2.4、4.3 节）：明细的
+ * `field` 在这个清单里才落到输入框下，对不上的合成一句落在表单上方。除编辑
+ * 表单现有的字段外，还有记一笔和转账的多币种字段（F-005 Task 4、5 的接口
+ * 明细会带，Task 10、11 用）；`restoreAutoRate`、`recordFee` 是布尔开关，
+ * 明细里不会以字段名出现，不列。
+ */
 export const TRANSACTION_FIELDS = [
   "amount",
   "transactionDate",
@@ -203,6 +251,11 @@ export const TRANSACTION_FIELDS = [
   "toAccountId",
   "memberProfileId",
   "note",
+  "currency",
+  "exchangeRate",
+  "settledAmount",
+  "toAmount",
+  "conversionRate",
 ] as const;
 
 /** 表单提交给修改接口的正文。 */
@@ -220,4 +273,14 @@ export interface TransactionFormValues {
   memberProfileId?: string;
   transactionDate: string;
   note?: string;
+  /** 交易的币种（F-005：账本启用多个币种时才有这一项，需求第 21 条）。 */
+  currency?: string;
+  /** 汇率（F-005：外币消费才有这一项，自动带出或手填）。 */
+  exchangeRate?: string;
+  /** 实际扣款金额（F-005：外币消费才有这一项，账户币种）。 */
+  settledAmount?: string;
+  /** 跨币种转账的汇率（F-005：转出→转入，两个账户币种不同才有，自动带出或手填）。 */
+  conversionRate?: string;
+  /** 跨币种转账的转入金额（F-005：转入账户的币种，两个账户币种不同才有，自动算出或手填）。 */
+  toAmount?: string;
 }

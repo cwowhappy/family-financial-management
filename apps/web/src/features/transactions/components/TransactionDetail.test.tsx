@@ -8,15 +8,27 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
+import { decimalsOf } from "@/features/currency/api";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
-import { ApiError } from "@/lib/api-client";
-import type { LedgerResponse, TransactionResponse } from "@/lib/api/types.gen";
+import { apiClient, ApiError } from "@/lib/api-client";
+import type {
+  ExchangeRateResponse,
+  LedgerResponse,
+  TransactionResponse,
+} from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteTransaction, updateTransaction } from "../api";
-import { aCategory, aTransaction } from "../test-fixtures";
+import {
+  aCategory,
+  aGainLoss,
+  aTransaction,
+  aTransfer,
+} from "../test-fixtures";
 import { TransactionDetail } from "./TransactionDetail";
 
 // 路由的跳转换成替身：成功后去了哪里，看替身收到了什么地址
@@ -30,6 +42,33 @@ vi.mock("../api", () => ({
   updateTransaction: vi.fn(),
   deleteTransaction: vi.fn(),
 }));
+
+// 币种清单和汇率走 TanStack Query（F-005）：替身在 apiClient 这一层，真实的
+// fetchCurrencies/useCurrencies/useExchangeRate 参与取数（照账户表单测试的写法）
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
+
+/**
+ * 汇率替身的配置（F-005）：键是 “date|source|target”，值是响应对象、“NONE”
+ * （取不到，接口仍 200）或 “FAIL”（请求失败）。
+ */
+type RateStub = ExchangeRateResponse | "NONE" | "FAIL";
+const rateTable = new Map<string, RateStub>();
+
+/** 按用例配置汇率替身（beforeEach 里调用）。 */
+function stubRates(entries: Array<[string, string, string, RateStub]>) {
+  rateTable.clear();
+  for (const [date, source, target, stub] of entries) {
+    rateTable.set(`${date}|${source}|${target}`, stub);
+  }
+}
+
+/** 造一个按日期命中的汇率响应。 */
+function aRate(date: string, rate: string): ExchangeRateResponse {
+  return { requestedDate: date, rate, rateDate: date, basis: "ON_DATE" };
+}
 
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
 const TXN_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c60";
@@ -47,8 +86,8 @@ const PROFILE_XIAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c92";
 const PROFILE_LAOZHANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c93";
 const PROFILE_LAOWANG_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c94";
 
-/** 造一个启用了人民币的账本。 */
-function aLedger(): LedgerResponse {
+/** 造一个启用了人民币的账本，可覆盖。 */
+function aLedger(overrides: Partial<LedgerResponse> = {}): LedgerResponse {
   return {
     id: LEDGER_ID,
     name: "我的账本",
@@ -59,6 +98,7 @@ function aLedger(): LedgerResponse {
     enabledCurrencies: ["CNY"],
     familyId: null,
     createdAt: "2026-12-27T08:00:00Z",
+    ...overrides,
   };
 }
 
@@ -97,14 +137,24 @@ function threeLevelCategories() {
   ];
 }
 
-/** 测试用的渲染：表单要读当前账本的上下文，照账户表单的测试包一层。 */
-function renderDetail(ui: ReactElement) {
+/** 测试用的渲染：表单要读当前账本的上下文，币种清单和汇率用 Query 取数，照账户表单的测试包上关掉重试的 QueryClientProvider。 */
+function renderDetail(
+  ui: ReactElement,
+  ledgerOverrides: Partial<LedgerResponse> = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={aLedger()}>{ui}</CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider ledger={aLedger(ledgerOverrides)}>
+          {ui}
+        </CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -115,6 +165,41 @@ async function changeAmountAndSave(user: UserEvent, amount: string) {
   await user.type(screen.getByLabelText("金额"), amount);
   await user.click(screen.getByRole("button", { name: "保存" }));
 }
+
+// 币种清单和汇率的取数替身（全文件的 describe 共用）：/currencies 回清单，
+// /ledgers/{id}/exchange-rates 按查询串里的 date、source、target 从替身表里
+// 分流——断言汇率查询的参数就断言 apiClient.get 收到的路径和查询串
+beforeEach(() => {
+  vi.mocked(apiClient.get).mockReset();
+  vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+    if (path === "/currencies") {
+      return aCurrencyList();
+    }
+    const match = path.match(/^\/ledgers\/([^/]+)\/exchange-rates\?(.+)$/);
+    if (match) {
+      const params = new URLSearchParams(match[2]);
+      const stub = rateTable.get(
+        `${params.get("date")}|${params.get("source")}|${params.get("target")}`,
+      );
+      if (stub === undefined) {
+        throw new Error(`汇率替身没有配置这个查询：${path}`);
+      }
+      if (stub === "FAIL") {
+        throw new Error("汇率服务不可用");
+      }
+      if (stub === "NONE") {
+        return {
+          requestedDate: params.get("date"),
+          rate: null,
+          rateDate: null,
+          basis: "NONE",
+        };
+      }
+      return stub;
+    }
+    throw new Error(`未预期的请求：${path}`);
+  });
+});
 
 describe("流水详情（WEB-U12、WEB-U19）", () => {
   beforeEach(() => {
@@ -718,5 +803,516 @@ describe("详情的成员一行（F-004 WEB-U39、WEB-U35）", () => {
     );
 
     expect(screen.queryByLabelText("成员")).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * F-005 的编辑汇率（WEB-U62）：手动来源显示“恢复自动汇率”，点击后按交易日期
+ * 重新带出自动值、实扣回默认值；改日期时自动来源的按新日期重取、手动的保持
+ * 不变只重算折算；汇率替身在 apiClient 这一层按日期和币种对分流。
+ */
+describe("编辑表单的汇率（F-005 WEB-U62）", () => {
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    stubRates([
+      ["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")],
+      ["2026-12-24", "USD", "CNY", aRate("2026-12-24", "7.005")],
+      // 评审轻微 2 的替身：手动来源的行改到取不到汇率的日期
+      ["2026-12-23", "USD", "CNY", "NONE"],
+    ]);
+  });
+
+  /** WEB-U62 的一笔：美元消费 100.00、手动汇率 7.25、实扣 725.00，人民币账户。 */
+  function theManualUsdTransaction() {
+    return aTransaction({
+      id: TXN_ID,
+      amount: "100.00",
+      currency: "USD",
+      exchangeRate: "7.25",
+      exchangeRateSource: "MANUAL",
+      settledAmount: "725.00",
+      baseAmount: "725.00",
+      transactionDate: "2026-12-29",
+    });
+  }
+
+  /** 编辑卡片（详情卡片的汇率行现在也有来源的 Tag，表单的取它要圈范围）。 */
+  function getEditCard() {
+    return screen.getByText("编辑流水").closest(".ant-card") as HTMLElement;
+  }
+
+  /** 渲染启用了人民币和美元的账本下的编辑页。 */
+  function renderFxDetail(transaction: TransactionResponse) {
+    return renderDetail(
+      <TransactionDetail
+        transaction={transaction}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+  }
+
+  it("手动来源显示“恢复自动汇率”，点击后汇率框变 7.2、实扣回默认值、来源标“自动”（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    renderFxDetail(theManualUsdTransaction());
+
+    expect(screen.getByLabelText("汇率")).toHaveValue("7.25");
+    expect(screen.getByLabelText("实际扣款金额")).toHaveValue("725.00");
+    // 来源的标记在编辑卡片里（详情卡片现在也有一个“手动”的汇率来源 Tag，
+    // 圈在编辑卡里才取得到表单的那一个）
+    expect(within(getEditCard()).getByText("手动")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "恢复自动汇率" }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("720.00"),
+    );
+    expect(within(getEditCard()).getByText("自动")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "恢复自动汇率" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("恢复后把日期改成 2026-12-24：汇率框变 7.005、实扣回 700.50，正文带 restoreAutoRate 且不带汇率和实扣（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderFxDetail(theManualUsdTransaction());
+
+    await user.click(screen.getByRole("button", { name: "恢复自动汇率" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-24");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.005"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("700.50"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.restoreAutoRate).toBe(true);
+    expect("exchangeRate" in body).toBe(false);
+    expect("settledAmount" in body).toBe(false);
+  });
+
+  it("自动来源的一笔改日期到 12-24：汇率框按新日期刷新、实扣回默认值，正文不带 exchangeRate（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderFxDetail(
+      aTransaction({
+        id: TXN_ID,
+        amount: "100.00",
+        currency: "USD",
+        exchangeRate: "7.2",
+        exchangeRateSource: "AUTO",
+        settledAmount: "720.00",
+        baseAmount: "720.00",
+        transactionDate: "2026-12-29",
+      }),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-24");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.005"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("700.50"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect("exchangeRate" in body).toBe(false);
+    expect("settledAmount" in body).toBe(false);
+    expect("restoreAutoRate" in body).toBe(false);
+  });
+
+  it("手动来源的一笔只改日期：汇率和实扣保持预填值、折算按 7.25 重算，正文不带 exchangeRate（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderFxDetail(theManualUsdTransaction());
+
+    expect(screen.getByText("折算金额 725.00")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-24");
+
+    expect(screen.getByLabelText("汇率")).toHaveValue("7.25");
+    expect(screen.getByLabelText("实际扣款金额")).toHaveValue("725.00");
+    expect(screen.getByText("折算金额 725.00")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect("exchangeRate" in body).toBe(false);
+    expect("settledAmount" in body).toBe(false);
+    expect("restoreAutoRate" in body).toBe(false);
+  });
+
+  it("手动来源的一笔改汇率为 7.3：正文带 exchangeRate “7.3”（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderFxDetail(theManualUsdTransaction());
+
+    await user.clear(screen.getByLabelText("汇率"));
+    await user.type(screen.getByLabelText("汇率"), "7.3");
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.exchangeRate).toBe("7.3");
+    expect("restoreAutoRate" in body).toBe(false);
+    expect("settledAmount" in body).toBe(false);
+  });
+
+  // 评审重要 1：先手改汇率再点“恢复”，之后的改日期要按新日期重取——恢复
+  // 的点击要把“用户改过”的标记一并复位，否则重取被 rateEdited 拦住
+  it("先手改汇率再点恢复、之后改日期：汇率框按新日期刷新、实扣回默认值，正文带 restoreAutoRate 且不带两键（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderFxDetail(theManualUsdTransaction());
+
+    await user.clear(screen.getByLabelText("汇率"));
+    await user.type(screen.getByLabelText("汇率"), "7.3");
+    await user.click(screen.getByRole("button", { name: "恢复自动汇率" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("720.00"),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-24");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.005"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("700.50"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.restoreAutoRate).toBe(true);
+    expect("exchangeRate" in body).toBe(false);
+    expect("settledAmount" in body).toBe(false);
+  });
+
+  // 评审轻微 1：挂载守卫不能连带挡住“日期改回原值”的重填
+  it("自动来源的一笔把日期改走再改回原值：两个输入框重新填上（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    renderFxDetail(
+      aTransaction({
+        id: TXN_ID,
+        amount: "100.00",
+        currency: "USD",
+        exchangeRate: "7.2",
+        exchangeRateSource: "AUTO",
+        settledAmount: "720.00",
+        baseAmount: "720.00",
+        transactionDate: "2026-12-29",
+      }),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-24");
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.005"),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-29");
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("720.00"),
+    );
+  });
+
+  // 评审轻微 2：手动来源的行汇率已经手填，改日期取不到自动汇率时那句提示
+  // 是噪音——不提示，汇率和实扣保持手填值、折算照常重算
+  it("手动来源的行改日期到取不到汇率的日期：不出自动汇率的提示（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    renderFxDetail(theManualUsdTransaction());
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-23");
+    // 等取数的调用真的发出去、响应落定（NONE），再看提示不出现
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(apiClient.get)
+          .mock.calls.map(([path]) => String(path))
+          .some((path) => path.includes("date=2026-12-23")),
+      ).toBe(true),
+    );
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(
+      screen.queryByText("取不到这一天的自动汇率，可以手动填写或稍后重试"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("汇率")).toHaveValue("7.25");
+    expect(screen.getByLabelText("实际扣款金额")).toHaveValue("725.00");
+    expect(screen.getByText("折算金额 725.00")).toBeInTheDocument();
+  });
+});
+
+describe("汇兑损益行进不了编辑（F-005 WEB-U62）", () => {
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+  });
+
+  it("没有编辑卡片的表单和删除按钮，详情本身照常", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({
+          id: TXN_ID,
+          type: "INCOME",
+          source: "FX_GAIN_LOSS",
+          relatedTransactionId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c80",
+          amount: "0.01",
+          baseAmount: "0.01",
+          currency: "CNY",
+          exchangeRate: "1",
+        })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    expect(screen.queryByText("编辑流水")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "删除" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("金额")).not.toBeInTheDocument();
+    expect(screen.getByText("流水详情")).toBeInTheDocument();
+  });
+});
+
+describe("编辑时换账户变成同币种（F-005）", () => {
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    stubRates([["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")]]);
+  });
+
+  it("换了人民币账户后汇率、实扣的输入项消失，正文不带这两个键", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({
+          id: TXN_ID,
+          amount: "100.00",
+          currency: "USD",
+          exchangeRate: "7.25",
+          exchangeRateSource: "MANUAL",
+          settledAmount: "725.00",
+          baseAmount: "725.00",
+          transactionDate: "2026-12-29",
+        })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+
+    expect(screen.getByLabelText("汇率")).toBeInTheDocument();
+
+    // 换成人民币账户 B：币种重置成新账户的币种，变成同币种（这一笔原来
+    // 就在账户 A 上，换到 B 才是一次真正的换账户）
+    await user.click(screen.getByRole("combobox", { name: "资金账户" }));
+    await user.click(await screen.findByRole("option", { name: "B" }));
+
+    await waitFor(() =>
+      expect(screen.queryByLabelText("汇率")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByLabelText("实际扣款金额")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect("exchangeRate" in body).toBe(false);
+    expect("settledAmount" in body).toBe(false);
+  });
+});
+
+/**
+ * 详情的逐行展示（F-005 WEB-U61）：外币消费逐行显示原币金额（带币种）、
+ * 汇率（旁边标来源）、实际扣款金额（有才显示）、本位币金额；损益行多一行
+ * “关联转账”（链接到转账的详情）；同币种、无实扣的行和现在一样只有“金额”。
+ * 断言都圈在“流水详情”那张卡片里——下面的编辑表单里也有同名的字段。
+ */
+describe("详情的折算逐行与损益行的关联转账（F-005 WEB-U61）", () => {
+  const TXN_X_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c80";
+
+  beforeEach(() => {
+    vi.mocked(updateTransaction).mockReset();
+    vi.mocked(deleteTransaction).mockReset();
+    push.mockClear();
+    refresh.mockClear();
+    stubRates([["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")]]);
+  });
+
+  /** 详情卡片的范围（编辑表单里有同名的字段和标签，不圈会取到两份）。 */
+  function detailCard() {
+    return within(
+      screen.getByText("流水详情").closest(".ant-card") as HTMLElement,
+    );
+  }
+
+  it("USD 消费逐行显示原币金额、汇率（标手动）、实际扣款金额、本位币金额（WEB-U61）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({
+          id: TXN_ID,
+          amount: "100.00",
+          currency: "USD",
+          exchangeRate: "7.2",
+          exchangeRateSource: "MANUAL",
+          settledAmount: "720.50",
+          baseAmount: "720.50",
+          transactionDate: "2026-12-29",
+          accountName: "美元现金",
+        })}
+        accounts={[
+          anAccount({ id: ACCOUNT_A_ID, name: "美元现金", currency: "USD" }),
+        ]}
+        categories={expenseCategories()}
+      />,
+      { enabledCurrencies: ["CNY", "USD"] },
+    );
+
+    const detail = detailCard();
+    expect(detail.getByText("原币金额")).toBeInTheDocument();
+    expect(detail.getByText("100.00 USD")).toBeInTheDocument();
+    expect(detail.getByText("汇率")).toBeInTheDocument();
+    expect(detail.getByText("7.2")).toBeInTheDocument();
+    expect(detail.getByText("手动")).toBeInTheDocument();
+    expect(detail.getByText("实际扣款金额")).toBeInTheDocument();
+    expect(detail.getByText("本位币金额")).toBeInTheDocument();
+    // 实扣和本位币金额数值相同（720.50），两行各一份
+    expect(detail.getAllByText("720.50")).toHaveLength(2);
+    // 金额那一行被逐行展示替代，标签按顺序是：日期、类型、分类、账户、
+    // 原币金额、汇率、实际扣款金额、本位币金额、备注
+    const labels = detail.getAllByText(
+      /^(日期|类型|分类|账户|原币金额|汇率|实际扣款金额|本位币金额|备注|金额)$/,
+    );
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "日期",
+      "类型",
+      "分类",
+      "账户",
+      "原币金额",
+      "汇率",
+      "实际扣款金额",
+      "本位币金额",
+      "备注",
+    ]);
+  });
+
+  it("损益行多一行“关联转账”，链接到引发它的转账的详情；没有编辑卡片和删除按钮（WEB-U61）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aGainLoss({
+          id: TXN_ID,
+          relatedTransactionId: TXN_X_ID,
+          accountName: "美元现金",
+        })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    const detail = detailCard();
+    expect(detail.getByText("关联转账")).toBeInTheDocument();
+    expect(detail.getByRole("link", { name: "查看转账" })).toHaveAttribute(
+      "href",
+      `/transactions/${TXN_X_ID}`,
+    );
+    // 金额不带收支的正负号和颜色（中性，和列表同一条流水一致，WEB-U60 的口径）
+    const amount = detail.getByText("0.01", { exact: true });
+    expect(amount.textContent).toBe("0.01");
+    expect(amount).not.toHaveClass("ant-typography-success");
+    // 没有编辑入口（Task 10 做的隐藏，这里核一遍仍在）
+    expect(screen.queryByText("编辑流水")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "删除" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("同币种、无实扣的行和现在一样只有“金额”一行，没有折算的各行（WEB-U61 钉住不变）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransaction({ id: TXN_ID })}
+        accounts={cashAccounts()}
+        categories={expenseCategories()}
+      />,
+    );
+
+    const detail = detailCard();
+    expect(detail.getByText("金额")).toBeInTheDocument();
+    expect(detail.queryByText("原币金额")).not.toBeInTheDocument();
+    expect(detail.queryByText("汇率")).not.toBeInTheDocument();
+    expect(detail.queryByText("实际扣款金额")).not.toBeInTheDocument();
+    expect(detail.queryByText("本位币金额")).not.toBeInTheDocument();
+  });
+
+  it("两个日元账户之间的同币种转账：详情的金额按日元的小数位显示、不带小数（需求第 42 条，WEB-U61）", async () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransfer({
+          id: TXN_ID,
+          amount: "1000",
+          currency: "JPY",
+          toCurrency: "JPY",
+          toAmount: "1000",
+          exchangeRate: "0.048",
+          toExchangeRate: "0.048",
+          baseAmount: "48",
+          toBaseAmount: "48",
+        })}
+        accounts={[
+          anAccount({ id: ACCOUNT_A_ID, name: "A", currency: "JPY" }),
+          anAccount({ id: ACCOUNT_B_ID, name: "B", currency: "JPY" }),
+        ]}
+        categories={expenseCategories()}
+      />,
+    );
+
+    // 币种清单是异步取的：等它到手（模块级的字典由这一次渲染自己的请求填好，不靠同文件先前的用例）
+    await waitFor(() => expect(decimalsOf("JPY")).toBe(0));
+
+    const detail = detailCard();
+    // 同币种的转账只有“金额”一行；1000 日元不显示小数（日元 0 位），不按本位币的两位
+    expect(detail.queryByText("原币金额")).not.toBeInTheDocument();
+    expect(detail.getByText("-1,000")).toBeInTheDocument();
+    expect(detail.queryByText("-1,000.00")).not.toBeInTheDocument();
   });
 });

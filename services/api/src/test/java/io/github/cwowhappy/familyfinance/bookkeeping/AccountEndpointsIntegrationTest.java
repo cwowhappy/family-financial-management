@@ -13,6 +13,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
@@ -26,6 +27,7 @@ import io.github.cwowhappy.familyfinance.support.IntegrationTest;
 import io.github.cwowhappy.familyfinance.support.TestAccounts;
 import io.github.cwowhappy.familyfinance.support.TestClock;
 import io.github.cwowhappy.familyfinance.support.TestClockConfig;
+import io.github.cwowhappy.familyfinance.support.TestLedgers;
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.time.Clock;
@@ -47,6 +49,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -72,6 +75,8 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
   private int port;
 
   @Autowired private TestAccounts testAccounts;
+
+  @Autowired private TestLedgers testLedgers;
 
   @Autowired private ObjectMapper objectMapper;
 
@@ -572,7 +577,74 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
       assertThat(body.details().get(0).field()).as("第 %d 行", i + 1).isEqualTo(fields.get(i));
       assertThat(body.details().get(0).code()).as("第 %d 行", i + 1).isEqualTo("DIGITS");
     }
+    // 3 位小数过得了 DTO 的 DIGITS（列精度 4 位），被应用服务按币种的小数位拦下（人民币 2 位；F-005 用例 README 第 3 章
+    // 给这条用例补的一行——按币种核的口径本身由 BAL-I05 钉）
+    http.assertError(
+        http.postJson(
+            accountsPath(account.ledgerId()),
+            account.token(),
+            Map.of(
+                "name", "招行",
+                "type", "CREDIT_CARD",
+                "creditLimit", "10000.005",
+                "statementDay", 5,
+                "dueDay", 25)),
+        422,
+        "ACT_AMOUNT_SCALE_EXCEEDED");
     assertThat(accountRows(account.ledgerId())).isZero();
+  }
+
+  @Test
+  @DisplayName("期初余额和信用额度按账户币种的小数位核：超位的三个分支 422、放行的两个分支按币种位输出（BAL-I05，分两步变绿在此变绿）")
+  void createWithOverCurrencyScaleAmountsIsRejected() throws Exception {
+    // BAL-I05（需求 38；设计 1.4.3 节）：DTO 的 @Digits(fraction = 4) 保留、列精度的兜底，币种的规则更严、在应用服务核；
+    // 前置：账本启用 CNY、USD、JPY（经 TestLedgers 走聚合）。422 的三个分支在 Task 3 拦下；
+    // 201 的两个放行分支（美元期初 "1000.50"、日元 "-1000"，都是字符串断言）随接口金额按币种输出在本任务落——这条用例分两步变绿
+    TestAccounts.TestAccount account = testAccounts.create("balc" + suffix());
+    testLedgers.enableCurrencies(account.ledgerId(), "CNY", "USD", "JPY");
+    List<Map<String, Object>> bodies = new ArrayList<>();
+    // 美元 2 位：期初 4 位超出
+    bodies.add(Map.of("name", "美元现金", "currency", "USD", "openingBalance", "1000.5000"));
+    // 日元 0 位：期初 1 位超出
+    bodies.add(Map.of("name", "日元现金", "currency", "JPY", "openingBalance", "1000.5"));
+    // 美元 2 位：信用额度 3 位超出
+    bodies.add(
+        Map.of(
+            "name",
+            "美元招行",
+            "type",
+            "CREDIT_CARD",
+            "currency",
+            "USD",
+            "creditLimit",
+            "100.500",
+            "statementDay",
+            5,
+            "dueDay",
+            25));
+
+    for (int i = 0; i < bodies.size(); i++) {
+      http.assertError(
+          http.postJson(accountsPath(account.ledgerId()), account.token(), bodies.get(i)),
+          422,
+          "ACT_AMOUNT_SCALE_EXCEEDED");
+    }
+    // 201 的两个放行分支：金额恰好在币种的小数位上，按账户币种的小数位输出
+    HttpResponse<String> usdOpening =
+        http.postJson(
+            accountsPath(account.ledgerId()),
+            account.token(),
+            Map.of("name", "美元现金", "currency", "USD", "openingBalance", "1000.50"));
+    assertThat(usdOpening.statusCode()).isEqualTo(201);
+    assertThat(readMap(usdOpening).get("openingBalance")).isEqualTo("1000.50");
+    HttpResponse<String> jpyOpening =
+        http.postJson(
+            accountsPath(account.ledgerId()),
+            account.token(),
+            Map.of("name", "日元现金", "currency", "JPY", "openingBalance", "-1000"));
+    assertThat(jpyOpening.statusCode()).isEqualTo(201);
+    assertThat(readMap(jpyOpening).get("openingBalance")).isEqualTo("-1000");
+    assertThat(accountRows(account.ledgerId())).isEqualTo(2);
   }
 
   // ---------------------------------------------------------------- 2.3 GET /accounts/{accountId}
@@ -1614,6 +1686,10 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             type,
             Money.of(amount, "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             date,
             accountId,
             resolvedCategory,
@@ -1633,6 +1709,12 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
             owner.ledgerId(),
             Money.of(amount, "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of(amount, "CNY"),
+            BigDecimal.ONE,
+            2,
             date,
             from,
             to,
@@ -1683,6 +1765,11 @@ class AccountEndpointsIntegrationTest extends AbstractIntegrationTest {
         .findFirst()
         .orElseThrow()
         .getId();
+  }
+
+  /** 响应的正文解析成 Map（BAL-I05 的 201 分支按字符串断言金额的写法）。 */
+  private Map<String, Object> readMap(HttpResponse<String> response) throws Exception {
+    return objectMapper.readValue(response.body(), new TypeReference<Map<String, Object>>() {});
   }
 
   /** 账本在 accounts 表里的行数（ACT-I10、I19 的“没有多出来的行”）。 */

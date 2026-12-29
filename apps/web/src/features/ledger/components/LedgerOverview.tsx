@@ -8,6 +8,7 @@ import { HomeActions } from "@/features/accounts/components/HomeActions";
 import type {
   AccountListResponse,
   AccountResponse,
+  CurrencyResponse,
   LedgerResponse,
 } from "@/lib/api/types.gen";
 
@@ -16,17 +17,6 @@ const LEDGER_TYPE_NAMES: Record<string, string> = {
   PERSONAL: "个人账本",
   FAMILY: "家庭账本",
 };
-
-/** 币种的中文；这个 feature 本位币只有人民币，没有的值原样显示代码。 */
-const CURRENCY_NAMES: Record<string, string> = {
-  CNY: "人民币",
-};
-
-/** 本位币的显示：有中文名的显示成“人民币（CNY）”，没有的只显示代码。 */
-function currencyLabel(code: string): string {
-  const name = CURRENCY_NAMES[code];
-  return name ? `${name}（${code}）` : code;
-}
 
 /** 类型那一行的显示：家庭账本后面带“全体成员可见”（设计 4.8，WEB-U42）。 */
 function ledgerTypeLabel(type: string): string {
@@ -43,20 +33,36 @@ function hasNegativeCashBalance(items: AccountResponse[]): boolean {
 }
 
 /**
- * 首页的账本概览（设计 4.2、4.8）：当前账本的名称、类型、本位币；当前账本
- * 那一项由服务端页面取好、经属性进来（页面按 `type` 决定后面的任务要不要
+ * 首页的账本概览（设计 4.2、4.7、4.8）：当前账本的名称、类型、本位币；当前
+ * 账本那一项由服务端页面取好、经属性进来（页面按 `type` 决定后面的任务要不要
  * “成员”一类的条件）。账户的数据也由服务端页面取好、经属性进来（客户端
  * 组件不取数，带 `includeArchived` 取全，为了分清“从来没有过账户”和
  * “账户都在、只是都归档了”），状态正常的显示两项合计和列表，没有时显示
  * 先添加资金账户的提示；四个记账入口照旧显示。
+ *
+ * 币种的名称来自服务端页面取好、经属性进来的币种清单（F-005 更正 3：本组件
+ * 虽是客户端组件，首页是服务端渲染的，客户端的模块级字典在服务端那一遍恒为
+ * 空——清单由页面多取一份 `GET /currencies` 传进来，从它建 `code → name` 的
+ * 映射，不在组件里写死；清单里没有的币种原样显示代码）。账本启用了多个币种
+ * 时，两项合计的标题带本位币（更正 2：`currencyLabel` 由这里传给纯展示的
+ * `AccountTotals`，只启用人民币时不传，文案和现在完全一样，WEB-U67）。
  */
 export function LedgerOverview({
   accounts,
   ledger,
+  currencies,
 }: {
   accounts: AccountListResponse;
   ledger: LedgerResponse;
+  /** 币种清单（服务端页面从 `GET /currencies` 取来）：币种的名称从这里建映射。 */
+  currencies: CurrencyResponse[];
 }) {
+  const currencyNames = new Map(currencies.map((c) => [c.code, c.name]));
+  /** 本位币的显示：清单里有中文名的显示成“人民币（CNY）”，没有的只显示代码。 */
+  const currencyLabel = (code: string): string => {
+    const name = currencyNames.get(code);
+    return name ? `${name}（${code}）` : code;
+  };
   // 接口已经按 sortOrder、创建时间排好，前端只按状态分成两组，不再排
   // （照 AccountManageList 的判断）；合计、列表和余额为负的判断都只用
   // 状态正常的账户——合计仍是接口给的 `totals`（接口的口径含已归档，
@@ -105,8 +111,13 @@ export function LedgerOverview({
             <AccountTotals
               totals={accounts.totals}
               hasNegativeCashBalance={hasNegativeCashBalance(active)}
+              currencyLabel={
+                ledger.enabledCurrencies.length > 1
+                  ? `（${ledger.baseCurrency}）`
+                  : undefined
+              }
             />
-            <AccountList items={active} />
+            <AccountList items={active} baseCurrency={ledger.baseCurrency} />
           </>
         )}
         <HomeActions />

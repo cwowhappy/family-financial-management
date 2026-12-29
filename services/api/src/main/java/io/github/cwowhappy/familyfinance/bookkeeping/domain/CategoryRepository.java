@@ -37,6 +37,19 @@ public interface CategoryRepository {
   Optional<Category> findByLedgerIdAndId(UUID ledgerId, UUID id);
 
   /**
+   * 按账本和预置行的标识读一个分类（F-005 决策 18；设计 1.4.2 节）：系统代建的行按链接找回分类—— 分类改名、隐藏之后链接还在；被合并或物理删除了才为空。
+   * 状态不看（隐藏的照用）。一个账本里同一个预置行最多一行。
+   */
+  Optional<Category> findByLedgerIdAndTemplateId(UUID ledgerId, UUID templateId);
+
+  /**
+   * 按账本、类型和名称读一个一级分类（{@code parent_id is null}，F-005 决策 18）：回填之前就改了名的老账本 按 (type, name) 兜底找。
+   * 账本、类型、父分类、名称上有唯一索引 （{@code ux_categories_ledger_id_type_parent_id_name}），最多一行。 状态不看（隐藏的照用）。
+   */
+  Optional<Category> findTopLevelByLedgerIdAndTypeAndName(
+      UUID ledgerId, CategoryType type, String name);
+
+  /**
    * 锁住并取回账本里指定的这些分类（设计 1.5 节；决策 04）：悲观写锁（这个版本发到 PostgreSQL 的是 “for no key update”），按标识从小到大排——
    * 两个事务各锁多个分类时按同一个顺序拿锁，才不会互相等着。 锁在事务结束才放开，所以只在应用服务的事务里调用（不在事务里调用会被拒绝，不会静默地不加锁）。 空集合直接返回空列表，不发查询。
    */

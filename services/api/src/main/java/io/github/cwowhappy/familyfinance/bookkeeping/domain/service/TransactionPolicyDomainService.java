@@ -10,6 +10,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionErrorCode;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.TransactionException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Objects;
 
@@ -33,7 +34,10 @@ public class TransactionPolicyDomainService {
    * @param account 引用的资金账户（转账是转出账户）的快照
    * @param toAccount 转入账户的快照，收入支出传 {@code null}
    * @param category 引用的分类的快照，转账传 {@code null}
-   * @param currencyDecimals 交易币种允许的小数位（决策 12）
+   * @param transactionCurrencyDecimals 交易币种允许的小数位（决策 12；收入支出按它核金额）
+   * @param accountCurrencyDecimals 资金账户（转账是转出账户）币种允许的小数位（实扣金额按它核）
+   * @param toAccountCurrencyDecimals 转入账户币种允许的小数位（转账的转入金额按它核；没有转入账户的行调用方传和 {@code
+   *     accountCurrencyDecimals} 一样的值，方法里不看它）
    * @param today 账本时区的“今天”（GR-26）
    */
   public void checkForRecord(
@@ -41,13 +45,25 @@ public class TransactionPolicyDomainService {
       AccountSnapshot account,
       AccountSnapshot toAccount,
       CategorySnapshot category,
-      int currencyDecimals,
+      int transactionCurrencyDecimals,
+      int accountCurrencyDecimals,
+      int toAccountCurrencyDecimals,
       LocalDate today) {
     Objects.requireNonNull(transaction, "交易不能为空");
     Objects.requireNonNull(account, "资金账户的快照不能为空");
     Objects.requireNonNull(today, "今天的日期不能为空");
     checkReferences(
-        transaction, account, toAccount, category, currencyDecimals, today, true, true, true);
+        transaction,
+        account,
+        toAccount,
+        category,
+        transactionCurrencyDecimals,
+        accountCurrencyDecimals,
+        toAccountCurrencyDecimals,
+        today,
+        true,
+        true,
+        true);
   }
 
   /**
@@ -58,7 +74,10 @@ public class TransactionPolicyDomainService {
    * @param account 改动后引用的资金账户（转账是转出账户）的快照
    * @param toAccount 改动后引用的转入账户的快照，收入支出传 {@code null}
    * @param category 改动后引用的分类的快照，转账传 {@code null}
-   * @param currencyDecimals 交易币种允许的小数位（决策 12）
+   * @param transactionCurrencyDecimals 交易币种允许的小数位（决策 12；收入支出按它核金额）
+   * @param accountCurrencyDecimals 资金账户（转账是转出账户）币种允许的小数位（实扣金额按它核）
+   * @param toAccountCurrencyDecimals 转入账户币种允许的小数位（没有转入账户的行调用方传和 {@code accountCurrencyDecimals}
+   *     一样的值）
    * @param today 账本时区的“今天”（GR-26）
    */
   public void checkForChange(
@@ -67,7 +86,9 @@ public class TransactionPolicyDomainService {
       AccountSnapshot account,
       AccountSnapshot toAccount,
       CategorySnapshot category,
-      int currencyDecimals,
+      int transactionCurrencyDecimals,
+      int accountCurrencyDecimals,
+      int toAccountCurrencyDecimals,
       LocalDate today) {
     Objects.requireNonNull(transaction, "交易不能为空");
     Objects.requireNonNull(before, "改动前的交易不能为空");
@@ -78,7 +99,9 @@ public class TransactionPolicyDomainService {
         account,
         toAccount,
         category,
-        currencyDecimals,
+        transactionCurrencyDecimals,
+        accountCurrencyDecimals,
+        toAccountCurrencyDecimals,
         today,
         !transaction.getAccountId().equals(before.getAccountId()),
         !Objects.equals(
@@ -87,29 +110,34 @@ public class TransactionPolicyDomainService {
             transaction.getCategoryId().orElse(null), before.getCategoryId().orElse(null)));
   }
 
-  /** 规则的清单（设计 1.3 节的表）：账户、转入账户、分类、币种和小数位、日期对“今天”、日期对期初日期。 */
+  /** 规则的清单（设计 1.3 节的表）：账户、转入账户、分类、金额的小数位按币种、日期对“今天”、日期对期初日期。 */
   private static void checkReferences(
       Transaction transaction,
       AccountSnapshot account,
       AccountSnapshot toAccount,
       CategorySnapshot category,
-      int currencyDecimals,
+      int transactionCurrencyDecimals,
+      int accountCurrencyDecimals,
+      int toAccountCurrencyDecimals,
       LocalDate today,
       boolean checkAccountUsable,
       boolean checkToAccountUsable,
       boolean checkCategoryUsable) {
     checkSnapshotsMatchReferences(transaction, toAccount, category);
+    checkExchangeRate(transaction);
     checkAccount(transaction, account, checkAccountUsable);
     if (toAccount != null) {
       checkAccount(transaction, toAccount, checkToAccountUsable);
-      if (!account.currency().equals(toAccount.currency())) {
-        throw new TransactionException(TransactionErrorCode.TXN_CURRENCY_MISMATCH, "转账的两个账户币种不一样");
-      }
     }
     if (category != null) {
       checkCategory(transaction, category, checkCategoryUsable);
     }
-    checkAmountScale(transaction, account, currencyDecimals);
+    checkAmountScale(
+        transaction,
+        toAccount,
+        transactionCurrencyDecimals,
+        accountCurrencyDecimals,
+        toAccountCurrencyDecimals);
     checkDate(transaction, today);
     checkOpeningDate(transaction, account, toAccount);
   }
@@ -132,6 +160,28 @@ public class TransactionPolicyDomainService {
     }
     if (!transaction.getCategoryId().isPresent() && category != null) {
       throw new NullPointerException("交易没有分类，分类的快照必须是空");
+    }
+  }
+
+  /**
+   * 汇率的领域兜底（需求 40；F-005 设计 2.4 节）：手动汇率必须是正数、削掉尾零后最多 6 位小数， 超了抛 {@code TXN_EXCHANGE_RATE_INVALID}——
+   * 接口层的 {@code @Digits(fraction = 6)} 先拦 7 位小数的，0 和负数走到这里（FX-I07 的前两行）。 转账行的 {@code
+   * conversionRate}、{@code toExchangeRate} 同样核（它们由聚合保证非空）。 收入支出行的 {@code exchangeRate} 非空（列 NOT
+   * NULL）。
+   */
+  private static void checkExchangeRate(Transaction transaction) {
+    checkRate(transaction.getExchangeRate());
+    if (transaction.getType() == TransactionType.TRANSFER) {
+      checkRate(transaction.getConversionRate().orElseThrow());
+      checkRate(transaction.getToExchangeRate().orElseThrow());
+    }
+  }
+
+  /** 一条汇率：大于 0、削掉尾零后最多 6 位小数（需求 40）；错因不区分，都是同一个码。 */
+  private static void checkRate(BigDecimal rate) {
+    if (rate.signum() <= 0 || rate.stripTrailingZeros().scale() > 6) {
+      throw new TransactionException(
+          TransactionErrorCode.TXN_EXCHANGE_RATE_INVALID, "汇率必须是正数，最多 6 位小数");
     }
   }
 
@@ -169,13 +219,37 @@ public class TransactionPolicyDomainService {
   }
 
   /**
-   * 交易的币种等于资金账户的币种，小数位不超过币种的规定（FS-TXN-01 输入字段“金额”）—— 两个错因同一个码（设计 1.3 节的表）。小数位按金额的 {@code scale()}
-   * 判断； 交易的币种取自账户（Task 6），实际触发不到币种不一样，领域服务里照样拦。
+   * 金额的小数位按币种核（FS-TXN-01 输入字段“金额”；F-005 的设计 1.4.3 节，FX-U03）： 收入支出行按交易币种核 {@code amount}、
+   * 实扣金额非空时再按账户币种核它；转账行按转出账户的币种核 {@code amount}、 按转入账户的币种核 {@code
+   * toAmount}。“交易币种必须等于账户币种”的旧限制随外币消费合法（F-005）删掉， 同币种的行走原来的路径、行为不变。
    */
   private static void checkAmountScale(
-      Transaction transaction, AccountSnapshot account, int currencyDecimals) {
-    if (!transaction.getAmount().currency().equals(account.currency())
-        || transaction.getAmount().amount().scale() > currencyDecimals) {
+      Transaction transaction,
+      AccountSnapshot toAccount,
+      int transactionCurrencyDecimals,
+      int accountCurrencyDecimals,
+      int toAccountCurrencyDecimals) {
+    if (transaction.getType() == TransactionType.TRANSFER) {
+      boolean overScale =
+          transaction.getAmount().amount().scale() > accountCurrencyDecimals
+              || transaction
+                  .getToAmount()
+                  .map(amount -> amount.scale() > toAccountCurrencyDecimals)
+                  .orElse(false);
+      if (overScale) {
+        throw new TransactionException(
+            TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED, "金额的小数位超过了币种的规定");
+      }
+      return;
+    }
+    if (transaction.getAmount().amount().scale() > transactionCurrencyDecimals) {
+      throw new TransactionException(
+          TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED, "金额的小数位超过了币种的规定");
+    }
+    if (transaction
+        .getSettledAmount()
+        .map(settled -> settled.scale() > accountCurrencyDecimals)
+        .orElse(false)) {
       throw new TransactionException(
           TransactionErrorCode.TXN_AMOUNT_SCALE_EXCEEDED, "金额的小数位超过了币种的规定");
     }

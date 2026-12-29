@@ -1,6 +1,8 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /** 预置分类种子表的仓储。定义在领域层，表示领域的持久化契约（代码规范 3.9）。 */
 public interface CategoryTemplateRepository {
@@ -10,4 +12,10 @@ public interface CategoryTemplateRepository {
    * （复制预置分类不依赖顺序，设计 1.4 节）。
    */
   List<CategoryTemplateView> findAllOrdered();
+
+  /**
+   * 按标识读一行种子（F-005 决策 18）：系统代建的行在被合并或删除之后按预置行补建分类时用（设计 1.4.2 节）。 不在时为空——三个预置行的标识写死在 {@code
+   * PresetCategoryLocator} 里，取不到是程序错误。
+   */
+  Optional<CategoryTemplateView> findById(UUID id);
 }

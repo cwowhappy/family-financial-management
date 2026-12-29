@@ -14,20 +14,22 @@ import {
 /**
  * 记第一笔账、日常记账和转账的端到端用例（E2E-11 到 E2E-14）。
  *
- * 注册缺省每分钟 5 次的限流（跑端到端的环境调到 30，失败的也计数）。
+ * 注册缺省每分钟 5 次的限流（跑端到端的环境调到 40，失败的也计数）。
  * 这个文件每条用例自己注册一个账号，共 4 次，互不共用，也不在用例里
  * 为了取数据反复注册。注册次数的预算（口径见 playwright.config.ts、
  * global-setup.ts、auth.spec.ts 和 .github/workflows/ci.yml）：
- * - 本机一整套 11 次（auth.spec.ts 的 4 次 + 这里的 4 次 +
- *   categories-and-search.spec.ts 的 1 次 + family.spec.ts 的 2 次；
- *   globalSetup 的 1 次算在 auth 的 4 次里），本机不重试；
+ * - 本机一整套 13 次（auth.spec.ts 的 4 次 + 这里的 4 次 +
+ *   categories-and-search.spec.ts 的 1 次 + family.spec.ts 的 2 次 +
+ *   multi-currency.spec.ts 的 2 次；globalSetup 的 1 次算在 auth 的
+ *   4 次里），本机不重试；
  * - 持续集成设了 E2E_BASE_URL，globalSetup 注册两个账号（共用、接口用
- *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 10 次，带重试
- *   最坏 17 次；合并后的全量是 13 次，带重试最坏 29 次，都在 30 以内
+ *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 12 次，带重试
+ *   最坏 21 次；合并后的全量是 15 次，带重试最坏 37 次，都在 40 以内
  *   （重试只加倍会注册的用例：E2E-02 加 1、E2E-03 加 2、本文件加 4；
- *   两个串行分组三条用例先后各失败一次时最多整组重跑三遍——
+ *   三个串行分组三条用例先后各失败一次时最多整组重跑三遍——
  *   categories-and-search.spec.ts 每遍加 1、最多加 3，family.spec.ts
- *   每遍加 2、最多加 6；PR 里这两个分组各只跑一条 @smoke，重试各加 1、2）。
+ *   每遍加 2、最多加 6，multi-currency.spec.ts 每遍加 2、最多加 6；
+ *   PR 里这三个分组各只跑一条 @smoke，重试各加 1、2、2）。
  *
  * E2E-11 照操作流程 F-01 从注册页走起；E2E-12 到 E2E-14 经接口注册并
  * 造数（registerThroughApi、createAccountThroughApi），页面上再登录

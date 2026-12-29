@@ -28,6 +28,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateView;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionPage;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
@@ -37,6 +38,10 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccoun
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.exception.FundAccountException;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.AccountBalanceDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
+import io.github.cwowhappy.familyfinance.currency.application.ExchangeRateQueryService;
+import io.github.cwowhappy.familyfinance.currency.application.RateBasis;
+import io.github.cwowhappy.familyfinance.currency.application.ResolvedRate;
+import io.github.cwowhappy.familyfinance.currency.application.dto.CurrencyResponse;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.ledger.application.dto.LedgerResponse;
@@ -92,6 +97,8 @@ class AccountServiceTest {
 
   private final CurrencyQueryService currencies = mock(CurrencyQueryService.class);
 
+  private final ExchangeRateQueryService exchangeRates = mock(ExchangeRateQueryService.class);
+
   private AccountService service;
 
   @BeforeEach
@@ -105,6 +112,7 @@ class AccountServiceTest {
             ledgerAccess,
             ledgerService,
             currencies,
+            exchangeRates,
             new AccountBalanceDomainService(),
             new UuidV7Generator(clock),
             clock);
@@ -121,6 +129,16 @@ class AccountServiceTest {
                 T0,
                 null));
     when(accounts.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    // 币种字典与小数位（更正 7）：listAll 一次读出；同币种到本位币的分支返回 1、生效日期是“今天”
+    when(currencies.listAll())
+        .thenReturn(
+            List.of(
+                new CurrencyResponse("CNY", "人民币", "156", 2, "¥"),
+                new CurrencyResponse("USD", "美元", "840", 2, "$"),
+                new CurrencyResponse("JPY", "日元", "392", 0, "¥"),
+                new CurrencyResponse("SGD", "新加坡元", "702", 2, "S$")));
+    when(exchangeRates.rateToBase("CNY", "CNY", TODAY))
+        .thenReturn(Optional.of(new ResolvedRate(BigDecimal.ONE, TODAY, RateBasis.ON_DATE)));
   }
 
   @Test
@@ -734,6 +752,154 @@ class AccountServiceTest {
   }
 
   @Test
+  @DisplayName("各项先折算再相加：900.00 + 3700.01 + 432.00 = 5032.01，C 的 baseBalance 是 3700.01（BAL-U01）")
+  void listConvertsEachAccountThenAddsTotals() {
+    // BAL-U01（需求 44、45；GR-16；设计 1.4.4 节）：汇率替身 USD 7.20（asOf 2026-12-29）、JPY 0.048、CNY 同币种 1；
+    // 余额 A 900.00（CNY）、C 513.89（USD）、D 9000（JPY）
+    Account a = cashAccount("现金A", "900.00", 0);
+    Account c = cashAccount("美元现金C", "513.89", 1, "USD");
+    Account d = cashAccount("日元现金D", "9000", 2, "JPY");
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a, c, d));
+    when(transactions.summarizeByAccount(eq(LEDGER), anyCollection()))
+        .thenReturn(
+            Map.of(
+                a.getId(), zeroSumsFor(a.getId()),
+                c.getId(), zeroSumsFor(c.getId()),
+                d.getId(), zeroSumsFor(d.getId())));
+    when(transactions.existsByAccount(eq(LEDGER), any(UUID.class))).thenReturn(false);
+    when(exchangeRates.rateToBase("USD", "CNY", TODAY))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("7.20"), LocalDate.of(2026, 12, 29), RateBasis.ON_DATE)));
+    when(exchangeRates.rateToBase("JPY", "CNY", TODAY))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("0.048"), LocalDate.of(2026, 12, 29), RateBasis.ON_DATE)));
+
+    AccountListResponse response = service.list(USER, LEDGER, false);
+
+    // 900.00 × 1 + 513.89 × 7.20（3700.008 → 3700.01）+ 9000 × 0.048（432.00）= 5032.01：先按本位币舍入再相加
+    assertThat(response.totals().cashBalance()).isEqualByComparingTo("5032.01");
+    assertThat(response.totals().creditOutstanding()).isEqualByComparingTo("0");
+    assertThat(response.totals().unconvertedAccountNames()).isEmpty();
+    AccountResponse cResponse = itemOf(response, c.getId());
+    assertThat(cResponse.baseBalance()).isEqualByComparingTo("3700.01");
+    assertThat(cResponse.baseBalanceAsOf()).isEqualTo(LocalDate.of(2026, 12, 29));
+    // 同币种的 A：汇率是 1、baseBalanceAsOf 是今天
+    AccountResponse aResponse = itemOf(response, a.getId());
+    assertThat(aResponse.baseBalance()).isEqualByComparingTo("900");
+    assertThat(aResponse.baseBalanceAsOf()).isEqualTo(TODAY);
+    assertThat(itemOf(response, d.getId()).baseBalance()).isEqualByComparingTo("432");
+  }
+
+  @Test
+  @DisplayName("折不出的账户 baseBalance 为空、不计入合计、名称进 unconvertedAccountNames（BAL-U02）")
+  void unconvertibleAccountIsExcludedAndListedByName() {
+    // BAL-U02（需求 45；设计 1.4.4 节）：BAL-U01 的 A、C、D 加 F（SGD，表外币种：fixed 网关抛异常、表里没有行），SGD→CNY 查不到
+    Account a = cashAccount("现金A", "900.00", 0);
+    Account c = cashAccount("美元现金C", "513.89", 1, "USD");
+    Account d = cashAccount("日元现金D", "9000", 2, "JPY");
+    Account f = cashAccount("新加坡现金F", "10.00", 3, "SGD");
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a, c, d, f));
+    when(transactions.summarizeByAccount(eq(LEDGER), anyCollection()))
+        .thenReturn(
+            Map.of(
+                a.getId(), zeroSumsFor(a.getId()),
+                c.getId(), zeroSumsFor(c.getId()),
+                d.getId(), zeroSumsFor(d.getId()),
+                f.getId(), zeroSumsFor(f.getId())));
+    when(transactions.existsByAccount(eq(LEDGER), any(UUID.class))).thenReturn(false);
+    when(exchangeRates.rateToBase("USD", "CNY", TODAY))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("7.20"), LocalDate.of(2026, 12, 29), RateBasis.ON_DATE)));
+    when(exchangeRates.rateToBase("JPY", "CNY", TODAY))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("0.048"), LocalDate.of(2026, 12, 29), RateBasis.ON_DATE)));
+    when(exchangeRates.rateToBase("SGD", "CNY", TODAY)).thenReturn(Optional.empty());
+
+    AccountListResponse response = service.list(USER, LEDGER, false);
+
+    // 900.00 + 3700.01 + 432.00 = 5032.01，F 的 10.00 不计入（按 1 计入了会是 5042.01）
+    assertThat(response.totals().cashBalance()).isEqualByComparingTo("5032.01");
+    assertThat(itemOf(response, f.getId()).baseBalance()).isNull();
+    assertThat(itemOf(response, f.getId()).baseBalanceAsOf()).isNull();
+    // 名称进未折算名单，次序照账户列表（这里只有一项）
+    assertThat(response.totals().unconvertedAccountNames()).containsExactly("新加坡现金F");
+  }
+
+  @Test
+  @DisplayName("信用卡折算的是欠款，计入 creditOutstanding 合计（更正 6；设计 1.4.4 节）")
+  void creditCardConvertsItsOutstanding() {
+    Account card = creditCard("美元招行", "200", 0, "USD");
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(card));
+    when(transactions.summarizeByAccount(eq(LEDGER), anyCollection()))
+        .thenReturn(Map.of(card.getId(), zeroSumsFor(card.getId())));
+    when(transactions.existsByAccount(eq(LEDGER), any(UUID.class))).thenReturn(false);
+    when(exchangeRates.rateToBase("USD", "CNY", TODAY))
+        .thenReturn(
+            Optional.of(
+                new ResolvedRate(
+                    new BigDecimal("7.20"), LocalDate.of(2026, 12, 29), RateBasis.ON_DATE)));
+
+    AccountListResponse response = service.list(USER, LEDGER, false);
+
+    AccountResponse cardResponse = itemOf(response, card.getId());
+    assertThat(cardResponse.outstanding()).isEqualByComparingTo("200");
+    assertThat(cardResponse.balance()).isNull();
+    assertThat(cardResponse.baseBalance()).isEqualByComparingTo("1440.00");
+    assertThat(response.totals().creditOutstanding()).isEqualByComparingTo("1440.00");
+    assertThat(response.totals().cashBalance()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  @DisplayName("列表里同币种的账户汇率只查一次、币种字典只读一次（更正 7）")
+  void rateAndDictionaryAreQueriedOncePerList() {
+    Account a = cashAccount("美元现金A", "100.00", 0, "USD");
+    Account g = cashAccount("美元现金G", "200.00", 1, "USD");
+    Account b = cashAccount("现金B", "50.00", 2);
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of(a, g, b));
+    when(transactions.summarizeByAccount(eq(LEDGER), anyCollection()))
+        .thenReturn(
+            Map.of(
+                a.getId(), zeroSumsFor(a.getId()),
+                g.getId(), zeroSumsFor(g.getId()),
+                b.getId(), zeroSumsFor(b.getId())));
+    when(transactions.existsByAccount(eq(LEDGER), any(UUID.class))).thenReturn(false);
+
+    service.list(USER, LEDGER, false);
+
+    verify(exchangeRates, times(1)).rateToBase(eq("USD"), eq("CNY"), any());
+    verify(currencies, times(1)).listAll();
+  }
+
+  @Test
+  @DisplayName("空账本的合计是 0.00、未折算名单是空数组（更正 9）")
+  void emptyLedgerTotalsAreZeroWithEmptyNames() {
+    when(accounts.findAllByLedgerId(LEDGER, true)).thenReturn(List.of());
+
+    AccountTotals totals = service.list(USER, LEDGER, false).totals();
+
+    assertThat(totals.cashBalance()).isEqualByComparingTo("0");
+    assertThat(totals.cashBalance().scale()).isEqualTo(2);
+    assertThat(totals.creditOutstanding().scale()).isEqualTo(2);
+    assertThat(totals.unconvertedAccountNames()).isEmpty();
+  }
+
+  /** 响应列表里按账户标识找一项。 */
+  private static AccountResponse itemOf(AccountListResponse response, UUID accountId) {
+    return response.items().stream()
+        .filter(item -> item.id().equals(accountId))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("列表里没有账户：" + accountId));
+  }
+
+  @Test
   @DisplayName("archive 和 unarchive 先锁账户、调聚合、再保存")
   void archiveAndUnarchiveLockThenModify() {
     Account account = Mockito.spy(cashAccount("工资卡", "0", 0));
@@ -751,15 +917,21 @@ class AccountServiceTest {
 
   /** 造一个储蓄卡账户（真的聚合）：币种人民币，期初日期 2026-12-01。 */
   private static Account cashAccount(String name, String openingBalance, int sortOrder) {
+    return cashAccount(name, openingBalance, sortOrder, "CNY");
+  }
+
+  /** 同上，币种由用例给（BAL-U 的外币账户）：期初余额和币种要一致。 */
+  private static Account cashAccount(
+      String name, String openingBalance, int sortOrder, String currency) {
     return Account.create(
         UUID.randomUUID(),
         LEDGER,
         name,
         AccountType.DEBIT_CARD,
-        "CNY",
+        currency,
         null,
         sortOrder,
-        Money.of(openingBalance, "CNY"),
+        Money.of(openingBalance, currency),
         LocalDate.of(2026, 12, 1),
         null,
         USER,
@@ -768,15 +940,20 @@ class AccountServiceTest {
 
   /** 造一个信用卡账户（真的聚合）：额度 10000，账单日 5、还款日 25。 */
   private static Account creditCard(String name, String opening, int sortOrder) {
+    return creditCard(name, opening, sortOrder, "CNY");
+  }
+
+  /** 同上，币种由用例给（更正 6 的外币信用卡）。 */
+  private static Account creditCard(String name, String opening, int sortOrder, String currency) {
     return Account.create(
         UUID.randomUUID(),
         LEDGER,
         name,
         AccountType.CREDIT_CARD,
-        "CNY",
+        currency,
         null,
         sortOrder,
-        Money.of(opening, "CNY"),
+        Money.of(opening, currency),
         LocalDate.of(2026, 12, 1),
         CreditTerms.of(new BigDecimal("10000"), 5, 25, null),
         USER,
@@ -792,6 +969,10 @@ class AccountServiceTest {
         type,
         Money.of(amount, "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         date,
         accountId,
         categoryId,
@@ -809,6 +990,12 @@ class AccountServiceTest {
         LEDGER,
         Money.of(amount, "CNY"),
         BigDecimal.ONE,
+        BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        "CNY",
+        Money.of(amount, "CNY"),
+        BigDecimal.ONE,
+        2,
         date,
         from,
         to,
@@ -821,14 +1008,26 @@ class AccountServiceTest {
   /** 造一个支出分类（从预置的种子行复制）。 */
   private static Category category(UUID id, String name) {
     return Category.copyOfTemplate(
-        id, LEDGER, new CategoryTemplateView(CategoryType.EXPENSE, name, false, false, 1), T0);
+        id,
+        LEDGER,
+        new CategoryTemplateView(
+            UUID.fromString("00000000-0000-0000-0000-000000000001"),
+            CategoryType.EXPENSE,
+            name,
+            false,
+            false,
+            1),
+        T0);
   }
 
   /** 没有交易的账户的合计：四项全 0（summarizeByAccount 的口径）。 */
   private static Map<UUID, TransactionSums> zeroSums(UUID accountId) {
-    return Map.of(
-        accountId,
-        new TransactionSums(
-            accountId, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+    return Map.of(accountId, zeroSumsFor(accountId));
+  }
+
+  /** 同上，单个账户的合计值（列表的替身拼 Map 用）。 */
+  private static TransactionSums zeroSumsFor(UUID accountId) {
+    return new TransactionSums(
+        accountId, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
   }
 }

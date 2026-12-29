@@ -34,10 +34,63 @@ export function aTransaction(
     isPrincipalFlow: false,
     note: null,
     source: "MANUAL",
+    // F-005 的多币种字段（接口契约：响应侧必填、可空的标 null）
+    settledAmount: null,
+    exchangeRateSource: "AUTO",
+    feeTransactionId: null,
+    toCurrency: null,
+    toAmount: null,
+    toExchangeRate: null,
+    toBaseAmount: null,
+    conversionRate: null,
+    relatedTransactionId: null,
     createdAt: "2026-12-20T12:00:00Z",
     updatedAt: "2026-12-20T12:00:00Z",
     ...overrides,
   };
+}
+
+/**
+ * 造一笔转账，缺省是同币种（人民币）的转账；覆盖 `toCurrency`、`toAmount`
+ * 等字段造跨币种的（Task 12 WEB-U60 起）。既有缺省值不受影响。
+ */
+export function aTransfer(
+  overrides: Partial<TransactionResponse> = {},
+): TransactionResponse {
+  return aTransaction({
+    type: "TRANSFER",
+    amount: "60",
+    accountName: "A",
+    categoryId: null,
+    categoryName: null,
+    toAccountId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c51",
+    toAccountName: "B",
+    toCurrency: "CNY",
+    toAmount: "60",
+    toExchangeRate: "1",
+    toBaseAmount: "60",
+    conversionRate: "1",
+    ...overrides,
+  });
+}
+
+/**
+ * 造一笔汇兑损益行：收入类型、系统来源、挂转入账户名下、关联引发它的转账
+ * （接口的口径：`currency` 是本位币、`exchangeRate` 是 1）。缺省是收益 0.01。
+ */
+export function aGainLoss(
+  overrides: Partial<TransactionResponse> = {},
+): TransactionResponse {
+  return aTransaction({
+    type: "INCOME",
+    source: "FX_GAIN_LOSS",
+    amount: "0.01",
+    baseAmount: "0.01",
+    currency: "CNY",
+    exchangeRate: "1",
+    relatedTransactionId: "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c80",
+    ...overrides,
+  });
 }
 
 /**

@@ -16,6 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.cwowhappy.familyfinance.bookkeeping.application.FxGainLossLinker;
+import io.github.cwowhappy.familyfinance.bookkeeping.application.PresetCategoryLocator;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionDefaultsService;
 import io.github.cwowhappy.familyfinance.bookkeeping.application.TransactionService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
@@ -28,6 +30,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSearchPag
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.CategoryPolicyDomainService;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.service.TransactionPolicyDomainService;
 import io.github.cwowhappy.familyfinance.currency.application.CurrencyQueryService;
+import io.github.cwowhappy.familyfinance.currency.application.ExchangeRateQueryService;
 import io.github.cwowhappy.familyfinance.family.application.MemberProfileAccess;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerAccessService;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
@@ -86,6 +89,13 @@ class TransactionControllerValidationTest {
 
   private final CurrencyQueryService currencies = mock(CurrencyQueryService.class);
 
+  private final ExchangeRateQueryService rates = mock(ExchangeRateQueryService.class);
+
+  private final PresetCategoryLocator presetCategories = mock(PresetCategoryLocator.class);
+
+  /** 损益联动的替身：切片里走到应用服务的用例都在它的分支之前抛出（字段集、成员档案）。 */
+  private final FxGainLossLinker fxLinker = mock(FxGainLossLinker.class);
+
   private final LedgerAccessService ledgerAccess = mock(LedgerAccessService.class);
 
   /** 账本的应用服务替身和成员档案查询替身：切片里走到应用服务的用例都在账本类型判定之前抛出（F-004）。 */
@@ -109,6 +119,9 @@ class TransactionControllerValidationTest {
             new TransactionPolicyDomainService(),
             new CategoryPolicyDomainService(),
             currencies,
+            rates,
+            presetCategories,
+            fxLinker,
             ledgerAccess,
             ledgers,
             memberProfiles,

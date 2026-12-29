@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSource;
@@ -22,7 +23,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -86,26 +86,58 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("交易的成员档案列可空、在最后一列，外键和索引都在（FAM-D11）")
+  @DisplayName("交易的列清单包含 F-002 以来的全部列名，成员档案列可空，外键和索引都在（FAM-D11）")
   void memberProfileColumnForeignKeyAndIndexExist() {
-    // FAM-D11（设计 3.2 节）：member_profile_id 可空、列序在最后（ALTER TABLE 加列加在末尾）；
-    // 外键 fk_transactions_member_profile 和索引 ix_transactions_member_profile_id 都在；
-    // 个人账本的流水这一列永远是空（Task 9 起家庭账本的流水带成员档案，这条断言按账本的类型收窄到个人账本）
-    Map<String, Object> column =
-        jdbcTemplate.queryForMap(
-            "SELECT data_type, is_nullable, ordinal_position FROM information_schema.columns"
+    // FAM-D11（设计 3.2 节）：原来钉死“member_profile_id 是最后一列”（F-004 测试与验收遗留第 11 条），
+    // F-005 的 V0018 在它后面加列、断言当天就红——照它自己写明的口径改写成“列清单包含全部列名”的写法，不易再破；
+    // member_profile_id 可空、外键 fk_transactions_member_profile 和索引 ix_transactions_member_profile_id
+    // 都在；
+    // 个人账本的流水这一列永远是空（家庭账本的流水带成员档案，这条断言按账本的类型收窄到个人账本）
+    List<String> expectedColumns =
+        List.of(
+            "id",
+            "ledger_id",
+            "type",
+            "amount",
+            "currency_code",
+            "exchange_rate",
+            "base_amount",
+            "principal_amount",
+            "transaction_date",
+            "category_id",
+            "account_id",
+            "to_account_id",
+            "note",
+            "source",
+            "created_by",
+            "deleted_at",
+            "deleted_by",
+            "created_at",
+            "updated_at",
+            "member_profile_id",
+            "exchange_rate_source",
+            "settled_amount",
+            "to_currency_code",
+            "to_amount",
+            "to_exchange_rate",
+            "to_base_amount",
+            "conversion_rate",
+            "related_transaction_id");
+    List<String> actualColumns =
+        jdbcTemplate.queryForList(
+            "SELECT column_name FROM information_schema.columns"
                 + " WHERE table_schema = current_schema() AND table_name = 'transactions'"
-                + " AND column_name = 'member_profile_id'");
-    assertThat(column.get("data_type")).isEqualTo("uuid");
-    assertThat(column.get("is_nullable")).isEqualTo("YES");
-    Integer lastOrdinal =
-        jdbcTemplate.queryForObject(
-            "SELECT max(ordinal_position) FROM information_schema.columns"
-                + " WHERE table_schema = current_schema() AND table_name = 'transactions'",
-            Integer.class);
-    assertThat(((Number) column.get("ordinal_position")).intValue())
-        .as("member_profile_id 是最后一列")
-        .isEqualTo(lastOrdinal.intValue());
+                + " ORDER BY ordinal_position",
+            String.class);
+    assertThat(actualColumns).as("transactions 的列").containsAll(expectedColumns);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT is_nullable FROM information_schema.columns"
+                    + " WHERE table_schema = current_schema() AND table_name = 'transactions'"
+                    + " AND column_name = 'member_profile_id'",
+                String.class))
+        .as("member_profile_id 可空")
+        .isEqualTo("YES");
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM transactions t JOIN ledgers l ON l.id = t.ledger_id"
@@ -531,6 +563,10 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
             TransactionType.INCOME,
             Money.of("100", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 10),
             accountA,
             incomeCategory,
@@ -545,6 +581,12 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
             ledgerId,
             Money.of("50", "CNY"),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            "CNY",
+            Money.of("50", "CNY"),
+            BigDecimal.ONE,
+            2,
             LocalDate.of(2026, 12, 15),
             accountA,
             accountB,
@@ -559,6 +601,10 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
             TransactionType.EXPENSE,
             Money.of("12.50", "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             LocalDate.of(2026, 12, 20),
             accountA,
             expenseCategory,
@@ -597,8 +643,16 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
         TransactionType.EXPENSE,
         Money.of("15", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         LocalDate.of(2026, 12, 21),
         accountB,
+        null,
+        null,
+        null,
+        null,
         null,
         expenseCategory,
         false,
@@ -725,14 +779,20 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
       UUID toAccountId,
       UUID memberProfileId,
       boolean deletedAtOnly) {
+    // V0018 扩了 ck_transactions_by_type：转账行的五个两腿列必须全非空（迁移回填的口径——同币种、汇率 1），
+    // 收入支出行必须全空；其余的列照参数传，让每行只违反要测的那一条约束
+    boolean transfer = "TRANSFER".equals(type);
     jdbcTemplate.update(
         """
         INSERT INTO transactions (id, ledger_id, type, amount, currency_code, exchange_rate,
             base_amount, principal_amount, transaction_date, category_id, account_id,
             to_account_id, member_profile_id, note, source, created_by, deleted_at, deleted_by,
-            created_at, updated_at)
+            created_at, updated_at, exchange_rate_source, settled_amount,
+            to_currency_code, to_amount, to_exchange_rate, to_base_amount, conversion_rate,
+            related_transaction_id)
         VALUES (?::uuid, ?::uuid, ?, ?, 'CNY', ?, ?, ?, ?, ?::uuid, ?::uuid, ?::uuid, ?::uuid, NULL,
-            'MANUAL', NULL, ?, NULL, ?, ?)
+            'MANUAL', NULL, ?, NULL, ?, ?, 'AUTO', NULL,
+            ?, ?, ?, ?, ?, NULL)
         """,
         UUID.randomUUID().toString(),
         ledgerId.toString(),
@@ -748,7 +808,12 @@ class TransactionsMigrationTest extends AbstractIntegrationTest {
         memberProfileId == null ? null : memberProfileId.toString(),
         deletedAtOnly ? OffsetDateTime.now(ZoneOffset.UTC) : null,
         OffsetDateTime.now(ZoneOffset.UTC),
-        OffsetDateTime.now(ZoneOffset.UTC));
+        OffsetDateTime.now(ZoneOffset.UTC),
+        transfer ? "CNY" : null,
+        transfer ? amount : null,
+        transfer ? exchangeRate : null,
+        transfer ? baseAmount : null,
+        transfer ? exchangeRate : null);
   }
 
   /** 每个用例自己造数据：用户名加一段随机的十六进制，保证互不相等。 */

@@ -9,6 +9,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Tag;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TagRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
@@ -157,6 +158,10 @@ class LedgerDataPurgeIntegrationTest extends AbstractIntegrationTest {
                 TransactionType.EXPENSE,
                 Money.of("99.00", "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 LocalDate.of(2026, 12, 26),
                 cash.getId(),
                 presetFood,
@@ -188,6 +193,92 @@ class LedgerDataPurgeIntegrationTest extends AbstractIntegrationTest {
     assertThat(countOf("categories", personalLedger)).as("Pz 的分类都在").isEqualTo(53);
     assertThat(countOf("tags", personalLedger)).as("Pz 的标签都在").isEqualTo(1);
     assertThat(purgeService.memberProfileInUse(profileJia)).as("清完之后档案名下没有交易了").isFalse();
+  }
+
+  @Test
+  @DisplayName("解散清账时转账行和指向它的损益行同批同在也清得干净、不报外键违规，别的账本不动（TRF-D04）")
+  void purgeRemovesTransferAndItsFxRowTogether() {
+    // TRF-D04（需求 34；决策 06；设计 1.4.5 节）：家庭账本 P 有一笔转账行、一条指向它的损益行（两行同批同在）、
+    // 账户和普通交易若干；purge 之后 P 的交易（转账行和损益行一起）、账户、分类、标签都清干净；
+    // deleteAllByLedgerId 的同一条语句里父子都删，自引用外键在语句结束时核对（照 parent_id 的既有口径）
+    TestAccounts.TestAccount owner = testAccounts.create("purgf" + randomSuffix());
+    UUID personalLedger = owner.ledgerId();
+    UUID family = testFamilies.createFamily(owner.userId(), "李家");
+    UUID familyLedger = testFamilies.createFamilyLedger(family, "李家", owner.userId());
+
+    Account cash =
+        testAccounts.createAccount(
+            familyLedger,
+            owner.userId(),
+            "现金",
+            AccountType.CASH,
+            null,
+            "0",
+            LocalDate.of(2026, 12, 1));
+    Account savings =
+        testAccounts.createAccount(
+            familyLedger,
+            owner.userId(),
+            "储蓄卡",
+            AccountType.DEBIT_CARD,
+            null,
+            "0",
+            LocalDate.of(2026, 12, 1));
+    UUID food = expenseCategoryId(familyLedger, "餐饮");
+    // P 的交易 3 笔：一笔转账（两腿五列齐全）、指向它的损益行（收入 0.01、挂转入账户名下）、一笔普通支出
+    Transaction transfer =
+        testAccounts.transfer(
+            familyLedger,
+            owner.userId(),
+            cash.getId(),
+            savings.getId(),
+            "20",
+            LocalDate.of(2026, 12, 26));
+    Transaction fxRow =
+        Transaction.recordExchangeGainLoss(
+            idGenerator.next(),
+            familyLedger,
+            TransactionType.INCOME,
+            Money.of("0.01", "CNY"),
+            LocalDate.of(2026, 12, 26),
+            2,
+            food,
+            savings.getId(),
+            transfer.getId(),
+            null,
+            Instant.now(clock));
+    transactionRepository.save(fxRow);
+    testAccounts.recordExpense(
+        familyLedger, owner.userId(), cash.getId(), food, "8.00", LocalDate.of(2026, 12, 26));
+    // Pz 的个人账本各有一笔，证明 purge 不动它
+    Account personalAccount =
+        testAccounts.createAccount(
+            personalLedger,
+            owner.userId(),
+            "个人现金",
+            AccountType.CASH,
+            null,
+            "0",
+            LocalDate.of(2026, 12, 1));
+    UUID personalFood = expenseCategoryId(personalLedger, "餐饮");
+    testAccounts.recordExpense(
+        personalLedger,
+        owner.userId(),
+        personalAccount.getId(),
+        personalFood,
+        "6.00",
+        LocalDate.of(2026, 12, 26));
+
+    assertThat(countOf("transactions", familyLedger)).as("前置：P 有三笔交易").isEqualTo(3);
+
+    int deletedTransactions = purgeService.purge(familyLedger);
+
+    assertThat(deletedTransactions).as("返回删除的交易数（转账、损益、支出）").isEqualTo(3);
+    assertThat(countOf("transactions", familyLedger)).as("P 的交易清干净（转账行和损益行同批同在，不报外键违规）").isZero();
+    assertThat(countOf("accounts", familyLedger)).as("P 的账户没有了").isZero();
+    assertThat(countOf("categories", familyLedger)).as("P 的分类没有了").isZero();
+    assertThat(countOf("transactions", personalLedger)).as("Pz 的交易都在").isEqualTo(1);
+    assertThat(countOf("accounts", personalLedger)).as("Pz 的账户都在").isEqualTo(1);
   }
 
   /** 一张业务表里属于这个账本的行数（清数据的核对不经过仓储读聚合，直接对着数据库查）。 */

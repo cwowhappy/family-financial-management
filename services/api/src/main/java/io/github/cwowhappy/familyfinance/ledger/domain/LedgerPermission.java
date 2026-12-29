@@ -33,6 +33,6 @@ public enum LedgerPermission {
   /** 增改成员档案。个人账本没有成员档案（Q-17 第 2 条）。 */
   MANAGE_MEMBER_PROFILE,
 
-  /** 修改账本设置：名称、图标、本位币和启用的币种（FS-SET-01）。 */
+  /** 修改账本设置：启用的币种（FS-SET-01；F-005 的设计 1.3 节收窄——名称随家庭、本位币 M1 固定人民币、图标不做）。 */
   MANAGE_LEDGER_SETTINGS
 }

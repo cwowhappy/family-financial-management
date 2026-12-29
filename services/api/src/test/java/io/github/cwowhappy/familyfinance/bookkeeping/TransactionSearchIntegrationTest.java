@@ -11,6 +11,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
@@ -734,6 +735,12 @@ class TransactionSearchIntegrationTest extends AbstractIntegrationTest {
                 owner.ledgerId(),
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                "CNY",
+                Money.of(amount, "CNY"),
+                BigDecimal.ONE,
+                2,
                 date,
                 accountId,
                 toAccountId,
@@ -747,6 +754,10 @@ class TransactionSearchIntegrationTest extends AbstractIntegrationTest {
                 type,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 date,
                 accountId,
                 categoryId,
@@ -818,6 +829,10 @@ class TransactionSearchIntegrationTest extends AbstractIntegrationTest {
             TransactionType.EXPENSE,
             Money.of(amount, "CNY"),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            2,
             date,
             accountId,
             categoryId,

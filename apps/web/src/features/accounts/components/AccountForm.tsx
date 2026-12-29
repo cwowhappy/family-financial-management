@@ -17,6 +17,7 @@ import { ApiError } from "@/lib/api-client";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
 import {
   AMOUNT_PATTERN,
+  amountRulesForDecimals,
   plainAmount,
   positiveAmount,
 } from "@/lib/amount-rules";
@@ -28,6 +29,7 @@ import type {
   UpdateAccountRequest,
 } from "@/lib/api/types.gen";
 import { createAccount, updateAccount } from "../api";
+import { currencyNameOf, decimalsOf, useCurrencies } from "../../currency/api";
 
 /** 表单里有的字段：服务端错误里能对上输入框的才落到输入框下（照 F-001 的写法）。 */
 const FIELDS = [
@@ -44,8 +46,7 @@ const FIELDS = [
   "minPaymentRatio",
 ] as const;
 
-/** 期初余额允许开头一个负号（可以为负）。 */
-const SIGNED_AMOUNT_PATTERN = /^-?\d{1,15}(\.\d{1,2})?$/;
+/** 期初日期和账单日、还款日的写法。 */
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_PATTERN = /^\d{1,2}$/;
 
@@ -127,9 +128,19 @@ export function AccountForm({
   const [openingTransactions, setOpeningTransactions] =
     useState<OpeningTransactionsError | null>(null);
 
+  // 币种的名称和小数位来自清单的缓存（F-005 设计 4.10）：调 useCurrencies 触发
+  // 取数，数据到手（写进模块的字典）后组件重渲染，金额字段的规则和文案才按
+  // 所选币种来；清单没到手时小数位回落 2（大多数币种都是两位，和现状一致）
+  useCurrencies();
+
   const initialType = account?.type ?? "DEBIT_CARD";
   // 图标的选项顺序、期初余额的叫法、条款字段的出现都跟着类型走
   const type = Form.useWatch("type", { form, preserve: true }) ?? initialType;
+  // 期初余额、信用额度的校验按所选账户的币种（F-005 设计 4.6、4.9）
+  const currency =
+    Form.useWatch("currency", { form, preserve: true }) ?? ledger.baseCurrency;
+  const currencyName = currencyNameOf(currency);
+  const decimals = decimalsOf(currency);
   const isCredit = type === "CREDIT_CARD";
   // 有交易的账户锁住类型和币种（FS-ACT-01）；已归档的账户期初两项只读（需求第 9 条）
   const typeLocked = mode === "edit" && (account?.hasTransactions ?? false);
@@ -147,7 +158,7 @@ export function AccountForm({
             ? (account.icon as AccountIconKey)
             : defaultIconFor(account.type),
           // 金额带着接口（数据库列）的小数位，先规范成表单能接受的写法再预填
-          // （否则会被自己的“小数最多两位”拦下，见 `plainAmount` 的注释）
+          // （否则会被自己的“小数最多 N 位小数”拦下，见 `plainAmount` 的注释）
           openingBalance: plainAmount(account.openingBalance),
           openingDate: account.openingDate,
           sortOrder: account.sortOrder,
@@ -318,12 +329,11 @@ export function AccountForm({
               required: true,
               message: isCredit ? "请输入期初欠款" : "请输入期初余额",
             },
-            {
-              pattern: SIGNED_AMOUNT_PATTERN,
-              message: `${openingLabel}要是数字，整数最多 15 位、小数最多两位${
-                isCredit ? "" : "，可以为负"
-              }`,
-            },
+            // 期初可负（signed 不带“大于 0”那条）：取工厂的数字、整数位、
+            // 小数位三条，required 沿用自己的文案（F-005 设计 4.9、WEB-U64）
+            ...amountRulesForDecimals(decimals, currencyName, {
+              signed: true,
+            }).slice(1, 4),
           ]}
         >
           <Input disabled={openingLocked} />
@@ -364,10 +374,8 @@ export function AccountForm({
               validateFirst
               rules={[
                 { required: true, message: "请输入额度" },
-                {
-                  pattern: AMOUNT_PATTERN,
-                  message: "额度要是数字，整数最多 15 位、小数最多两位",
-                },
+                // 数字、整数位、小数位三条按所选币种（WEB-U64 的“美元最多 2 位小数”）
+                ...amountRulesForDecimals(decimals, currencyName).slice(1, 4),
                 positiveAmount("额度要大于 0"),
               ]}
             >

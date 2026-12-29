@@ -276,7 +276,7 @@
   1. 新建 `features/family/invitation-code.ts`（邀请码规范化的纯函数，不加 `"use client"`）不在任务原文的文件清单里：评审指出它不能留在客户端组件里导出。
   2. 接口模块 `features/family/api.ts` 在这个任务里一次写全（设计 2.1 到 2.3 节里客户端要调的 17 个接口，`GET …/invitations/active` 由服务端取），任务原文把它列在 Task 14 的文件里：控制者的任务说明要求 Task 13 写好，Task 14 只补服务端取数。
   3. `features/family/test-fixtures.ts` 多加了一个 `aMemberProfile`（任务原文列的是 `aFamily`、`aMembership`、`anInvitation`）：控制者的任务说明要求一并建好，Task 14 要用。
-- **留给后面的任务**：Task 14 新建 `features/family/relationship-names.ts`（与本人关系的中文，Task 15 的加入页也用），加 `listMemberships`、`getActiveInvitation` 的服务端取数；实现者报告里“页头切换器里的账本名不随家庭改名变”是需求规格补充说明第 28 条的设计（账本的名称在 F-005 由管理员改），不是问题。
+- **留给后面的任务**：Task 14 新建 `features/family/relationship-names.ts`（与本人关系的中文，Task 15 的加入页也用），加 `listMemberships`、`getActiveInvitation` 的服务端取数；实现者报告里“页头切换器里的账本名不随家庭改名变”是需求规格补充说明第 28 条的设计（账本的名称在 F-005 由管理员改），不是问题。**（随 F-005 作废，2026-12-30 标注）**：`LedgerService.renameFamilyLedger` 已随 F-005 落地（它的决策 16、需求第 7 条），家庭改名时家庭账本同步改名，该现象已经消失，上面引用的补充说明第 28 条随之作废；切换器读账本接口，前端无需改。
 - **遗留的问题**：无。
 
 ### Task 14：家庭页（有家庭时）：成员、邀请、成员档案、退出与解散

@@ -1713,7 +1713,14 @@ class CategoryWriteEndpointsIntegrationTest extends AbstractIntegrationTest {
             coffee,
             null,
             DEC_26,
-            "午饭");
+            "午饭",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
     String rawBody =
         json(
             Map.of(

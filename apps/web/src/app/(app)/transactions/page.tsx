@@ -81,6 +81,12 @@ export default async function TransactionsPage({
         <TransactionTotals
           incomeTotal={list.incomeTotal}
           expenseTotal={list.expenseTotal}
+          // 合计是本位币的口径；账本启用了多个币种时标题带本位币（F-005 更正 2）
+          currencyLabel={
+            ledger.enabledCurrencies.length > 1
+              ? `（${ledger.baseCurrency}）`
+              : undefined
+          }
         />
       )}
       <TransactionList
@@ -88,6 +94,7 @@ export default async function TransactionsPage({
         accountIds={search.accountIds}
         hasUserFilter={hasUserFilter(search)}
         search={search}
+        baseCurrency={ledger.baseCurrency}
       />
     </>
   );

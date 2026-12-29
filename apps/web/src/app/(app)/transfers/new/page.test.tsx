@@ -1,10 +1,13 @@
 import { ConfigProvider } from "antd";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
+import { aCurrencyList } from "@/features/currency/test-fixtures";
 import { aTransaction } from "@/features/transactions/test-fixtures";
+import { apiClient } from "@/lib/api-client";
 import type {
   AccountListResponse,
   LedgerResponse,
@@ -33,6 +36,13 @@ vi.mock("@/features/ledger/server-api", () => ({ currentLedgerId }));
 // 表单提交的接口换成替身（next 的用例要真的提交一次）
 const recordTransaction = vi.hoisted(() => vi.fn());
 vi.mock("@/features/transactions/api", () => ({ recordTransaction }));
+
+// 表单里的币种清单用 TanStack Query 取数（F-005）：替身在 apiClient 这一层，
+// jsdom 里没有真实的接口服务，不替的话取数会真的失败一次
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn() } };
+});
 
 const LEDGER_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c4e";
 const ACCOUNT_A_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c50";
@@ -63,7 +73,11 @@ function mockFetches(): void {
           }),
           anAccount({ id: ACCOUNT_D_ID, name: "D", status: "ARCHIVED" }),
         ],
-        totals: { cashBalance: "0", creditOutstanding: "0" },
+        totals: {
+          cashBalance: "0",
+          creditOutstanding: "0",
+          unconvertedAccountNames: [],
+        },
       };
       return accounts;
     }
@@ -80,7 +94,7 @@ function mockFetches(): void {
   });
 }
 
-/** 渲染转账页：表单要读当前账本的上下文，照流水详情页的测试包一层。 */
+/** 渲染转账页：表单要读当前账本的上下文，币种清单用 Query 取数，照流水详情页的测试包上关掉重试的 QueryClientProvider。 */
 async function renderPage(
   searchParams: Record<string, string | string[]> = {},
   ledger: LedgerResponse = aLedger(),
@@ -89,12 +103,17 @@ async function renderPage(
     params: Promise.resolve({}),
     searchParams: Promise.resolve(searchParams),
   });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <CurrentLedgerProvider ledger={ledger}>{ui}</CurrentLedgerProvider>
+      <QueryClientProvider client={queryClient}>
+        <CurrentLedgerProvider ledger={ledger}>{ui}</CurrentLedgerProvider>
+      </QueryClientProvider>
     </ConfigProvider>,
   );
 }
@@ -105,6 +124,8 @@ describe("转账页", () => {
     requireUser.mockReset();
     currentLedgerId.mockReset();
     recordTransaction.mockReset();
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
     push.mockClear();
     refresh.mockClear();
     currentLedgerId.mockResolvedValue(LEDGER_ID);
