@@ -193,6 +193,53 @@ class FrankfurterExchangeRateGatewayTest {
   }
 
   @Test
+  @DisplayName("200 但正文为空也翻译成网关异常（解析失败的一种）")
+  void translatesEmptyBodyIntoGatewayException() {
+    // 评审补充（设计 5.2 节）：数据源回 200 但正文为空时 body() 返回 null——
+    // 不守卫的话 Arrays.stream 会 NPE，而 Task 6 的补拉只捕获网关异常
+    Fixture fixture = fixture();
+    fixture
+        .server()
+        .expect(requestTo(containsString("/v2/rates")))
+        .andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() ->
+            fixture
+                .gateway()
+                .fetch(
+                    LocalDate.of(2026, 12, 29), LocalDate.of(2026, 12, 29), "USD", Set.of("CNY")))
+        .as("正文为空")
+        .isInstanceOf(ExchangeRateGatewayException.class);
+    fixture.server().verify();
+  }
+
+  @Test
+  @DisplayName("行里缺字段（date 反序列化成 null）也按解析失败翻译成网关异常")
+  void translatesIncompleteRowsIntoGatewayException() {
+    // 评审补充（设计 5.2 节）：行缺 date 时 Comparator.comparing(GatewayRate::date) 会 NPE——
+    // 字段不全的行按解析失败抛，不让 NullPointerException 逃出网关
+    Fixture fixture = fixture();
+    fixture
+        .server()
+        .expect(requestTo(containsString("/v2/rates")))
+        .andRespond(
+            withSuccess(
+                """
+                [{"base":"USD","quote":"CNY","rate":7.2}]
+                """,
+                MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() ->
+            fixture
+                .gateway()
+                .fetch(
+                    LocalDate.of(2026, 12, 29), LocalDate.of(2026, 12, 29), "USD", Set.of("CNY")))
+        .as("行缺 date")
+        .isInstanceOf(ExchangeRateGatewayException.class);
+    fixture.server().verify();
+  }
+
+  @Test
   @DisplayName("quotes 为空时直接返回空列表，不发请求")
   void emptyQuotesShortCircuits() {
     Fixture fixture = fixture();

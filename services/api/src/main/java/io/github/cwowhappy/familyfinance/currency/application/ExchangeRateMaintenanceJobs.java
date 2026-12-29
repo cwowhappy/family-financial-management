@@ -15,8 +15,8 @@ import org.springframework.stereotype.Service;
  * 对每个在用的源币种取它到各本位币最近三天的区间，逐日 {@code upsert}（迟发布的汇率和上一次失败的日子由区间补上）。
  *
  * <p>只编排：当前日期取应用的 {@link Clock}（“今天”按业务时区算，{@link BusinessDates#today}）， 币种对经端口 {@link
- * ActiveLedgerCurrenciesQuery} 问 {@code ledger} 要。一个源币种失败记 WARN、继续下一个（需求第 16 条：失败不影响应用的其他功能），
- * 方法不向调度器抛任何异常；全部结束记一条 INFO 留痕迹。这里没有事务（出网不在事务里，代码规范 3.8 第 4 条）， {@code refresh}
+ * ActiveLedgerCurrenciesQuery} 问 {@code ledger} 要。一个源币种失败记 WARN、继续下一个，端口读不到币种对同样记 WARN 后本轮直接返回 （需求第
+ * 16 条：失败不影响应用的其他功能），方法不向调度器抛任何异常；全部结束记一条 INFO 留痕迹。这里没有事务（出网不在事务里，代码规范 3.8 第 4 条）， {@code refresh}
  * 的每次写由仓储自己开事务。应用启动时不跑：没有 {@code ApplicationRunner}、{@code CommandLineRunner}、
  * {@code @PostConstruct} 一类的启动钩子，{@code @Scheduled} 也不带 {@code initialDelay} （需求第 16 条）。
  */
@@ -47,7 +47,14 @@ public class ExchangeRateMaintenanceJobs {
   @Scheduled(cron = "0 30 8 * * *", zone = "Asia/Shanghai")
   public void refreshRates() {
     LocalDate today = BusinessDates.today(clock);
-    Map<String, Set<String>> sourcesToBases = activeLedgerCurrencies.activeSourcesToBases();
+    Map<String, Set<String>> sourcesToBases;
+    try {
+      sourcesToBases = activeLedgerCurrencies.activeSourcesToBases();
+    } catch (RuntimeException e) {
+      // 端口读不到币种对（仓储不可用一类）同样是“本轮失败、下一轮再取”：记 WARN 直接返回，不向调度器抛
+      log.warn("读取各账本要更新的币种对失败，本轮跳过、下一轮再取", e);
+      return;
+    }
     int succeeded = 0;
     for (Map.Entry<String, Set<String>> source : sourcesToBases.entrySet()) {
       try {

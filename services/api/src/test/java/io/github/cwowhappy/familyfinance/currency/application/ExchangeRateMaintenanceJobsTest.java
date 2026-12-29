@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -79,6 +80,30 @@ class ExchangeRateMaintenanceJobsTest {
               eq(LocalDate.of(2026, 12, 29)),
               eq("EUR"),
               eq(Set.of("CNY")));
+    }
+  }
+
+  @Test
+  @DisplayName("端口读币种对失败也记 WARN 直接返回：方法不抛、刷新服务零调用")
+  void portFailureLogsWarnAndSkipsTheWholeRound() {
+    // 评审补充（需求第 16 条的兜底）：activeSourcesToBases() 也在方法不向调度器抛异常的口径里——
+    // 它抛异常时记一条 WARN 后直接返回（不调 refresh、不记完成的 INFO）
+    ActiveLedgerCurrenciesQuery activeLedgerCurrencies = mock(ActiveLedgerCurrenciesQuery.class);
+    ExchangeRateRefreshService refreshService = mock(ExchangeRateRefreshService.class);
+    ExchangeRateMaintenanceJobs jobs =
+        new ExchangeRateMaintenanceJobs(
+            activeLedgerCurrencies, refreshService, Clock.fixed(T0, ZoneOffset.UTC));
+    when(activeLedgerCurrencies.activeSourcesToBases())
+        .thenThrow(new IllegalStateException("端口后面的仓储连不上"));
+
+    try (TestLogs logs = TestLogs.capturing()) {
+      assertThatCode(jobs::refreshRates).doesNotThrowAnyException();
+
+      var warnings =
+          logs.events().stream().filter(event -> event.getLevel() == Level.WARN).toList();
+      assertThat(warnings).hasSize(1);
+      assertThat(TestLogs.textOf(warnings.get(0))).contains("IllegalStateException");
+      verifyNoInteractions(refreshService);
     }
   }
 

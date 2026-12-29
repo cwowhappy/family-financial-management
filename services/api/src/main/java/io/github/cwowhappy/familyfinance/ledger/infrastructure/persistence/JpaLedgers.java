@@ -29,8 +29,11 @@ interface JpaLedgers extends JpaRepository<Ledger, UUID> {
   /**
    * 全部状态正常的账本，启用的币种用 {@code left join fetch} 一起取（任务说明的补充说明点名的写法）： {@code open-in-view: false}
    * 下端口实现在只读事务里读完就返回， 不带回来启用币种的话一读集合就抛 {@code LazyInitializationException}。 {@code left join}
-   * 保证没有启用币种的账本也查得出来；取回的聚合根按标识去重（fetch 集合时同一账本多行）。
+   * 保证没有启用币种的账本也查得出来。 {@code distinct} 让每个聚合根在返回的列表里只出现一次——fetch join 给启用了 N 个币种的账本带回 N 行，对带集合
+   * fetch join 的实体查询 {@code distinct} 只在对象层去重、不会到 SQL 里加 {@code DISTINCT} （Hibernate 6
+   * 起的口径）：没有它去重只是 Hibernate 的隐式行为，仓储的契约要写明（评审补充）。
    */
-  @Query("select l from Ledger l left join fetch l.enabledCurrencies where l.status = :status")
+  @Query(
+      "select distinct l from Ledger l left join fetch l.enabledCurrencies where l.status = :status")
   List<Ledger> findAllByStatusFetchingCurrencies(@Param("status") LedgerStatus status);
 }

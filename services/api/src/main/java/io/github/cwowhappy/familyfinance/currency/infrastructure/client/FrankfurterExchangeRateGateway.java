@@ -53,10 +53,30 @@ public class FrankfurterExchangeRateGateway implements ExchangeRateGateway {
                       .build())
               .retrieve()
               .body(GatewayRate[].class);
+      // 200 但正文为空（body() 返回 null）或行里缺任何一个字段都按解析失败抛：
+      // 不守卫的话 Arrays.stream 和排序的比较器会 NullPointerException，逃出下面的 catch——
+      // 消费方（每日任务、账本设置的补拉）只捕获网关异常，按“本轮失败、下一轮再取”处理
+      if (rows == null || hasAnIncompleteRow(rows)) {
+        throw new ExchangeRateGatewayException("汇率数据源的响应解析不出来（" + base + "）", null);
+      }
       // 按日期升序返回（区间里哪天没有发布的行就没有那天的行）
       return Arrays.stream(rows).sorted(Comparator.comparing(GatewayRate::date)).toList();
     } catch (RestClientException e) {
       throw new ExchangeRateGatewayException("汇率数据源暂时取不到（" + base + "）", e);
     }
+  }
+
+  /** 行是否缺字段（外部格式不全）：反序列化成 null 的 date、base、quote、rate 都算。 */
+  private static boolean hasAnIncompleteRow(GatewayRate[] rows) {
+    for (GatewayRate row : rows) {
+      if (row == null
+          || row.date() == null
+          || row.base() == null
+          || row.quote() == null
+          || row.rate() == null) {
+        return true;
+      }
+    }
+    return false;
   }
 }
