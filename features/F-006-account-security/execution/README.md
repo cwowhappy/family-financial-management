@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 1 个，共 13 个（2026-12-30 开工） |
+| 整体进度 | 已完成 2 个，共 13 个（2026-12-30 开工） |
 | 提交的范围 | 分支 `feature/f-006-account-security`，从 `main` 的 `73b7076` 之后起（`811b872` 是这个 feature 的第一个提交：四份文档） |
 | PR | 还没有 |
 
@@ -54,3 +54,13 @@
 - **评审结果**：一轮修复后通过，复审五条全部解决、没有新问题。重要 1 条（两路都指出）：转换器的 javadoc 说“Spring 在无参加带参两个构造器里选带参的那个”不成立——Spring 对这种类按无参构造器实例化，实际走的是静态持有者，“构造注入”没有发生。控制者反编译核实：Hibernate 7.4 的 `AttributeConverterBean` 经 `ManagedBean.getBeanInstance()` 取转换器实例（`BeanContainer` 这条路是真的），Spring 的 `determineCandidateConstructors` 只在“声明的构造器恰好一个且带参数”时自动注入。裁决：只留 `(FieldCipher)` 一个构造器、删掉静态持有者和装配里的 `configure` 调用；把只查容器类型的测试换成走 `ManagedBeanRegistry.getBean` 那条路、做一次加解密往返的集成断言（`PhoneNumberCipherConverterIntegrationTest`，钉计划步骤第 2 条“先试 BeanContainer”的结论）。轻微 3 条已改：两处断言刚生成的标识非空的噪音；`ofE164` 那条测试的编号标签改成设计 1.3 节；BND-D01 末句“密文列不设约束”补了直接断言。轻微 3 条接受不改：compose 的 `FIELD_ENCRYPTION_KEY_VERSION` 裸透传照设计 5.2 节（未设时容器拿到空串、属性绑成空、构造归一成 1，评审逐步核过；持续集成和测试服务器的环境文件都显式给 1）；`previousKeys` 和当前版本重复时当前密钥覆盖（M1 单密钥）；Logback 的掩码注册没有专门的断言（`TestLogs` 取的是原始消息、不经过 pattern；Task 3 的 VC-I06 用真实装配的编码器钉）。实现者提的四个担心评审逐个核过：`expected-columns.csv` 的新行按 DDL 次序落是对的（结构测试按 `ordinal_position` 逐行比，控制者的任务说明里“照列名排序”写错了）；两个计划没点名的写死清单（见“开工前的核对”）改动必要；测试密钥三处同用设计 5.2 节写明的公开假值
 - **和计划不一致的地方及原因**：① 属性转换器只留构造注入，没有静态持有者（计划写“`BeanContainer` 试不通时的静态持有者”——试通了）；② 计划没点名的两处写死清单跟着改：`ExchangeRatesMigrationTest` 的迁移上限 20 改 21、`OperatorCommandIntegrationTest` 的命令上下文给密钥的公开假值；③ `keyVersion`、`previousKeys` 缺配置时构造归一成 1 和空映射（计划让执行时验证）；④ `application-test.yml` 的 `field-encryption` 并进已有的 `security` 块（同一个键不能出现两次）
 - **遗留的问题**：无
+
+### Task 2
+
+- **执行人**：子代理（实现者一个、评审者两个、复审者一个），控制者裁决了依赖的两处排除、独立重跑全量两次
+- **时间**：2026-12-30 04:37 到 05:20
+- **提交**：`29cff6e`（实现）、`880ce42`（评审后的修复轮）
+- **测试的命令和结果**：实现者：先红后绿（红是 68 个编译错误），`./gradlew spotlessApply check` 154 个测试类、1672 条通过。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check jacocoTestReport`：修复前后都是 154 类 1672 条、0 失败，结果文件的时间戳（04:59、05:15）确认测试重新执行过；修复后 `VerificationCode` 的分支覆盖 100%，整体行 97.9%、分支 94.5%
+- **评审结果**：一轮修复后通过，复审七条全部解决、没有新问题。B 路通过（轻微 5 条，3 条已改：淘汰后补一个中间号码的断言、删一条重言的“实现了两个端口”测试、失败计数后 `consumed_at` 仍空补了直接断言）。A 路重要 1 条：SDK 的 `Client` 还在 `AliyunSmsGateway` 里、装配没有按任务说明把真实现包在外层，报告也没申报偏差——修法是新建 `AliyunSdkSmsSender` 收拢 `Config` 和 `Client` 的构造、窄接口提成公开接口、网关类只剩映射和异常翻译。控制者自查两处：锁文件里混进了 JaCoCo 的代理（`com.aliyun:credentials-java` 的 POM 把它声明成 compile 依赖，会打进生产 jar；实现者和评审都当成既有噪音）——第二个 exclude；`VerificationCode` 的分支覆盖 9/10 正好贴着 90% 的门槛（`isNew()` 的 false 分支）——VC-D02 补一步盖住。A 路的轻微采纳 3 条：两条单语句更新补刷 `updated_at`；`FixedSmsGateway.send` 的写入包进监视器（并发下覆盖和淘汰交错会让一个键永远淘汰不掉）；`SmsConfig` 收成两个 bean、一个实例，去掉三个名字加 `@Primary`。接受不改的轻微：取码控制器用 `@Pattern` 加字符串拼接做规范化（见下）；`ApiEndpointsIntegrationTest.requestIdTravelsWithTheResponse` 现在走 401 的路径（它断言的是 requestId 回带、与状态码无关）；取码接口查不到时的文案和几条 WARN 的措辞是新写的
+- **和计划不一致的地方及原因**：① 新依赖加两处 exclude：`pull-parser`（它的 jar 带 `javax.xml.parsers.SAXParserFactory` 的服务声明，ServiceLoader 选中它顶掉 JDK 的解析器，Logback 设不了安全 feature、整个应用的 XML 解析都废——实现者按任务说明停下来报、控制者查过缓存里各 jar 的服务声明后裁决只排这一个）和 `org.jacoco.agent`（见上）；决策 09 的“影响”随文档同步补一句。② 取码接口的规范化不经 `PhoneNumber`：`ArchitectureRules` 的“接口层不碰领域模型”不许接口层用放行名单外的值对象（名单只有 `TransactionFilter`），控制者的任务说明漏对了这条规则；改成 `@Pattern` 保证形状后补国家码，行为不变、VC-I01 从接口层钉。③ 仓储的 `recordFailedAttempt(UUID id, Instant now)`、`TestEndpointsSecurity` 收窄成 `TestControllers` 自己的五个路径（两处见“开工前的核对”）；`ApiEndpointsIntegrationTest.unknownPathGets404` 因此改成带会话发（未登录访问未知路径现在是 401，由 BND-I02 钉）。④ 计划没点名的写死清单跟着改：`ExchangeRatesMigrationTest` 的迁移上限 21 改 22。⑤ `FixedSmsGateway` 用 `ConcurrentHashMap` 加 `ArrayDeque` 记发出的次序（设计只点了前者，淘汰最早发出的需要次序）；`failNextSend()` 的单元用例先于 VC-I07 落在单元层。⑥ 两个单语句更新（消费、失败计数）同时刷新 `updated_at`
+- **遗留的问题**：设计 1.4 节“阿里云适配器收在窄接口后面”的类名（`AliyunSmsSender`、`AliyunSdkSmsSender`）在文档同步时补上
