@@ -85,7 +85,7 @@ class AccountSecurityPhoneConcurrencyIntegrationTest extends AbstractIntegration
   }
 
   @Test
-  @DisplayName("两个账号并发绑同一个号码：恰好一个 200，另一个 422 INVALID，库里没有两行绑着同一个号码（BND-C01）")
+  @DisplayName("两个账号并发绑同一个号码：恰好一个 200，另一个 422，库里没有两行绑着同一个号码（BND-C01）")
   void concurrentBindingsOfSamePhoneYieldOneBound() throws Exception {
     // 甲、乙各自发码并取到各自的码：后发的码遮住先发的（findLatestUsable 只取这个号码最近一条可用的行），
     // 先发码的账号在校验这一步就失败，走不到落库与唯一约束（设计 1.6 节）
@@ -126,7 +126,7 @@ class AccountSecurityPhoneConcurrencyIntegrationTest extends AbstractIntegration
   }
 
   @Test
-  @DisplayName("同一个验证码被两个请求同时校验：恰好一个绑定成功，另一个 INVALID（BND-C03，一次一用）")
+  @DisplayName("同一个验证码被两个请求同时校验：恰好一个绑定成功，另一个 422（BND-C03，一次一用）")
   void concurrentUseOfSameCodeYieldsOneSuccess() throws Exception {
     TestAccounts.TestAccount jia = testAccounts.create("jia" + TestNames.randomSuffix());
     String code = sendAndFetch(jia);

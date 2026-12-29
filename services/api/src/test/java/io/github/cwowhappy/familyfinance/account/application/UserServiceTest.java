@@ -118,7 +118,7 @@ class UserServiceTest {
     assertThat(looked.get(0).wechatBound()).isTrue();
   }
 
-  /** 用户仓储的替身：名字和标识各存一份，保存按开关抛唯一约束的违例。 */
+  /** 用户仓储的替身：名字和标识各存一份。 */
   private static final class StubUserRepository implements UserRepository {
 
     private final Map<String, User> byUsername = new HashMap<>();

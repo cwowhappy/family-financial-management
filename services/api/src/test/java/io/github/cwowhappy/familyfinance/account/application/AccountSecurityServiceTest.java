@@ -156,7 +156,7 @@ class AccountSecurityServiceTest {
   void bindPhoneTranslatesUniqueConstraintViolation() {
     // BND-U08（需求第 38 条；决策 06；设计 1.6 节）：并发绑同一个号码的兜底约束撞了之后统一翻译，
     // 不在应用层按约束名甄别（照 AuthService.register 在编排层捕获后抛 UsernameTakenException 的先例）；
-    // 这个分支经接口不可达（BND-C01 钉的是校验层的失败），这里钉翻译本身。
+    // 这个分支在接口上只有真并发撞唯一约束时才走到（BND-C01 的失败方多半在校验层就失败），这里钉翻译本身。
     // 走真实的编排：发码 → 取码 → 绑定；替身的落库在“提交”时抛违例（和真实路径一致）
     service.sendPhoneCode(jia.getId(), new SendPhoneCodeRequest("13900000002"), CLIENT);
     String code = smsGateway.sentCodes.get(0);
