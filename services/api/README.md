@@ -31,6 +31,7 @@
 | `DB_POOL_MAX_SIZE` | `10` | 连接池的大小 |
 | `SPRING_PROFILES_ACTIVE` | `local` | 配置的名字：`local`、`test` |
 | `REGISTRATION_INVITE_CODE` | `local-dev-invite-code` | 注册的邀请码。`local` 有默认值；`test` 配置下必须由环境变量提供，没有它服务起不来 |
+| `APP_EXCHANGE_PROVIDER` | `frankfurter` | 汇率数据源（F-005）：`frankfurter` 是真实的 Frankfurter 服务（免密钥），`fixed` 是代码内置固定表的替身，集成测试和持续集成的整套环境用它 |
 
 配置文件在 `src/main/resources/`：`application.yml` 是三个环境共用的，`application-local.yml` 和 `application-test.yml` 是各自差异的部分。接口文档只在 `local` 和 `test` 下开启；`local` 下公开，`test` 下要登录。
 
@@ -67,7 +68,7 @@ services/api/
     │   │   ├── ledger/          账本、启用的币种、当前选中的账本；账本访问权限的判定（家庭账本的角色经端口问 `family`）
     │   │   ├── family/          家庭、成员关系、邀请、成员档案：家庭的创建和管理（成员、转让、解散）、邀请的生成和接受、成员档案的管理
     │   │   ├── bookkeeping/     资金账户、交易、分类、标签：账户和记账的接口、分类的管理（新增、编辑、隐藏、合并、删除）、标签的管理、流水的条件查找、余额的计算、记账的默认值、预置分类的种子表和复制、幂等键、清除已删除交易和过期幂等键的定时任务
-    │   │   ├── currency/        币种的只读查询：按代码取币种的小数位（记账时校验金额用）；汇率的获取和折算随 F-005
+    │   │   ├── currency/        多币种：币种的字典和清单接口、按代码取小数位，汇率表（全局字典）、按日期取汇率和交叉汇率，出网的汇率网关（Frankfurter 的真实实现和测试用的固定表替身）、每天 08:30（上海时间）更新汇率的定时任务
     │   │   └── <模块>/          其余的业务模块随 feature 增加
     │   └── resources/
     │       ├── application*.yml
@@ -105,7 +106,7 @@ services/api/
 - **请求标识和请求日志**：每个请求带一个 `X-Request-Id`，写进这条请求的每一条日志。
 - **默认拒绝**：除了公开的路径（健康检查、注册、登录、退出登录），都要认证。登录已由 F-001 在 `account` 模块实现：会话由 Cookie `ffm_session` 携带，没有登录的请求返回 401；处在“必须先改密码”状态的用户只放行查看自己、修改密码和退出登录。
 - **跨站请求伪造的防护**：`shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源的校验，写接口只接受 JSON，不用 Spring 的 CSRF 令牌。
-- **金额的值对象** `Money`：一律用 `BigDecimal`，折算四舍五入保留两位小数。
+- **金额的值对象** `Money`：一律用 `BigDecimal`；折算只有 `multiply` 一条路，小数位由调用方按目标币种传入（本位币金额按本位币的小数位），一律四舍五入（`HALF_UP`）。
 - **JSON 的约定**：小数（`BigDecimal`）在响应里一律是十进制的字符串，例如 `"1234.56"`，不用 JSON 的数字（接口设计 2.2 节）。配置在 `config/JsonConfig`，DTO 里不用逐个字段加注解。
 - **数据库的迁移**：表结构只由 Flyway 创建，Hibernate 只做核对。
 

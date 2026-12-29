@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 框架和工具的版本以两个代码库自己的构建文件为准（`package.json`、`build.gradle.kts`）。
 
-**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾；第一个 F-001 已合并进 `main`，状态是测试中（等手工验收）；第二个 F-002 资金账户与记账已合并进 `main`，状态是测试中（等手工验收）；第三个 F-003 分类标签与流水查找已合并进 `main`，状态是测试中（等手工验收）；第四个 F-004 家庭与成员已合并进 `main`，状态是测试中（等手工验收）。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
+**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾；第一个 F-001 已合并进 `main`，状态是测试中（等手工验收）；第二个 F-002 资金账户与记账已合并进 `main`，状态是测试中（等手工验收）；第三个 F-003 分类标签与流水查找已合并进 `main`，状态是测试中（等手工验收）；第四个 F-004 家庭与成员已合并进 `main`，状态是测试中（等手工验收）；第五个 F-005 多币种与账本设置在分支 `feature/f-005-multi-currency` 上开发中、还没有合并，多币种的记账和转账、账本的启用币种设置、每日更新汇率已经实现。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
 
 **语言**：文档、注释、提交信息、测试的名称（Java 的 `@DisplayName`、前端的 `it('…')`）都用中文；标识符、目录名、Git 的分支名用英文。
 
@@ -123,8 +123,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **统一的错误响应**：领域的规则不满足时抛出 `DomainException` 的子类（定义在模块的 `domain/exception` 下，带错误码），由 `GlobalExceptionHandler` 转换成 `{ code, message, details, requestId }`。业务规则的错误码一律是 422。参数校验失败是 `VALIDATION_FAILED`，`details` 里每一项的 `code` 由 Bean Validation 的约束名转来，例如 `NotBlank` 变成 `NOT_BLANK`。`message` 是给人看的中文，可以直接展示给用户。
 - **JSON**：`JsonConfig` 把所有 `BigDecimal` 在响应里输出成十进制的字符串，例如 `"1234.56"`，DTO 里不用逐个字段加注解。请求里字符串和数字都接受。
 - **表结构**：只由 Flyway 的迁移创建（`src/main/resources/db/migration`，文件名 `V<四位序号>__<英文描述>.sql`），Hibernate 只做核对（`ddl-auto: validate`）。只在测试里用的迁移放在 `db/migration/test`。已经合并进 `main` 的迁移只追加、不修改，并且要向前兼容，因为应用回滚之后还要能运行。
-- **定时任务**：`@Scheduled` 的支持和调度线程池（2 个线程）在 `config/SchedulingConfig`；任务的方法随 feature 写在自己的业务模块里（F-001 的两个清理任务、F-002 清除已删除交易和过期幂等键的任务），周期和时区登记在[总体架构](docs/technical/总体架构.md)第 5 章。
-- **幂等和行锁**（F-002 起）：要求幂等键的接口（记一笔、转账）在应用服务的事务里先把键存进 `idempotency_keys` 表，重复的请求返回第一次的结果；改账户资金的写操作先按标识从小到大锁涉及的账户的行，账户和交易不加乐观锁的 `version` 列（F-002 的决策 04 至 06）；改分类的写操作和记账、编辑流水引用分类时也先锁分类的行（F-003 的决策 04）。
+- **定时任务**：`@Scheduled` 的支持和调度线程池（2 个线程）在 `config/SchedulingConfig`；任务的方法随 feature 写在自己的业务模块里（F-001 的两个清理任务、F-002 清除已删除交易和过期幂等键的任务、F-005 每天更新汇率的任务），周期和时区登记在[总体架构](docs/technical/总体架构.md)第 5 章。
+- **幂等和行锁**（F-002 起）：要求幂等键的接口（记一笔、转账）在应用服务的事务里先把键存进 `idempotency_keys` 表，重复的请求返回第一次的结果；改账户资金的写操作先按标识从小到大锁涉及的账户的行，账户和交易不加乐观锁的 `version` 列（F-002 的决策 04 至 06）；改分类的写操作和记账、编辑流水引用分类时也先锁分类的行（F-003 的决策 04）；账本设置的写路径（改启用的币种，以及家庭改名联动账本改名）先锁账本的行——排它锁（`LedgerRepository.findForUpdate`，F-005）。
 
 ### 账本是数据隔离的锚点
 
