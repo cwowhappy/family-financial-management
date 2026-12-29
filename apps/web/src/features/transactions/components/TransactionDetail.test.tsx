@@ -22,7 +22,12 @@ import type {
 } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteTransaction, updateTransaction } from "../api";
-import { aCategory, aGainLoss, aTransaction } from "../test-fixtures";
+import {
+  aCategory,
+  aGainLoss,
+  aTransaction,
+  aTransfer,
+} from "../test-fixtures";
 import { TransactionDetail } from "./TransactionDetail";
 
 // 路由的跳转换成替身：成功后去了哪里，看替身收到了什么地址
@@ -1276,5 +1281,34 @@ describe("详情的折算逐行与损益行的关联转账（F-005 WEB-U61）", 
     expect(detail.queryByText("汇率")).not.toBeInTheDocument();
     expect(detail.queryByText("实际扣款金额")).not.toBeInTheDocument();
     expect(detail.queryByText("本位币金额")).not.toBeInTheDocument();
+  });
+
+  it("两个日元账户之间的同币种转账：详情的金额按日元的小数位显示、不带小数（需求第 42 条，WEB-U61）", () => {
+    renderDetail(
+      <TransactionDetail
+        transaction={aTransfer({
+          id: TXN_ID,
+          amount: "1000",
+          currency: "JPY",
+          toCurrency: "JPY",
+          toAmount: "1000",
+          exchangeRate: "0.048",
+          toExchangeRate: "0.048",
+          baseAmount: "48",
+          toBaseAmount: "48",
+        })}
+        accounts={[
+          anAccount({ id: ACCOUNT_A_ID, name: "A", currency: "JPY" }),
+          anAccount({ id: ACCOUNT_B_ID, name: "B", currency: "JPY" }),
+        ]}
+        categories={expenseCategories()}
+      />,
+    );
+
+    const detail = detailCard();
+    // 同币种的转账只有“金额”一行；1000 日元不显示小数（日元 0 位），不按本位币的两位
+    expect(detail.queryByText("原币金额")).not.toBeInTheDocument();
+    expect(detail.getByText("-1,000")).toBeInTheDocument();
+    expect(detail.queryByText("-1,000.00")).not.toBeInTheDocument();
   });
 });

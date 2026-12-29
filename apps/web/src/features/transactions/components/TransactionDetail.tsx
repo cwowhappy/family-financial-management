@@ -196,12 +196,13 @@ export function TransactionDetail({
             key: "amount",
             label: "金额",
             children: (
-              // 损益行的金额走中性（和列表同一条流水一致，WEB-U60）；小数位
-              // 按本位币（同币种行币种即本位币，和列表的口径一致）
+              // 损益行的金额走中性（和列表同一条流水一致，WEB-U60）；小数位按交易
+              // 的币种（和列表的口径一致）：同币种的行币种就是账户的币种，两个日元账户
+              // 之间的转账也要按日元不显示小数（需求第 42 条）
               <TransactionAmount
                 transaction={transaction}
                 sign={isGainLoss ? "neutral" : undefined}
-                decimals={decimalsOf(baseCurrency)}
+                decimals={decimalsOf(transaction.currency)}
               />
             ),
           },
