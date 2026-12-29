@@ -30,18 +30,21 @@ interface JpaVerificationCodes extends JpaRepository<VerificationCode, UUID> {
       @Param("purpose") VerificationCodePurpose purpose,
       @Param("now") Instant now);
 
-  /** 一条更新语句原子消费：条件是没用掉且没过期，返回受影响行数（设计 1.6 节）。 */
+  /** 一条更新语句原子消费：条件是没用掉且没过期，返回受影响行数（设计 1.6 节）；修改时间跟着刷新。 */
   @Modifying
   @Query(
-      "update VerificationCode c set c.consumedAt = :now"
+      "update VerificationCode c set c.consumedAt = :now, c.updatedAt = :now"
           + " where c.id = :id and c.consumedAt is null and c.expiresAt > :now")
   int consumeIfUsable(@Param("id") UUID id, @Param("now") Instant now);
 
-  /** 一条更新语句记一次失败：次数加一，加到上限时同时作废（置用掉的时间），条件是没用掉。上限从聚合的常量取、 语句里不写数字（设计 1.2.3 节的规则和聚合保持同一个来源）。 */
+  /**
+   * 一条更新语句记一次失败：次数加一，加到上限时同时作废（置用掉的时间），修改时间跟着刷新，条件是没用掉。上限从聚合的常量取、 语句里不写数字（设计 1.2.3 节的规则和聚合保持同一个来源）。
+   */
   @Modifying
   @Query(
       "update VerificationCode c set c.attemptCount = c.attemptCount + 1,"
-          + " c.consumedAt = case when c.attemptCount + 1 >= :maxAttempts then :now else c.consumedAt end"
+          + " c.consumedAt = case when c.attemptCount + 1 >= :maxAttempts then :now else c.consumedAt end,"
+          + " c.updatedAt = :now"
           + " where c.id = :id and c.consumedAt is null")
   int recordFailedAttempt(
       @Param("id") UUID id, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);

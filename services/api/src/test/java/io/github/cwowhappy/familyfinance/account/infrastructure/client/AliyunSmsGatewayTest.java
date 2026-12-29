@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.account.infrastructure.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.qos.logback.classic.Level;
@@ -20,8 +21,9 @@ import org.junit.jupiter.api.Test;
  * 阿里云短信网关的参数映射、成功判定和异常翻译。用例是 VC-U06（需求第 10 条；补充说明第 11 条；决策 09；设计 1.4、5.3 节），见
  * test-cases/手机号与验证码.md。
  *
- * <p>SDK 调用收在包私有的窄接口 {@code AliyunSmsGateway.AliyunSmsSender} 后面，测试给它假实现（SDK 的请求/响应对象用真类， 不打网络、不替身
- * SDK 的 Client、不引 WireMock）。缺配置时的那一条（WARN 加 SmsDeliveryException）是控制者的补充说明加的。
+ * <p>SDK 调用收在窄接口 {@link AliyunSmsSender} 后面（真实现 {@link AliyunSdkSmsSender}），测试给它假实现（SDK
+ * 的请求/响应对象用真类， 不打网络、不替身 SDK 的 Client、不引 WireMock）。缺配置时的那一条（WARN 加 SmsDeliveryException）是控制者的补充说明加的；
+ * 真实现“缺配置构造不炸”的那一行是修复轮（评审 A 的轻微 2）加的。
  */
 class AliyunSmsGatewayTest {
 
@@ -37,7 +39,7 @@ class AliyunSmsGatewayTest {
   private static final PhoneNumber PHONE = PhoneNumber.ofE164("+8613900000002");
 
   /** 按脚本返回响应或抛异常的窄接口假实现，收到的请求都记下来。 */
-  private static final class ScriptedSender implements AliyunSmsGateway.AliyunSmsSender {
+  private static final class ScriptedSender implements AliyunSmsSender {
 
     final List<SendSmsRequest> requests = new ArrayList<>();
 
@@ -152,5 +154,15 @@ class AliyunSmsGatewayTest {
             });
       }
     }
+  }
+
+  @Test
+  @DisplayName("缺配置时 SDK 真实现的构造也不炸（构造只装配参数，不打网络）")
+  void realSdkSenderConstructsWithoutConfig() {
+    // 评审 A 的轻微 2（A 路，2026-12-30 修复轮）：设计 5.2 节“缺配置不拦住启动”对真实现同样成立——
+    // SDK 的 Client 构造只是装配参数、不碰网络（反编译核过构造路径，跑过确认）；SendSms 的调用才会出网
+    assertThatCode(
+            () -> new AliyunSdkSmsSender(new SmsProperties("aliyun", ENDPOINT, "", "", "", "")))
+        .doesNotThrowAnyException();
   }
 }

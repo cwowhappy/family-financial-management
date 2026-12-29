@@ -3,9 +3,7 @@ package io.github.cwowhappy.familyfinance.account.infrastructure.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.github.cwowhappy.familyfinance.account.application.SentSmsCodes;
 import io.github.cwowhappy.familyfinance.account.domain.PhoneNumber;
-import io.github.cwowhappy.familyfinance.account.domain.SmsGateway;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
 import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
@@ -39,7 +37,7 @@ class FixedSmsGatewayTest {
   }
 
   @Test
-  @DisplayName("满 1000 个号码后最早发出的被淘汰（VC-U07）")
+  @DisplayName("满 1000 个号码后最早发出的被淘汰，中间发出的还在（VC-U07）")
   void oldestNumberIsEvictedWhenTheTableIsFull() {
     // VC-U07（照 InProcessRateLimiter 的上限思路）：上限 1000 个号码，淘汰最早发出的
     gateway.send(PhoneNumber.ofE164(PHONE), "111111");
@@ -47,8 +45,9 @@ class FixedSmsGatewayTest {
       gateway.send(phone(i), "654321");
     }
 
-    // 最早发出的被淘汰，第 1001 个不同的号码还在
+    // 最早发出的被淘汰（每个号码一条码、恰好挤掉最老的一个），中间发出的和第 1001 个不同的号码还在
     assertThat(gateway.latest(PHONE)).isEmpty();
+    assertThat(gateway.latest(phone(500).value())).contains("654321");
     assertThat(gateway.latest(phone(1002).value())).contains("654321");
   }
 
@@ -62,11 +61,5 @@ class FixedSmsGatewayTest {
     // 开关只管下一次：紧接着的发送恢复正常，码照常留在内存里
     gateway.send(PhoneNumber.ofE164(PHONE), "222222");
     assertThat(gateway.latest(PHONE)).contains("222222");
-  }
-
-  @Test
-  @DisplayName("它同时实现 SmsGateway 和 SentSmsCodes（SmsConfig 在 fixed 下把同一个实例注册成两个 bean）")
-  void implementsBothPorts() {
-    assertThat(gateway).isInstanceOf(SmsGateway.class).isInstanceOf(SentSmsCodes.class);
   }
 }

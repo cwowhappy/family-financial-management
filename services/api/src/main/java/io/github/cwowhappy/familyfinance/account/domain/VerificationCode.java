@@ -183,6 +183,10 @@ public class VerificationCode {
     return createdAt;
   }
 
+  public Instant getUpdatedAt() {
+    return updatedAt;
+  }
+
   /** 聚合是否还没有保存过：仓储的实现用它决定 persist 还是 merge（主键由应用赋值，决策 13）。 */
   public boolean isNew() {
     return !persisted;

@@ -50,6 +50,9 @@ dependencies {
         // 整个应用的 SAX 解析（logback-spring.xml）都废。dom4j 运行时不需要它（POM 里没标 optional 的
         // 遗留附加件）。2026-12-30 实测，只排这一个；其余传递依赖（tea-xml、dom4j、jaxen 等）照留
         exclude(group = "pull-parser", module = "pull-parser")
+        // credentials-java 1.0.8 的 POM 把 JaCoCo 的代理声明成 compile 依赖带进来，会打进生产 jar 的
+        // lib 里；代理不属于应用的类路径（同一次修复轮排除，2026-12-30 实测）
+        exclude(group = "org.jacoco", module = "org.jacoco.agent")
     }
     runtimeOnly("org.postgresql:postgresql")
 

@@ -163,7 +163,29 @@ class VerificationCodeRepositoryIntegrationTest extends AbstractIntegrationTest 
     assertThat(
             verificationCodes.findLatestUsable(
                 BLIND_INDEX, VerificationCodePurpose.BIND_PHONE, at62s))
-        .hasValueSatisfying(code -> assertThat(code.getAttemptCount()).isEqualTo(1));
+        .hasValueSatisfying(code -> {
+          assertThat(code.getId()).isEqualTo(older.getId());
+          assertThat(code.getAttemptCount()).isEqualTo(1);
+          // 未到 5 次：只计数、不作废（修复轮补的显式断言，之前只靠 findLatestUsable 的过滤间接钉）
+          assertThat(code.getConsumedAt()).isNull();
+          // 两条单语句更新都刷新修改时间：updated_at 变成传进去的时刻（评审轻微 3）
+          assertThat(code.getUpdatedAt()).isEqualTo(at62s);
+          assertThat(code.getUpdatedAt()).isAfter(code.getCreatedAt());
+          // @PostLoad 补回“已保存”的标记：读出来的聚合不是新的（修复轮：isNew() 的 false 分支贴着覆盖率门槛）
+          assertThat(code.isNew()).isFalse();
+        });
+    // 对读出的聚合再 save 一次：已有的行是更新不是插入（这个盲索引和用途下还是两行：older + 已消费的 newer）
+    VerificationCode loaded =
+        verificationCodes
+            .findLatestUsable(BLIND_INDEX, VerificationCodePurpose.BIND_PHONE, at62s)
+            .orElseThrow();
+    verificationCodes.save(loaded);
+    Integer rowsAfterResave =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM verification_codes WHERE id = ?::uuid",
+            Integer.class,
+            loaded.getId().toString());
+    assertThat(rowsAfterResave).isEqualTo(1);
 
     // 配额靠数行：按手机号、按用户都是 2
     assertThat(verificationCodes.countSentByPhoneSince(BLIND_INDEX, T0)).isEqualTo(2);

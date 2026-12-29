@@ -4,9 +4,9 @@ import io.github.cwowhappy.familyfinance.account.application.SentSmsCodes;
 import io.github.cwowhappy.familyfinance.account.domain.PhoneNumber;
 import io.github.cwowhappy.familyfinance.account.domain.SmsGateway;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
+import java.util.ArrayDeque;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,11 +26,14 @@ public class FixedSmsGateway implements SmsGateway, SentSmsCodes {
   /** 表的上限：最多记这么多个号码，满了淘汰最早发出的（设计 1.4 节）。 */
   public static final int MAX_TRACKED_NUMBERS = 1000;
 
-  /** 每个号码最近发出的验证码，键是 E.164 的规范形式。 */
+  /**
+   * 每个号码最近发出的验证码，键是 E.164 的规范形式。并发结构是为 {@link #latest} 的无锁读保留的（写路径包在监视器里， {@code ConcurrentHashMap}
+   * 的单键读写对它安全）；次序表和 {@link #codes} 同进同出，也拿它当监视器。
+   */
   private final ConcurrentHashMap<String, String> codes = new ConcurrentHashMap<>();
 
-  /** 发出的次序：最早发出的号码在最前面，淘汰时先删它（覆盖旧值不改变次序）。 */
-  private final ConcurrentLinkedQueue<String> insertionOrder = new ConcurrentLinkedQueue<>();
+  /** 发出的次序：最早发出的号码在最前面，淘汰时先删它（覆盖旧值不改变次序）。只在监视器里访问。 */
+  private final ArrayDeque<String> insertionOrder = new ArrayDeque<>();
 
   /** 只给测试用的一次性开关（设计 1.4 节）：下一次 send 按失败处理，集成测试经 @Autowired 打开它。 */
   private final AtomicBoolean failNext = new AtomicBoolean(false);
@@ -43,18 +46,22 @@ public class FixedSmsGateway implements SmsGateway, SentSmsCodes {
       throw new SmsDeliveryException();
     }
     String e164 = to.value();
-    if (codes.putIfAbsent(e164, code) == null) {
-      insertionOrder.add(e164);
-      while (codes.size() > MAX_TRACKED_NUMBERS) {
-        String oldest = insertionOrder.poll();
-        if (oldest == null) {
-          break;
+    // 判断新号、记次序、满载淘汰、写入是一段：并发下交错会让映射里有、次序表里没有的键永远淘汰不掉
+    // （照 InProcessRateLimiter 把这一段全部包在监视器里）
+    synchronized (codes) {
+      if (codes.putIfAbsent(e164, code) == null) {
+        insertionOrder.addLast(e164);
+        while (codes.size() > MAX_TRACKED_NUMBERS) {
+          String oldest = insertionOrder.pollFirst();
+          if (oldest == null) {
+            break;
+          }
+          codes.remove(oldest);
         }
-        codes.remove(oldest);
+      } else {
+        // 同一个号码再发覆盖旧值（次序不变：它还是最早发出的那个）
+        codes.put(e164, code);
       }
-    } else {
-      // 同一个号码再发覆盖旧值（次序不变：它还是最早发出的那个）
-      codes.put(e164, code);
     }
   }
 
@@ -63,6 +70,7 @@ public class FixedSmsGateway implements SmsGateway, SentSmsCodes {
     failNext.set(true);
   }
 
+  /** 单键的原子读，不用进监视器（写路径在监视器里，Map 的单键读对它安全）。 */
   @Override
   public Optional<String> latest(String e164) {
     return Optional.ofNullable(codes.get(e164));
