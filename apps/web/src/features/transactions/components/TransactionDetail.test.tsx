@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
+import { decimalsOf } from "@/features/currency/api";
 import { aCurrencyList } from "@/features/currency/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -1283,7 +1284,7 @@ describe("详情的折算逐行与损益行的关联转账（F-005 WEB-U61）", 
     expect(detail.queryByText("本位币金额")).not.toBeInTheDocument();
   });
 
-  it("两个日元账户之间的同币种转账：详情的金额按日元的小数位显示、不带小数（需求第 42 条，WEB-U61）", () => {
+  it("两个日元账户之间的同币种转账：详情的金额按日元的小数位显示、不带小数（需求第 42 条，WEB-U61）", async () => {
     renderDetail(
       <TransactionDetail
         transaction={aTransfer({
@@ -1304,6 +1305,9 @@ describe("详情的折算逐行与损益行的关联转账（F-005 WEB-U61）", 
         categories={expenseCategories()}
       />,
     );
+
+    // 币种清单是异步取的：等它到手（模块级的字典由这一次渲染自己的请求填好，不靠同文件先前的用例）
+    await waitFor(() => expect(decimalsOf("JPY")).toBe(0));
 
     const detail = detailCard();
     // 同币种的转账只有“金额”一行；1000 日元不显示小数（日元 0 位），不按本位币的两位
