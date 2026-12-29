@@ -88,6 +88,8 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
           "fk_transactions_created_by",
           "fk_transactions_deleted_by",
           "fk_transactions_member_profile",
+          "fk_transactions_to_currency_code",
+          "fk_transactions_related",
           "fk_idempotency_keys_user_id",
           "fk_tags_ledger_id",
           "fk_tags_created_by",
@@ -169,7 +171,9 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
   @DisplayName("每个外键列都有索引")
   void foreignKeyColumnsAreIndexed() {
     // ACC-D11（数据库规范 6.1 第 1 条）：外键的列要有索引，主键和唯一约束自带的索引算在内。
-    // 外键照设计 3.2 节是这 38 个；每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
+    // 外键照设计 3.2 节是这 41 个（V0018 给 transactions 加了 to_currency_code、related 两条，V0016 给 exchange_rates
+    // 加了两条）；
+    // 每个外键的列要恰好是某个索引开头的几列（复合外键看前缀）
     List<Map<String, Object>> foreignKeys =
         jdbcTemplate.queryForList(
             "SELECT con.conrelid::regclass::text AS table_name, con.conname,"

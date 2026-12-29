@@ -27,6 +27,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateView;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.IdempotencyGateway;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RequestFingerprint;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.StoredResponse;
@@ -785,7 +786,9 @@ class TransactionServiceTest {
     InOrder order = inOrder(accounts, categories, policy, transactions);
     order.verify(accounts).findAllForUpdate(any(), anyCollection());
     order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
-    order.verify(policy).checkForRecord(any(), any(), any(), any(), anyInt(), any());
+    order
+        .verify(policy)
+        .checkForRecord(any(), any(), any(), any(), anyInt(), anyInt(), anyInt(), any());
     order.verify(transactions).save(any(Transaction.class));
   }
 
@@ -816,7 +819,9 @@ class TransactionServiceTest {
     InOrder order = inOrder(accounts, categories, policy, transactions);
     order.verify(accounts).findAllForUpdate(any(), anyCollection());
     order.verify(categories).findAllForUpdate(LEDGER, List.of(dining.getId()));
-    order.verify(policy).checkForChange(any(), any(), any(), any(), any(), anyInt(), any());
+    order
+        .verify(policy)
+        .checkForChange(any(), any(), any(), any(), any(), anyInt(), anyInt(), anyInt(), any());
     order.verify(transactions).save(transaction);
   }
 
@@ -1259,6 +1264,10 @@ class TransactionServiceTest {
         TransactionType.EXPENSE,
         Money.of("12.50", "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         date,
         accountId,
         categoryId,
@@ -1276,6 +1285,12 @@ class TransactionServiceTest {
         LEDGER,
         Money.of("60", "CNY"),
         BigDecimal.ONE,
+        BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        "CNY",
+        Money.of("60", "CNY"),
+        BigDecimal.ONE,
+        2,
         date,
         fromAccountId,
         toAccountId,

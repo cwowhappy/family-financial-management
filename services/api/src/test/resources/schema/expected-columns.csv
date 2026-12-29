@@ -118,6 +118,14 @@ transactions,deleted_by,uuid,YES
 transactions,created_at,timestamptz,NO
 transactions,updated_at,timestamptz,NO
 transactions,member_profile_id,uuid,YES
+transactions,exchange_rate_source,text,NO
+transactions,settled_amount,"numeric(19,4)",YES
+transactions,to_currency_code,varchar(3),YES
+transactions,to_amount,"numeric(19,4)",YES
+transactions,to_exchange_rate,"numeric(24,10)",YES
+transactions,to_base_amount,"numeric(19,2)",YES
+transactions,conversion_rate,"numeric(24,10)",YES
+transactions,related_transaction_id,uuid,YES
 idempotency_keys,id,uuid,NO
 idempotency_keys,user_id,uuid,NO
 idempotency_keys,idempotency_key,varchar(64),NO

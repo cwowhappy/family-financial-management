@@ -48,36 +48,26 @@ class MoneyTest {
     assertThatIllegalArgumentException().isThrownBy(() -> cny.compareTo(usd));
   }
 
-  @ParameterizedTest(name = "{0} × {1} = {2}")
+  @ParameterizedTest(name = "{0} × {1}（{2} 位）= {3}")
   @CsvSource(
       textBlock =
           """
-          100.00,  6.6791, 667.91
-          0.01,    1.005, 0.01
-          1.00,    7.845, 7.85
-          2.675,   1,     2.68
-          1234.56, 0.1,   123.46
-          0,       7.1234, 0.00
+          7.20,     100,   2, 720.00
+          0.048,    1000,  2, 48.00
+          7.826087, 1000,  2, 7826.09
+          0.048,    10000, 0, 480
           """)
-  @DisplayName("折算：原币金额乘以汇率，四舍五入保留两位小数（GR-13）")
-  void convertsAndRoundsHalfUpToTwoDecimals(String amount, String rate, String expected) {
-    Money converted = Money.of(amount, "USD").convert(new BigDecimal(rate), "CNY");
-    assertThat(converted.amount()).isEqualByComparingTo(expected);
-    assertThat(converted.amount().scale()).isEqualTo(Money.CONVERTED_SCALE);
-    assertThat(converted.currency()).isEqualTo("CNY");
-  }
-
-  @ParameterizedTest
-  @CsvSource(
-      textBlock =
-          """
-          0
-          -1.5
-          """)
-  @DisplayName("折算：汇率不是正数时拒绝")
-  void convertRejectsNonPositiveRate(String rate) {
-    assertThatIllegalArgumentException()
-        .isThrownBy(() -> Money.of("1.00", "USD").convert(new BigDecimal(rate), "CNY"));
+  @DisplayName("折算：乘以系数，按传入的小数位 HALF_UP 舍入——中间值不舍入、只在落值时舍入（FX-U04）")
+  void multiplyRoundsHalfUpAtTheGivenScale(
+      String amount, String factor, int scale, String expected) {
+    // FX-U04（需求 39；决策 09；设计 1.4.3 节）：折算只有 multiply(factor, scale, roundingMode) 一条路，
+    // scale 由调用方按目标币种的小数位传；CONVERTED_SCALE 和 convert 已随决策 09 删除
+    Money converted =
+        Money.of(amount, "USD").multiply(new BigDecimal(factor), scale, RoundingMode.HALF_UP);
+    assertThat(converted.amount())
+        .as("金额 %s × 系数 %s 按 %s 位", amount, factor, scale)
+        .isEqualByComparingTo(expected);
+    assertThat(converted.amount().scale()).isEqualTo(scale);
   }
 
   @Test

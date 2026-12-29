@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.bookkeeping.infrastructure.persistence;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionType;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -39,22 +40,25 @@ interface JpaTransactions extends JpaRepository<Transaction, UUID> {
       @Param("ledgerId") UUID ledgerId, @Param("accountId") UUID accountId);
 
   /**
-   * 转出侧的三项合计（设计 1.3 节末尾）：收入、支出、转出按 account_id 分组，一次查询算完（账户列表不逐个查）。 合计的是原币金额 amount（BR-06），没有相应交易的列是
-   * 0 （case 的 else 分支）。类型照参数传，免得在 JPQL 里写全限定的枚举字面量。
+   * 转出侧的三项合计（设计 1.4.4 节）：收入、支出、转出按 account_id 分组，一次查询算完（账户列表不逐个查）。 合计的是实际记在账户上的金额：外币消费按实扣 {@code
+   * settled_amount}，其余按 {@code amount}（BR-06）； 汇兑损益行不计入（它是收支流水、挂在转入账户名下，不改变任何账户的余额，需求 34）—— {@code
+   * where} 里排除 {@code fxGainLoss} 参数。 没有相应交易的列是 0（case 的 else 分支）。类型照参数传，免得在 JPQL 里写全限定的枚举字面量。
    */
   @Query(
       "select t.accountId as accountId,"
-          + " sum(case when t.type = :income then t.amount else 0 end) as income,"
-          + " sum(case when t.type = :expense then t.amount else 0 end) as expense,"
-          + " sum(case when t.type = :transfer then t.amount else 0 end) as transferOut"
+          + " sum(case when t.type = :income then coalesce(t.settledAmount, t.amount) else 0 end) as income,"
+          + " sum(case when t.type = :expense then coalesce(t.settledAmount, t.amount) else 0 end) as expense,"
+          + " sum(case when t.type = :transfer then coalesce(t.settledAmount, t.amount) else 0 end) as transferOut"
           + " from Transaction t"
           + " where t.ledgerId = :ledgerId and t.deletedAt is null and t.accountId in :ids"
+          + " and t.source <> :fxGainLoss"
           + " group by t.accountId")
   List<AccountSideSums> sumByAccountSide(
       @Param("ledgerId") UUID ledgerId,
       @Param("income") TransactionType income,
       @Param("expense") TransactionType expense,
       @Param("transfer") TransactionType transfer,
+      @Param("fxGainLoss") TransactionSource fxGainLoss,
       @Param("ids") Collection<UUID> ids);
 
   /** 转入侧的合计：按 to_account_id 分组。只有转账有转入账户（ck_transactions_by_type）， 所以不用再按类型过滤。 */

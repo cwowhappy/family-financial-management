@@ -9,6 +9,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Tag;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TagRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
@@ -157,6 +158,10 @@ class LedgerDataPurgeIntegrationTest extends AbstractIntegrationTest {
                 TransactionType.EXPENSE,
                 Money.of("99.00", "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 LocalDate.of(2026, 12, 26),
                 cash.getId(),
                 presetFood,

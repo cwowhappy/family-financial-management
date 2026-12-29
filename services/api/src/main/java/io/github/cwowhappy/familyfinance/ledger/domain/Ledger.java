@@ -1,5 +1,8 @@
 package io.github.cwowhappy.familyfinance.ledger.domain;
 
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerSettingsException;
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.SetErrorCode;
+import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -24,6 +27,8 @@ import java.util.stream.Collectors;
  *
  * <p>不变量（LGR-U02）：个人账本必须有归属用户、归属家庭为空，家庭账本相反（数据库的 CHECK 约束兜底，设计 3.2 节）； 本位币必须在启用的币种里。
  * 一个用户最多一个正常的个人账本、一个家庭最多一个正常的家庭账本（BR-02），由带条件的唯一索引保证。
+ *
+ * <p>修改的入口：{@code changeSettings} 改启用的币种（F-005 的设计 1.3 节；聚合只收结果值， 字典的核对、排它锁、编排和审计在账本设置的应用服务里）。
  *
  * <p>标识在构造时由应用生成（决策 13），主键由应用赋值，所以和 {@code User} 一样带一个瞬态的“是否已保存”标记， 仓储的实现据此选 persist 或 merge。
  */
@@ -210,11 +215,14 @@ public class Ledger {
     return baseCurrency;
   }
 
-  /** 启用的币种的代码（设计 2.2 节接口里的 enabledCurrencies）。返回的是只读副本。 */
+  /**
+   * 启用的币种的代码（设计 2.2 节接口里的 enabledCurrencies）。返回的是只读副本； 次序是聚合集合里的次序（已有的币种在先、新启用的追加在末尾， {@code
+   * changeSettings} 的口径），响应层的输出排序在账本设置的任务里钉死。
+   */
   public Set<String> getEnabledCurrencies() {
     return enabledCurrencies.stream()
         .map(EnabledCurrency::getCurrencyCode)
-        .collect(Collectors.toUnmodifiableSet());
+        .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   public LedgerStatus getStatus() {
@@ -242,6 +250,40 @@ public class Ledger {
     }
     status = LedgerStatus.DELETED;
     updatedAt = now;
+  }
+
+  /**
+   * 改账本设置（F-005 的设计 1.3 节；SET-U01 到 SET-U03）：只改启用的币种——传入的集合整体替换现有的， 集合里没有的 {@link EnabledCurrency}
+   * 从聚合移掉（{@code orphanRemoval = true} 随保存删行）， 新加的追加到集合末尾（保留原来的次序、已有的不重复加）；类型、名称、图标、归属、本位币、状态都不碰。
+   *
+   * <p>本位币不在传入的集合里时抛 {@link LedgerSettingsException}（挂 {@code SET_BASE_CURRENCY_NOT_ENABLED}）—— 判定按
+   * {@code checkBaseCurrencyIsEnabled} 的口径、在改任何字段之前（对象不变），但不复用它本身： 它抛的 {@code
+   * IllegalArgumentException} 会被 {@code GlobalExceptionHandler} 兜成 500， 这里要的是 422。字典的核对（{@code
+   * SET_CURRENCY_NOT_FOUND}）、排它锁、编排、审计和 {@code rename} 都在账本设置的应用服务里（F-005 的账本设置任务）。
+   *
+   * @param enabledCurrencies 启用的币种的代码，整体替换；必须含本位币
+   * @param now 修改的时刻，修改时间取它
+   */
+  public void changeSettings(Set<String> enabledCurrencies, Instant now) {
+    Objects.requireNonNull(enabledCurrencies, "启用的币种不能为空");
+    Objects.requireNonNull(now, "当前时间不能为空");
+    if (!enabledCurrencies.contains(baseCurrency)) {
+      throw new LedgerSettingsException(SetErrorCode.SET_BASE_CURRENCY_NOT_ENABLED, "本位币必须在启用的币种里");
+    }
+    this.enabledCurrencies.removeIf(
+        currency -> !enabledCurrencies.contains(currency.getCurrencyCode()));
+    Set<String> kept =
+        this.enabledCurrencies.stream()
+            .map(EnabledCurrency::getCurrencyCode)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    for (String currencyCode : enabledCurrencies) {
+      if (!kept.contains(currencyCode)) {
+        EnabledCurrency currency = new EnabledCurrency(UuidV7Generator.next(now), currencyCode);
+        currency.attachTo(this, now);
+        this.enabledCurrencies.add(currency);
+      }
+    }
+    this.updatedAt = now;
   }
 
   /** 创建人，系统生成的示例账本为空。 */

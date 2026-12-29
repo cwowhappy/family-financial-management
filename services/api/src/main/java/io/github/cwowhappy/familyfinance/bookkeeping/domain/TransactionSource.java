@@ -3,8 +3,9 @@ package io.github.cwowhappy.familyfinance.bookkeeping.domain;
 /**
  * 交易的来源（GR-22）：用户手工填写并保存的交易来源为手动，系统生成的交易带各自的来源标记。 规格里只有中文名（规格 02 §2.1 的“来源”一行），枚举名照含义取，对照见类注释的每一项。
  *
- * <p>这次只有 {@link #MANUAL} 会被写入（FS-TXN-01 处理逻辑第 4 步），其余取值随各自的功能（F-005、M2、M5）进来， 迁移的 CHECK 约束（设计 3.2
- * 节）先按全集列。
+ * <p>这次只有 {@link #MANUAL} 会被用户写出来，{@link #FX_GAIN_LOSS} 由系统生成（跨币种转账的差额，
+ * F-005）；其余取值随各自的功能（M2、M5）进来，迁移的 CHECK 约束（设计 3.2 节）按全集列。 {@code source} 还承担余额合计的排除条件：汇兑损益行不计入余额（设计
+ * 1.4.4 节）。
  */
 public enum TransactionSource {
 
@@ -33,5 +34,8 @@ public enum TransactionSource {
   CROSS_LEDGER,
 
   /** 对冲还贷：用公积金等对冲还贷时虚拟出的一对收支（BR-19）。 */
-  LOAN_REPAYMENT_OFFSET
+  LOAN_REPAYMENT_OFFSET,
+
+  /** 汇兑损益：跨币种转账的折算差额由系统生成的收入或支出（F-005 的决策 06）， 关联到引发它的转账（related_transaction_id），不计入余额的合计。 */
+  FX_GAIN_LOSS
 }

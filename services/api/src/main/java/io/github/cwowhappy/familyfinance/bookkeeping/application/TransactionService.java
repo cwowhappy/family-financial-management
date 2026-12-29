@@ -10,6 +10,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountSnapshot;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategorySnapshot;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.IdempotencyGateway;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.LedgerDates;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RequestFingerprint;
@@ -33,6 +34,7 @@ import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import io.github.cwowhappy.familyfinance.shared.domain.model.Money;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
@@ -198,6 +200,11 @@ public class TransactionService {
       categorySnapshot = snapshotOf(lockedCategory(ledgerId, request.categoryId()));
     }
     int decimals = currencies.decimalsOf(account.getCurrencyCode());
+    int toAccountDecimals =
+        toAccountSnapshot != null ? currencies.decimalsOf(toAccountSnapshot.currency()) : decimals;
+    // 同币种等价的值（汇率 1、来源自动、没有实扣）：取数与手续费在 F-005 的记账任务里，
+    // 这个任务的行为和原来一致；折算的小数位按账本本位币（决策 09）
+    int baseCurrencyDecimals = currencies.decimalsOf(ledgers.getLedger(ledgerId).baseCurrency());
     // 汇率这个 feature 里恒为 1（币种取自账户，等于本位币）；金额的币种取自账户
     Money amount = new Money(request.amount(), account.getCurrencyCode());
     Transaction transaction =
@@ -207,6 +214,12 @@ public class TransactionService {
                 ledgerId,
                 amount,
                 BigDecimal.ONE,
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                account.getCurrencyCode(),
+                amount,
+                BigDecimal.ONE,
+                baseCurrencyDecimals,
                 request.transactionDate(),
                 request.fromAccountId(),
                 request.toAccountId(),
@@ -220,6 +233,10 @@ public class TransactionService {
                 request.type(),
                 amount,
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                baseCurrencyDecimals,
                 request.transactionDate(),
                 request.accountId(),
                 request.categoryId(),
@@ -234,6 +251,8 @@ public class TransactionService {
         toAccountSnapshot,
         categorySnapshot,
         decimals,
+        decimals,
+        toAccountDecimals,
         LedgerDates.today(clock));
     transactions.save(transaction);
     TransactionResponse response =
@@ -278,8 +297,10 @@ public class TransactionService {
     boolean transfer = request.type() == TransactionType.TRANSFER;
     UUID accountId = transfer ? request.fromAccountId() : request.accountId();
     UUID toAccountId = transfer ? request.toAccountId() : null;
+    // 折算的小数位按账本本位币（决策 09）：before 副本和 change 都要用
+    int baseCurrencyDecimals = currencies.decimalsOf(ledgers.getLedger(ledgerId).baseCurrency());
     // change 改的是同一个实例，改动前的引用要先记下来：before 是改动前那笔的只读副本（工厂方法重建，引用和金额都是原值）
-    Transaction before = copyOfBefore(transaction);
+    Transaction before = copyOfBefore(transaction, baseCurrencyDecimals);
     LinkedHashSet<UUID> referenced = new LinkedHashSet<>();
     referenced.add(transaction.getAccountId());
     transaction.getToAccountId().ifPresent(referenced::add);
@@ -301,13 +322,24 @@ public class TransactionService {
     }
     // 金额的币种取改后账户的币种；分类的本金往来标记按新分类（FS-TXN-04 第 5 步在聚合的 change 里）
     int decimals = currencies.decimalsOf(account.getCurrencyCode());
+    int toAccountDecimals =
+        toAccountSnapshot != null ? currencies.decimalsOf(toAccountSnapshot.currency()) : decimals;
+    // 同 record：这个任务传同币种等价的值（汇率 1、来源自动、没有实扣；转账两腿同币种、conversion_rate 1），行为不变
     transaction.change(
         request.type(),
         new Money(request.amount(), account.getCurrencyCode()),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        baseCurrencyDecimals,
         request.transactionDate(),
         accountId,
         toAccountId,
+        transfer ? account.getCurrencyCode() : null,
+        transfer ? new Money(request.amount(), account.getCurrencyCode()) : null,
+        transfer ? BigDecimal.ONE : null,
+        transfer ? BigDecimal.ONE : null,
         request.categoryId(),
         categorySnapshot != null && categorySnapshot.isPrincipalFlow(),
         memberProfileId,
@@ -320,6 +352,8 @@ public class TransactionService {
         toAccountSnapshot,
         categorySnapshot,
         decimals,
+        decimals,
+        toAccountDecimals,
         LedgerDates.today(clock));
     transactions.save(transaction);
     return TransactionResponse.of(
@@ -674,14 +708,26 @@ public class TransactionService {
   /**
    * 改动前那笔的只读副本（checkForChange 要拿它比对引用有没有变；change 改的是同一个实例）。 成员档案不参与比对（它的核对在应用服务的 {@code isUsable}
    * 里，F-004 设计 1.5 节），但副本是改动前的完整快照， 原来的 {@code memberProfileId} 也带上。
+   *
+   * <p>实扣的折算没有单独的列（库里只有折算结果 base_amount）：实扣行按“实扣 × 汇率 = 本位币金额”把汇率反推出来（{@code MathContext.DECIMAL64}
+   * 的精度足够重建同一个 base_amount）； 副本只用于比对引用，实扣行的本位币金额本来就不再等于金额 × 汇率。
    */
-  private static Transaction copyOfBefore(Transaction transaction) {
+  private static Transaction copyOfBefore(Transaction transaction, int baseCurrencyDecimals) {
     if (transaction.getType() == TransactionType.TRANSFER) {
       return Transaction.transfer(
           transaction.getId(),
           transaction.getLedgerId(),
           transaction.getAmount(),
           transaction.getExchangeRate(),
+          transaction.getConversionRate().orElseThrow(),
+          transaction.getExchangeRateSource(),
+          transaction.getToCurrency().orElseThrow(),
+          transaction
+              .getToAmount()
+              .map(toAmount -> new Money(toAmount, transaction.getToCurrency().orElseThrow()))
+              .orElseThrow(),
+          transaction.getToExchangeRate().orElseThrow(),
+          baseCurrencyDecimals,
           transaction.getTransactionDate(),
           transaction.getAccountId(),
           transaction.getToAccountId().orElseThrow(),
@@ -690,12 +736,21 @@ public class TransactionService {
           transaction.getCreatedBy().orElse(null),
           transaction.getCreatedAt());
     }
+    BigDecimal settled = transaction.getSettledAmount().orElse(null);
+    Money settledAmount =
+        settled == null ? null : new Money(settled, transaction.getAmount().currency());
+    BigDecimal settledToBaseRate =
+        settled == null ? null : transaction.getBaseAmount().divide(settled, MathContext.DECIMAL64);
     return Transaction.record(
         transaction.getId(),
         transaction.getLedgerId(),
         transaction.getType(),
         transaction.getAmount(),
         transaction.getExchangeRate(),
+        transaction.getExchangeRateSource(),
+        settledAmount,
+        settledToBaseRate,
+        baseCurrencyDecimals,
         transaction.getTransactionDate(),
         transaction.getAccountId(),
         transaction.getCategoryId().orElseThrow(),

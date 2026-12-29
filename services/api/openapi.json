@@ -996,7 +996,7 @@
             "type" : [ "string", "null" ]
           },
           "source" : {
-            "enum" : [ "MANUAL", "RECURRING_BILL", "INVESTMENT_INCOME", "INSURANCE_PREMIUM", "LOAN_REGISTRATION", "BORROWING_REGISTRATION", "IMPORT", "CROSS_LEDGER", "LOAN_REPAYMENT_OFFSET" ],
+            "enum" : [ "MANUAL", "RECURRING_BILL", "INVESTMENT_INCOME", "INSURANCE_PREMIUM", "LOAN_REGISTRATION", "BORROWING_REGISTRATION", "IMPORT", "CROSS_LEDGER", "LOAN_REPAYMENT_OFFSET", "FX_GAIN_LOSS" ],
             "type" : "string"
           },
           "toAccountId" : {

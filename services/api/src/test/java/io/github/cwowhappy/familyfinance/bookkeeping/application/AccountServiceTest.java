@@ -28,6 +28,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryTemplateView;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryType;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionPage;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
@@ -792,6 +793,10 @@ class AccountServiceTest {
         type,
         Money.of(amount, "CNY"),
         BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        null,
+        null,
+        2,
         date,
         accountId,
         categoryId,
@@ -809,6 +814,12 @@ class AccountServiceTest {
         LEDGER,
         Money.of(amount, "CNY"),
         BigDecimal.ONE,
+        BigDecimal.ONE,
+        ExchangeRateSource.AUTO,
+        "CNY",
+        Money.of(amount, "CNY"),
+        BigDecimal.ONE,
+        2,
         date,
         from,
         to,

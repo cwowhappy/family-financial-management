@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.LedgerSettingsException;
+import io.github.cwowhappy.familyfinance.ledger.domain.exception.SetErrorCode;
 import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -178,6 +182,102 @@ class LedgerTest {
                 UUID.randomUUID(),
                 T0))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @DisplayName("changeSettings：保存启用的集合，类型、名称、图标、归属、本位币、状态都不变，修改时间是传入的时刻（SET-U01）")
+  void changeSettingsKeepsEverythingButEnabledCurrencies() {
+    // SET-U01（需求 3；设计 1.3 节）：聚合只收启用的币种，其余字段不碰；已有的行保留、新的追加到集合末尾
+    Ledger ledger =
+        Ledger.createPersonal(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), T0);
+    Instant t1 = T0.plusSeconds(60);
+
+    ledger.changeSettings(new LinkedHashSet<>(List.of("CNY", "USD")), t1);
+
+    assertThat(ledger.getType()).isEqualTo(LedgerType.PERSONAL);
+    assertThat(ledger.getName()).isEqualTo("我的账本");
+    assertThat(ledger.getIcon()).isEqualTo("default");
+    assertThat(ledger.getBaseCurrency()).isEqualTo("CNY");
+    assertThat(ledger.getStatus()).isEqualTo(LedgerStatus.ACTIVE);
+    assertThat(ledger.getOwnerUserId()).isPresent();
+    assertThat(ledger.getFamilyId()).isEmpty();
+    assertThat(ledger.getEnabledCurrencies()).containsExactly("CNY", "USD");
+    assertThat(ledger.getCreatedAt()).isEqualTo(T0);
+    assertThat(ledger.getUpdatedAt()).isEqualTo(t1);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("settingsWithoutBaseCurrency")
+  @DisplayName("启用清单里没有本位币（空清单同样）：抛 SET_BASE_CURRENCY_NOT_ENABLED，对象不变（SET-U02）")
+  void changeSettingsWithoutBaseCurrencyIsRejected(
+      String description, Set<String> enabledCurrencies) {
+    // SET-U02（需求 3；设计 1.3、1.7 节）：判定在改任何字段之前，对象不变；
+    // 不用 checkBaseCurrencyIsEnabled（它抛的 IllegalArgumentException 会被兜成 500）
+    Ledger ledger =
+        Ledger.createPersonal(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), T0);
+    Instant t1 = T0.plusSeconds(60);
+
+    assertThatThrownBy(() -> ledger.changeSettings(enabledCurrencies, t1))
+        .isInstanceOfSatisfying(
+            LedgerSettingsException.class,
+            thrown ->
+                assertThat(thrown.getErrorCode())
+                    .isEqualTo(SetErrorCode.SET_BASE_CURRENCY_NOT_ENABLED));
+    assertThat(ledger.getEnabledCurrencies()).as(description).containsExactly("CNY");
+    assertThat(ledger.getUpdatedAt()).isEqualTo(T0);
+  }
+
+  static Stream<Arguments> settingsWithoutBaseCurrency() {
+    return Stream.of(
+        arguments("启用清单里只有 USD", new LinkedHashSet<>(List.of("USD"))),
+        arguments("空清单", new LinkedHashSet<String>()));
+  }
+
+  @Test
+  @DisplayName("把本位币从启用清单里去掉（停用本位币）：抛 SET_BASE_CURRENCY_NOT_ENABLED，对象不变（SET-U03）")
+  void changeSettingsDisablingBaseCurrencyIsRejected() {
+    // SET-U03（需求 13、3；设计 1.3 节）：要停用本位币必然使“本位币在启用币种里”不成立，这一道兜住需求第 13 条
+    Ledger ledger =
+        Ledger.createPersonal(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), T0);
+    Instant t1 = T0.plusSeconds(60);
+    ledger.changeSettings(new LinkedHashSet<>(List.of("CNY", "USD")), t1);
+
+    assertThatThrownBy(
+            () -> ledger.changeSettings(new LinkedHashSet<>(List.of("USD")), T0.plusSeconds(120)))
+        .isInstanceOfSatisfying(
+            LedgerSettingsException.class,
+            thrown ->
+                assertThat(thrown.getErrorCode())
+                    .isEqualTo(SetErrorCode.SET_BASE_CURRENCY_NOT_ENABLED));
+    assertThat(ledger.getEnabledCurrencies()).containsExactly("CNY", "USD");
+    assertThat(ledger.getUpdatedAt()).isEqualTo(t1);
+  }
+
+  @Test
+  @DisplayName("changeSettings 停用再启用：传进去没有的币种从集合里移掉，已有的币种不重复加")
+  void changeSettingsRemovesDeselectedAndKeepsExistingOnce() {
+    // 设计 1.3 节（orphanRemoval = true 已在聚合上）：保存后从表的行随聚合增删；
+    // 行数的往返核对在账本设置任务的 SET-D03，这里钉聚合的集合语义
+    Ledger ledger =
+        Ledger.createPersonal(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), T0);
+    Instant t1 = T0.plusSeconds(60);
+    ledger.changeSettings(new LinkedHashSet<>(List.of("CNY", "USD")), t1);
+
+    // 已有的两个再传一遍：集合的次序和内容不变（已有的币种不重复加）
+    ledger.changeSettings(new LinkedHashSet<>(List.of("USD", "CNY")), T0.plusSeconds(120));
+    assertThat(ledger.getEnabledCurrencies()).containsExactly("CNY", "USD");
+
+    // 停用 USD：USD 那一行从集合里移掉，CNY 保留
+    ledger.changeSettings(new LinkedHashSet<>(List.of("CNY")), T0.plusSeconds(180));
+    assertThat(ledger.getEnabledCurrencies()).containsExactly("CNY");
+
+    // 重新启用 USD：追加到集合末尾
+    ledger.changeSettings(new LinkedHashSet<>(List.of("CNY", "USD")), T0.plusSeconds(240));
+    assertThat(ledger.getEnabledCurrencies()).containsExactly("CNY", "USD");
   }
 
   /** 用指定的归属构造一本账本，其余的值取默认（家庭账本的名称、图标随 F-004 定）。 */

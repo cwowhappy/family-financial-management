@@ -15,6 +15,7 @@ import io.github.cwowhappy.familyfinance.bookkeeping.domain.Category;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategoryRepository;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CategorySnapshot;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.CreditTerms;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.LedgerDates;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionRepository;
@@ -243,6 +244,13 @@ public class TestAccounts {
             ledgerId,
             Money.of(amount, from.getCurrencyCode()),
             BigDecimal.ONE,
+            BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            from.getCurrencyCode(),
+            Money.of(amount, from.getCurrencyCode()),
+            BigDecimal.ONE,
+            // 折算的小数位按账本本位币（F-005 决策 09）：夹具里的账本经 LedgerService 取本位币
+            currencies.decimalsOf(ledgerService.getLedger(ledgerId).baseCurrency()),
             date,
             fromAccountId,
             toAccountId,
@@ -257,6 +265,8 @@ public class TestAccounts {
         snapshotOf(to),
         null,
         currencies.decimalsOf(from.getCurrencyCode()),
+        currencies.decimalsOf(from.getCurrencyCode()),
+        currencies.decimalsOf(to.getCurrencyCode()),
         LedgerDates.today(clock));
     return transactions.save(transaction);
   }
@@ -283,6 +293,10 @@ public class TestAccounts {
             type,
             Money.of(amount, account.getCurrencyCode()),
             BigDecimal.ONE,
+            ExchangeRateSource.AUTO,
+            null,
+            null,
+            currencies.decimalsOf(ledgerService.getLedger(ledgerId).baseCurrency()),
             date,
             accountId,
             categoryId,
@@ -297,6 +311,8 @@ public class TestAccounts {
         snapshotOf(account),
         toAccountId != null ? snapshotOf(accountOrThrow(ledgerId, toAccountId)) : null,
         snapshotOf(category),
+        currencies.decimalsOf(account.getCurrencyCode()),
+        currencies.decimalsOf(account.getCurrencyCode()),
         currencies.decimalsOf(account.getCurrencyCode()),
         LedgerDates.today(clock));
     return transactions.save(transaction);

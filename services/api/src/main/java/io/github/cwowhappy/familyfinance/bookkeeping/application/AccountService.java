@@ -134,6 +134,8 @@ public class AccountService {
         new Money(
             request.openingBalance() != null ? request.openingBalance() : BigDecimal.ZERO,
             currency);
+    // 期初余额和信用额度的小数位按账户币种核（F-005 的设计 1.4.3 节，BAL-I05 的 422 分支）：DTO 的 @Digits 是列精度的兜底，币种的规则更严、先触发
+    checkAmountScaleAgainstCurrency(currency, openingBalance.amount(), request.creditLimit());
     Account account =
         Account.create(
             idGenerator.next(),
@@ -194,6 +196,9 @@ public class AccountService {
     }
     boolean hasTransactions = transactions.existsByAccount(ledgerId, accountId);
     boolean currencyChanged = !request.currency().equals(account.getCurrencyCode());
+    // 期初余额和信用额度的小数位按（改后的）账户币种核（F-005 的设计 1.4.3 节，BAL-I05）：含期初改成 0 和额度清空的情形，放在任何一行改动之前
+    checkAmountScaleAgainstCurrency(
+        request.currency(), request.openingBalance(), request.creditLimit());
     if (request.type() != account.getType() || currencyChanged) {
       // 币种要改时核对它是账本启用的币种（FS-ACT-01 输入字段，设计 2.1 节 PUT 的错误码“同上”）；币种没变不查。
       // 有交易时改币种本身就过不去（ACT-R01），让聚合的 ACT_TYPE_OR_CURRENCY_LOCKED 说话（ACT-I31 的口径）
@@ -444,9 +449,28 @@ public class AccountService {
     return CreditTerms.of(creditLimit, statementDay, dueDay, minPaymentRatio);
   }
 
+  /**
+   * 期初余额和信用额度的小数位不超过账户币种的规定（F-005 的设计 1.4.3 节，BAL-I05 的 422 分支）： 额度为空时只核期初。小数位不在 bookkeeping
+   * 里写死，按币种字典的规矩（决策 12）。
+   */
+  private void checkAmountScaleAgainstCurrency(
+      String currencyCode, BigDecimal openingBalance, BigDecimal creditLimit) {
+    int decimals = currencies.decimalsOf(currencyCode);
+    if (openingBalance.scale() > decimals
+        || (creditLimit != null && creditLimit.scale() > decimals)) {
+      throw amountScaleExceeded();
+    }
+  }
+
   /** 名称重复的异常（FS-ACT-01 异常第 1 条）。 */
   private static FundAccountException duplicateName() {
     return new FundAccountException(FundAccountErrorCode.ACT_NAME_DUPLICATE, "这个名称已经有账户在用了");
+  }
+
+  /** 金额的小数位超过了币种的规定（F-005 的设计 1.4.3 节）。 */
+  private static FundAccountException amountScaleExceeded() {
+    return new FundAccountException(
+        FundAccountErrorCode.ACT_AMOUNT_SCALE_EXCEEDED, "金额的小数位超过了币种的规定");
   }
 
   /** 币种不在账本启用的列表里（FS-ACT-01 输入字段“币种”）。 */

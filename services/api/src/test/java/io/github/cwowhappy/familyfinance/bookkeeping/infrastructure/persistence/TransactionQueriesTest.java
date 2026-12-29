@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Account;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.AccountRepository;
+import io.github.cwowhappy.familyfinance.bookkeeping.domain.ExchangeRateSource;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.RecordedRefs;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.Transaction;
 import io.github.cwowhappy.familyfinance.bookkeeping.domain.TransactionFilter;
@@ -579,6 +580,12 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 ledgerId,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                "CNY",
+                Money.of(amount, "CNY"),
+                BigDecimal.ONE,
+                2,
                 date,
                 accountId,
                 toAccountId,
@@ -592,6 +599,10 @@ class TransactionQueriesTest extends AbstractIntegrationTest {
                 type,
                 Money.of(amount, "CNY"),
                 BigDecimal.ONE,
+                ExchangeRateSource.AUTO,
+                null,
+                null,
+                2,
                 date,
                 accountId,
                 categoryId,
