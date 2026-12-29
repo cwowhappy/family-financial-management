@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 2 个，共 16 个（2026-12-29 开工） |
+| 整体进度 | 已完成 3 个，共 16 个（2026-12-29 开工） |
 | 提交的范围 | 分支 `feature/f-005-multi-currency`，从 `main` 的 `dcb8b13` 之后起（`246291c` 是这个 feature 的第一个提交） |
 | PR | |
 
@@ -23,6 +23,8 @@
 |---|---|---|
 | 1 → 2、4、5、6、7 | `ExchangeRateRepository`（`findLatestAtOrBefore`、`upsert`）、`ExchangeRateMath`（`cross`、`round`） | 一致。派 Task 1 时对代码和用例核过：`round` 只在位数大于 6 时舍入、不补零（CUR-U03 的 7.20 两位不变）；`ExchangeRateMath` 是静态工具，不装配成 bean |
 | 1 → 3、4、5、6、7 | 币种种子（31 行）和迁移的编号 | **发现一处要改**：计划让 Task 1 同时落汇率表的迁移和币种种子的迁移（V0016、V0019），中间两个版本归后面的任务，而 F-004 留下的 FAM-D01 断言正式目录的版本从 0001 起连续、没有空洞——照计划做，Task 1 到 Task 5 的全量检查都会是红的。五个迁移按任务落地的先后重排编号（V0016 汇率表、V0017 币种种子、V0018 交易加列、V0019 分类的预置行链接、V0020 审计的正文列），范围和总数不变；设计、决策记录、用例、计划同步改，见三份评审记录的“执行前核对 1” |
+| 1 → 3、4、5、6、7 | 迁移的编号和 `SchemaMatchesDesignMigrationTest` 的两条检查（版本连续、每个外键的列要是某个索引开头的列） | 一致，但设计 3.2 节的一处 DDL 和检查矛盾：`ix_transactions_related_transaction_id` 写成单列，而 `fk_transactions_related` 是复合外键，检查要求它的两列恰好是某个索引开头的列——Task 3 按检查落成 `(related_transaction_id, ledger_id)`，设计文本随文档同步更正（Task 3 的执行记录） |
+| 2 → 4、5 | 用例里交易的资金账户 | **发现一处要改**：FX-I02、FX-I03、FX-I08、FX-I14、TRF-I01、BAL-D01 把信用卡账户 B 当成交易的资金账户，而 F-002 起信用卡不能作为交易的账户（TXN-I18）、信用卡的 `balance` 是空。派 Task 4 之前改成现金账户 A（同币种转账的两条用新夹具 A2），测试用例升到 v0.2；需求规格第 23 条“信用卡的欠款增加实际扣款金额”带着同一个错的前提，更正提案随文档同步提给产品负责人 |
 
 ### 整体评审
 
@@ -59,3 +61,13 @@
 - **评审结果**：一轮修复后通过。重要 2 条：出网网关对“200 但正文为空”会抛 `NullPointerException`、行里缺字段时会悄悄漏出去（设计要求都算解析失败抛网关异常；Task 6 的当场补拉只捕获网关异常，一个 NPE 会把已保存成功的设置请求变成 500）；`findAllActive` 的去重从 Hibernate 的隐式行为改成显式的 `distinct`。轻微 1 条：每日任务里端口的调用在 try 之外，端口抛异常时会抛给调度器。三条都已修并有新用例。评审者推断“不带 `distinct` 会返回重复的账本”，实现者和控制者分别实测都不成立（Hibernate 6 对集合的 fetch join 在对象层去重），`distinct` 只是把仓储的契约写明
 - **和计划不一致的地方及原因**：① `ExchangeRateGatewayException` 放 `currency/domain/exception`（计划写在 `currency/infrastructure/client`）——刷新服务和每日任务在应用层要捕获它，架构规则禁止应用层依赖基础设施层；它继承 `RuntimeException` 而不是 `DomainException`，免得被兜成 422；② 没有现成的 `RestClient.Builder` bean（锁文件里没有 `spring-boot-restclient`），`ExchangeConfig` 自己建并设超时；③ `ExchangeRateQueryService.rate` 的两腿走私有的 `leg()`，不在同一个类里调用自己的事务方法；④ 计划外多写的测试：端口实现的单元和集成用例（集成用例证明 `left join fetch` 在没有外层事务时读得到启用的币种）、固定表网关的几条、刷新服务两条、每日任务的端口失败一条、网关的空正文和缺字段两条
 - **遗留的问题**：无
+
+### Task 3
+
+- **执行人**：子代理（实现者一个、评审者一个），控制者独立重跑全量两次并做了三处小修
+- **时间**：2026-12-29 16:57 到 18:11
+- **提交**：`10ac3b4`（实现）、`b798428`（评审后控制者的三处小修）
+- **测试的命令和结果**：实现者：`./gradlew test --tests '*bookkeeping*' --tests '*MoneyTest*' --tests '*LedgerTest*'` 45 个测试类、722 条通过，`./gradlew spotlessApply check` 通过。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check`：1483 条、小修后 1484 条，都是 0 失败，结果文件的时间戳（17:55、18:11）确认测试重新执行过，架构规则和领域类的覆盖率门槛都通过
+- **评审结果**：通过，没有修复轮。轻微 5 条：①“行为不变”对跨币种转账这个输入不成立——旧的“转账的两个账户币种不一样”检查删了，编排还传同币种等价值的值，两个不同币种账户间的转账会 201 并落一行两腿同币种的值；这是任务排定的次序带来的分支上的中间状态，Task 4 先把转入腿的币种改成转入账户的、Task 5 换成真正的编排，中间不单独发布；②`copyOfBefore` 给实扣包的 `Money` 用了交易的币种（应是账户的币种；副本只用来比引用，不影响结果），Task 4 顺手改；③迁移测试里同币种转账的造数两腿金额不一致（已改）；④`getEnabledCurrencies()` 改用 `LinkedHashSet` 保序之后注释还写着“只读副本”（已改成用 `Collections.unmodifiableSet` 包住，`b798428`）；⑤`Money.multiply` 缺计划要求的 3 位小数的参数行（已补）。实现者提的六处“和任务说明对不上”评审逐条核过，都成立
+- **和计划不一致的地方及原因**：① `recordExchangeGainLoss` 多一个 `transactionDate` 参数——`transactions.transaction_date` 非空，计划“产出的接口”和设计 1.4.1 节的表都没给（控制者的任务说明也照抄漏了，实现者发现）；② `ix_transactions_related_transaction_id` 的列从单列改成 `(related_transaction_id, ledger_id)`——`SchemaMatchesDesignMigrationTest` 的 `foreignKeyColumnsAreIndexed`（F-002 的 ACC-D11）要求每个外键的列恰好是某个索引开头的列，设计 3.2 节的单列写法过不了这道检查，复合索引仍以 `related_transaction_id` 打头；③ `Ledger.getEnabledCurrencies()` 的收集器从无序集合改成 `LinkedHashSet`，钉住 `changeSettings`“保留原次序、新启用的追加到末尾”的口径（响应层的输出排序仍由 Task 6 钉）；④ `EnabledCurrency` 是两参构造器加 `attachTo`，任务说明写的三参构造器并不存在；⑤ `TransactionsMigrationTest` 的插行助手补了转账两腿的值（V0018 之后 `ck_transactions_by_type` 要求转账行五列非空，任务说明里“不受影响”不成立）；⑥ `Transaction.change` 对收入支出带两腿值的情形多加一种程序错误（`NullPointerException`，和“转账带实扣”对称）；⑦ 计划外多写的测试：聚合四种程序错误的参数化用例、`LedgerTest` 里“停用再启用、不重复加”一条
+- **遗留的问题**：设计 1.4.1 节的签名（损益行工厂的日期）和 3.2 节的 DDL 文本（索引的列）与实现对不上，随文档同步（Task 15）提更正
