@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 5 个，共 16 个（2026-12-29 开工） |
+| 整体进度 | 已完成 6 个，共 16 个（2026-12-29 开工） |
 | 提交的范围 | 分支 `feature/f-005-multi-currency`，从 `main` 的 `dcb8b13` 之后起（`246291c` 是这个 feature 的第一个提交） |
 | PR | |
 
@@ -25,6 +25,7 @@
 | 1 → 3、4、5、6、7 | 币种种子（31 行）和迁移的编号 | **发现一处要改**：计划让 Task 1 同时落汇率表的迁移和币种种子的迁移（V0016、V0019），中间两个版本归后面的任务，而 F-004 留下的 FAM-D01 断言正式目录的版本从 0001 起连续、没有空洞——照计划做，Task 1 到 Task 5 的全量检查都会是红的。五个迁移按任务落地的先后重排编号（V0016 汇率表、V0017 币种种子、V0018 交易加列、V0019 分类的预置行链接、V0020 审计的正文列），范围和总数不变；设计、决策记录、用例、计划同步改，见三份评审记录的“执行前核对 1” |
 | 1 → 3、4、5、6、7 | 迁移的编号和 `SchemaMatchesDesignMigrationTest` 的两条检查（版本连续、每个外键的列要是某个索引开头的列） | 一致，但设计 3.2 节的一处 DDL 和检查矛盾：`ix_transactions_related_transaction_id` 写成单列，而 `fk_transactions_related` 是复合外键，检查要求它的两列恰好是某个索引开头的列——Task 3 按检查落成 `(related_transaction_id, ledger_id)`，设计文本随文档同步更正（Task 3 的执行记录） |
 | 2 → 4、5 | 用例里交易的资金账户 | **发现一处要改**：FX-I02、FX-I03、FX-I08、FX-I14、TRF-I01、BAL-D01 把信用卡账户 B 当成交易的资金账户，而 F-002 起信用卡不能作为交易的账户（TXN-I18）、信用卡的 `balance` 是空。派 Task 4 之前改成现金账户 A（同币种转账的两条用新夹具 A2），测试用例升到 v0.2；需求规格第 23 条“信用卡的欠款增加实际扣款金额”带着同一个错的前提，产品负责人 2026-12-29 确认改成只对现金账户成立并写明信用卡在 M1 不涉及实际扣款金额（需求规格 v0.2，测试用例对照表第 23 条的引文跟着同步） |
+| 6 | 账本设置的用例 SET-U06、SET-I06、SET-I09 | **发现三处要改**：SET-I06 给币种和账户相同的欧元支出带了实扣金额（设计 2.4 节：同币种不带），改成不带，并把 `baseAmount` 78.00 的算法写进预期（用的是启用欧元时当场补拉的汇率）；SET-I09 的前置里美元账户 C 还在，按需求第 10 条停不了美元，改成“人民币账户上的两笔美元外币消费、没有美元账户”；SET-U06 的第二次调用写的是“对个人账本的路径调改名”，而个人账本没有改名的入口、服务层没有可触发的路径，改成“家庭没有账本时抛 `IllegalStateException`”。派 Task 6 之前改掉（用例 v0.2，`7f1e54f`），条目编号不变 |
 
 ### 整体评审
 
@@ -93,3 +94,14 @@
 - **评审结果**：需要修，一轮修复后复审通过。重要 1 条：编辑跨币种转账、两个都不带、原来源手动时不认“币种对变了”——设计 1.4.6 节（v0.3）的规则在转账这一侧的漏洞，修复前这种编辑会被 `TXN_AMOUNT_SCALE_EXCEEDED` 整笔拒掉（旧的转入金额换了日元的壳过不了 0 位的检查）；`resolveTransferForUpdate` 多收 `pairChanged`，变了按日期重取交叉汇率、转入金额回默认值、来源改自动，补三条“两个都不带”的用例。轻微 6 条：同向编辑换了转入账户或改日期时损益行要跟着走（实现者报告里的读法是对的，控制者任务说明的字面“它自己的”写错了，已更正说明；修复轮把联动的条件扩成金额、账户、日期、成员任一不同，并补用例钉住）、`FxGainLossLinker` 补并发补建 500 的注释、集成测试的类注释点明共享汇率行的依赖、`orElseThrow` 带说明、`resolveTransferForUpdate` 两个“都不带”的分支零测试（并入重要那一条）、TRF-D03 用真实聚合造数（偏离说明、接受）。Task 4 的补充修复是第一次评审：通过，一条轻微（注释）由控制者补（`85b07f6`）
 - **和计划不一致的地方及原因**：① `JpaTransactions.sumByToAccount` 的合计列从 `amount` 改成 `toAmount`——V0018 之后转账行的转入腿金额在 `to_amount`，Task 3 没改到这一列，跨币种转账时转入账户的余额会按转出腿的数额加错（TRF-I02 的 513.89 逼出来的；评审核过别的读转入腿金额的地方没有漏）；② 请求加 `toAmount` 和 `conversionRate` 两个字段（计划只写了 `toAmount`）；转账请求的汇率字段是 `conversionRate`、带 `exchangeRate` 是 `UNEXPECTED`（设计 2.4 节 v0.3）；③ 响应加六个字段（计划写五个，多 `toExchangeRate`）；④ 方向变了是删旧建新，不是“换类型”（`change` 不让改类型）；⑤ `recordExchangeGainLoss` 带 `transactionDate`；⑥ 新增仓储方法 `findByLedgerIdAndRelatedTransactionId`（计划没列；`order by … limit 1` 防数据异常时的多行）；⑦ 结构：转账的解析拆成私有记录 `ResolvedTransfer` 加三个私有方法（新建和编辑共用），损益行的联动独立成 `bookkeeping/application/FxGainLossLinker`（计划都写在 `TransactionService` 里；`TransactionService` 在 Task 4 之后已逾千行）；⑧ FX-I14 按逐字段各发一次钉住；⑨ TRF-I09 ③ 的期望文本自相矛盾（“换成支出”），按需求第 35 条实现为换成收入，用例已更正（`67c021a`）；⑩ 三批做（计划是先写全部测试再实现），`FxSettlementDomainServiceTest`、BAL-D01、BAL-D02、TRF-D03、TRF-D04 没有独立的红（钉的是已落地的行为）；⑪ TRF-D03 的造数用真实聚合而不是自己写 SQL（更不容易插出过不了约束的行）；⑫ TRF-I12 的合并目标是同为收入类的“工资收入”（合并接口要求类型一致，用例造法里照搬的“餐饮”是支出类）
 - **遗留的问题**：手动的转账汇率换不回自动（转账的编辑没有“恢复自动汇率”的入口，产品负责人确认 M1 不做，记进测试与验收的遗留）；并发两次补建撞唯一索引的 500 同 Task 4（注释已写明）
+
+### Task 6
+
+- **执行人**：子代理（实现者一个、评审者一个），控制者独立重跑全量两次、补了一处日志并标注了 F-004 的用例
+- **时间**：2026-12-29 20:25 到 21:15
+- **提交**：`7a3636b`（实现）、`c0bbaf3`（评审后控制者的日志小修）
+- **测试的命令和结果**：实现者按三批先红后绿（审计约束、聚合与编排与接口两批有失败证据；改名联动那批是先实现后核，报告里如实写明），`./gradlew test --tests '*ledger*' --tests '*account*' --tests '*bookkeeping*' --tests '*family*' --tests '*currency*'` 1603 条通过，`./gradlew spotlessApply check` 通过。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check`：1603 条、1603 条，都是 0 失败，结果文件的时间戳（20:57、21:03）确认测试重新执行过，架构规则和领域类的覆盖率门槛都通过
+- **评审结果**：通过，没有修复轮。实现者自作主的两处偏离评审对着架构规则、`JsonConfig`、`GlobalExceptionHandler` 和先例逐条核过，都成立（见下面 ②③）。评审者替控制者排除的几处疑虑：锁的次序是家庭行在前、账本行在后，`LedgerSelectionService` 全类没有账本行的锁，不成环；家庭名和账本名的上限都是 20 个码点，不存在“家庭行已保存、账本改名失败”的半程；`DomainException` 是运行时异常，`TransactionTemplate` 原样重抛，不会被包成别的东西；SET-C01 的“首尾相接”断言对取回次序不敏感，评审者按四种次序和“丢失更新”的实现各推了一遍，能抓到丢失更新、不误报。轻微 4 条：① 补拉失败的 WARN 不带账本的标识，多个账本同时补拉时定位不到（控制者已补，`c0bbaf3`）；② 控制器只设 `consumes`、不设 `produces`，和全库的写法一致，不改；③ 编排的单元测试里事务模板的替身是内联执行的，“补拉在提交之后”的次序在单元层观察不到（集成层的 SET-I06 用到当场补拉的汇率，间接钉住）；④ 偏离 ③ 的两个代价实现者已披露（见下）
+- **和计划不一致的地方及原因**：① `changeSettings` 和 `recordLedgerSettingsChanged` 多收 `ClientInfo`（审计要记客户端的地址，计划“产出的接口”的签名漏了）；② 审计的正文经新增的端口 `account/application/AuditDetailSerializer`（实现 `account/infrastructure/JacksonAuditDetailSerializer`）序列化，不在应用层注入 `ObjectMapper`——架构规则禁止应用层依赖 `tools.jackson..`，照 `IdempotencyGateway`、`JacksonRequestFingerprint` 的先例把 Jackson 留在基础设施层；③ 币种代码的格式检查落在 `LedgerSettingsService` 的第一道检查，不在请求对象的元素上标 `@Pattern`——Spring 把容器元素的约束违例报成带下标的字段（`enabledCurrencies[1]`），SET-I04 要的是 `enabledCurrencies`，统一它的映射要动 `shared/api/GlobalExceptionHandler`（F-005“不动的东西”锁死 `shared`）；代价是契约里 `items` 没有 `pattern`、一次请求里多处违例只报格式这一条；④ 检查的次序定成字典 → 本位币在清单里 → 没有账户在用（计划写的是在用在前、字典在后）；⑤ 事务边界用注入的 `TransactionTemplate` 划、不用 `@Transactional` 加 `afterCommit`（提交后的补拉和事务在同一个方法里，次序一眼可见；`renameFamilyLedger` 标 `@Transactional` 加入调用方的事务）；⑥ `LedgerSettingsException` 加了带明细的构造（`SET_CURRENCY_IN_USE` 的明细要用，Task 3 的类只有不带明细的）；⑦ SET-I11 的契约断言（请求对象恰好只有 `enabledCurrencies`）放在新建的 `LedgerSettingsEndpointsIntegrationTest`，不在 `FamilyEndpointsIntegrationTest`；⑧ SET-U06 的第二次按更正后的用例（v0.2）是“家庭没有账本时抛 `IllegalStateException`”；⑨ SET-I07 两次 `PUT` 之间把 `TestClock` 往前拨一分钟（固定时钟下两条审计同刻、取回次序不稳）；SET-C01 的断言写成对次序不敏感的形状；⑩ 计划列为要改的 `SchemaMatchesDesignMigrationTest` 本身没改，只改了 `expected-columns.csv`（表数、外键、索引都不变）；⑪ 计划里“标注 F-004 用例表的 FAM-I17”由控制者做：F-004 的测试用例升 v0.4，预期格里标注新预期，原有文字保留
+- **派活前后控制者做的文档更正**：用例 SET-U06、SET-I06、SET-I09 三条走不通的场景改掉（用例 v0.2，`7f1e54f`，见“开工前的核对”）
+- **遗留的问题**：① 偏离 ③ 要在设计 2.2 节补一句（币种代码的格式在应用服务核、契约里没有 `pattern`），已确认的设计文本等产品负责人同意再改；② F-004 需求规格补充说明第 28 条“改家庭名称不带动家庭账本的名称”随 F-005 的需求第 7 条作废，同属等产品负责人确认的那批更正
