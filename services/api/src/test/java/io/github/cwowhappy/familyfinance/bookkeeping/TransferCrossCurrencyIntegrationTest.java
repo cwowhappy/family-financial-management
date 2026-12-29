@@ -345,12 +345,9 @@ class TransferCrossCurrencyIntegrationTest extends AbstractIntegrationTest {
 
     Map<String, Object> list =
         readMap(http.get(txPath(p.account().ledgerId()), p.account().token()));
-    assertThat(new BigDecimal(list.get("incomeTotal").toString()))
-        .as("收入合计含损益行的 0.01，转账本体不计")
-        .isEqualByComparingTo("0.01");
-    assertThat(new BigDecimal(list.get("expenseTotal").toString()))
-        .as("支出合计按各行 base_amount 之和")
-        .isEqualByComparingTo("200.00");
+    // 合计是接口里按本位币 2 位小数输出的字符串（BAL-I03）：按字符串比，形状也钉住
+    assertThat(list.get("incomeTotal")).as("收入合计含损益行的 0.01，转账本体不计").isEqualTo("0.01");
+    assertThat(list.get("expenseTotal")).as("支出合计按各行 base_amount 之和").isEqualTo("200.00");
     assertThat(balanceOf(p.account(), p.usd().getId()))
         .as("C 的余额只按转账两腿、不含 0.01")
         .isEqualByComparingTo("513.89");

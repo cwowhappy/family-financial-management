@@ -2063,7 +2063,7 @@ class TransactionServiceTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("transferFieldSetRequests")
   @DisplayName(
-      "字段集三行：转账带 exchangeRate、同币种转账带 conversionRate、收入支出带 conversionRate 各是 UNEXPECTED（FX-I14 的编排）")
+      "字段集五行：转账带 exchangeRate、currency、restoreAutoRate、同币种转账带 conversionRate、收入支出带 conversionRate 各是 UNEXPECTED（FX-I14 的编排）")
   void transferFieldSetIsRejected(
       String description, RecordTransactionRequest request, String field, String message) {
     String key = aKey();
@@ -2165,7 +2165,51 @@ class TransactionServiceTest {
                 null,
                 new BigDecimal("1")),
             "conversionRate",
-            "只有转账有转出→转入的汇率"));
+            "只有转账有转出→转入的汇率"),
+        // 跨币种转账带 currency：币种本身就在转账的拒绝之列（设计 2.4 节的字段集表“转账”行的第一项）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "跨币种转账带 currency",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("100"),
+                null,
+                ACCOUNT_ID,
+                USD_ACCOUNT_ID,
+                null,
+                null,
+                TRANSFER_DATE,
+                null,
+                "USD",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
+            "currency",
+            "转账不认交易的币种"),
+        // 跨币种转账带 restoreAutoRate：恢复自动汇率只属于外币消费的编辑（设计 2.4 节，同一行的第五项）
+        org.junit.jupiter.params.provider.Arguments.of(
+            "跨币种转账带 restoreAutoRate",
+            new RecordTransactionRequest(
+                TransactionType.TRANSFER,
+                new BigDecimal("100"),
+                null,
+                ACCOUNT_ID,
+                USD_ACCOUNT_ID,
+                null,
+                null,
+                TRANSFER_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Boolean.TRUE,
+                null,
+                null),
+            "restoreAutoRate",
+            "转账不认恢复自动汇率"));
   }
 
   // ---------------------------------------------------------------- 造数和替身的辅助
