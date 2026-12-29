@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 1 个，共 16 个（2026-12-29 开工） |
+| 整体进度 | 已完成 2 个，共 16 个（2026-12-29 开工） |
 | 提交的范围 | 分支 `feature/f-005-multi-currency`，从 `main` 的 `dcb8b13` 之后起（`246291c` 是这个 feature 的第一个提交） |
 | PR | |
 
@@ -48,4 +48,14 @@
 - **测试的命令和结果**：实现者：`./gradlew test --tests 'io.github.cwowhappy.familyfinance.currency.*'` 14 条通过，`./gradlew spotlessApply check` 通过。控制者独立重跑 `./gradlew spotlessCheck cleanTest check`：124 个测试类、1421 条、0 失败，结果文件的时间戳确认测试重新执行过，架构规则和领域类的覆盖率门槛都通过
 - **评审结果**：通过，没有修复轮。轻微 2 条：CUR-D05 里一个没用到的局部变量（已删）；提交的正文比“一两句”长（内容准确，不改写历史）。实现者提出的四个担心评审逐个核过，都不用改：`ExchangeRate` 不带“是否已保存”的标记是对的（它写走原生的 `upsert`，没有 persist 和 merge 可区分，带标记的话领域类的分支覆盖过不了 90%）；`source` 列映射成 `String` 经 `ddl-auto: validate` 证实没问题；`findAll`、`listAll` 由 Task 7 的 CUR-I03 在接口层钉；CUR-D04 里多的一条断言钉的是列补零的形状，保留
 - **和计划不一致的地方及原因**：①提交标题从“建汇率表和币种种子的清单并补币种与折算的基础”改成“建汇率表、补币种种子和折算的基础”（原句措辞不准）；②`ExchangeRate` 没有带“是否已保存”的标记，理由见上；③`ExchangeRateMath` 是静态工具，不装配成 bean，计划里“装配照 `TransactionPolicyDomainService` 的先例”一句对它不适用；④迁移的编号按任务落地的先后重排（见“开工前的核对”）
+- **遗留的问题**：无
+
+### Task 2
+
+- **执行人**：子代理（实现者一个、评审者一个、复审者一个），控制者独立重跑全量两次并做了一次实测
+- **时间**：2026-12-29 16:22 到 16:58
+- **提交**：`a24f617`（实现）、`ca9d461`（评审后的一轮修复）
+- **测试的命令和结果**：实现者：`./gradlew test --tests '*currency*' --tests '*ledger*'` 187 条通过，`./gradlew spotlessApply check` 1445 条通过；修复后 1448 条。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check`：1445 条、1448 条，都是 0 失败，结果文件的时间戳确认测试重新执行过
+- **评审结果**：一轮修复后通过。重要 2 条：出网网关对“200 但正文为空”会抛 `NullPointerException`、行里缺字段时会悄悄漏出去（设计要求都算解析失败抛网关异常；Task 6 的当场补拉只捕获网关异常，一个 NPE 会把已保存成功的设置请求变成 500）；`findAllActive` 的去重从 Hibernate 的隐式行为改成显式的 `distinct`。轻微 1 条：每日任务里端口的调用在 try 之外，端口抛异常时会抛给调度器。三条都已修并有新用例。评审者推断“不带 `distinct` 会返回重复的账本”，实现者和控制者分别实测都不成立（Hibernate 6 对集合的 fetch join 在对象层去重），`distinct` 只是把仓储的契约写明
+- **和计划不一致的地方及原因**：① `ExchangeRateGatewayException` 放 `currency/domain/exception`（计划写在 `currency/infrastructure/client`）——刷新服务和每日任务在应用层要捕获它，架构规则禁止应用层依赖基础设施层；它继承 `RuntimeException` 而不是 `DomainException`，免得被兜成 422；② 没有现成的 `RestClient.Builder` bean（锁文件里没有 `spring-boot-restclient`），`ExchangeConfig` 自己建并设超时；③ `ExchangeRateQueryService.rate` 的两腿走私有的 `leg()`，不在同一个类里调用自己的事务方法；④ 计划外多写的测试：端口实现的单元和集成用例（集成用例证明 `left join fetch` 在没有外层事务时读得到启用的币种）、固定表网关的几条、刷新服务两条、每日任务的端口失败一条、网关的空正文和缺字段两条
 - **遗留的问题**：无
