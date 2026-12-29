@@ -24,6 +24,8 @@ import io.github.cwowhappy.familyfinance.account.domain.WechatGateway;
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsSendFailedException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WrongCurrentPasswordException;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
@@ -48,8 +50,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * 账号安全的编排（发码、绑定、解绑的口令校验）：验证码的散列、发送失败的补偿删行和解绑的口令校验都在落库事务之外 （设计 1.5、1.6 节）。用例是
- * VC-U05、BND-U04、BND-U08，见 test-cases/手机号与验证码.md、绑定与解绑.md。
+ * 账号安全的编排（发码、绑定、解绑的口令校验，微信的发起授权与回调）：验证码的散列、发送失败的补偿删行和解绑的口令校验都在落库事务之外 （设计 1.5、1.6 节）。用例是
+ * VC-U05、BND-U04、BND-U08，见 test-cases/手机号与验证码.md、绑定与解绑.md； 另有四条只靠替身造得出时序的分支用例（state 消费拿
+ * 0、目标用户已绑、落库守卫的竞争、未绑定解绑——修复轮，控制者点名）。
  *
  * <p>协作者全部用替身，不连数据库（照 {@code PasswordServiceTest} 的写法）：验证码仓储的替身按真实实现的语义做计数和删行，
  * 事务边界的替身只记录收到了什么。审计失败的次序（先记审计、再抛）用编排与替身共用的一张调用次序表钉住。
@@ -213,6 +216,73 @@ class AccountSecurityServiceTest {
     // 落库被调到了（违例从它的提交冒出来），state 行已被原子消费（消费在换取 openid 之前，一次性）
     assertThat(userService.sequence).contains("applyWechatBinding");
     assertThat(userService.issuedStates).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("state 消费拿 0 行（并发回调的第二个）：completeWechatBinding 返回 empty，落库没有被调")
+  void consumeLosingRaceYieldsEmpty() {
+    // 用例编号之外的分支用例（修复轮，控制者点名）：消费是 state 一次性的关口（设计 1.6 节）。
+    // 如果实现错了会红：把 0 行当成功继续走（换取 openid、落库绑定）的话，empty 的断言和
+    // “落库没有被调”都会失败——失败方会把 openid 绑到自己的账号上
+    service.startWechatBinding(jia.getId(), CLIENT);
+    String state = wechatGateway.states.get(0);
+    wechatStates.consumeReturnsZero = true;
+
+    Optional<UserResponse> completed =
+        service.completeWechatBinding("test-" + state, state, CLIENT);
+
+    assertThat(completed).as("后到的回调拿 0 行，按“没有完成绑定”处理").isEmpty();
+    assertThat(userService.sequence).as("落库没有被调").doesNotContain("applyWechatBinding");
+  }
+
+  @Test
+  @DisplayName("目标用户已绑微信（另一个 state 刚绑上）：completeWechatBinding 返回 empty，落库没有被调")
+  void targetUserAlreadyBoundYieldsEmpty() {
+    // completeWechatBinding 第 4 步的守卫（设计 2.2 节的竞争分支；集成造不出时序，单元替身两行造出来）。
+    // 如果实现错了会红：漏了这个守卫的话，编排继续走查重（这个 openid 没绑过谁）→ 落库 →
+    // 替身返回绑定后的用户，empty 的断言失败
+    service.startWechatBinding(jia.getId(), CLIENT);
+    String state = wechatGateway.states.get(0);
+    jia.bindWechat("openid-其它state刚绑上的", T0);
+
+    Optional<UserResponse> completed =
+        service.completeWechatBinding("test-" + state, state, CLIENT);
+
+    assertThat(completed).as("这边的 openid 没有绑到任何人，按“没有完成绑定”处理").isEmpty();
+    assertThat(userService.sequence).as("落库没有被调").doesNotContain("applyWechatBinding");
+  }
+
+  @Test
+  @DisplayName("落库事务里 bindWechat 的守卫抛 WechatAlreadyBoundException：wechatCallbackRedirect 回 failed")
+  void applyBindingGuardRaceRedirectsToFailed() {
+    // wechatCallbackRedirect 对“第 4 步之后、落库事务里”的竞争回 failed（补充说明第 4 条的第四种结局）。
+    // 如果实现错了会红：wechatCallbackRedirect 没接 WechatAlreadyBoundException 的话，
+    // 异常从回调入口冒出去，返回值断言之前就失败
+    service.startWechatBinding(jia.getId(), CLIENT);
+    String state = wechatGateway.states.get(0);
+    userService.throwWechatAlreadyBound = true;
+
+    String redirect = service.wechatCallbackRedirect("test-" + state, state, CLIENT);
+
+    assertThat(redirect).endsWith("/settings/account?wechat=failed");
+  }
+
+  @Test
+  @DisplayName("没绑定微信就解绑：抛 WechatNotBoundException，审计没有新行（BND-I09 的微信同型）")
+  void unbindWechatWithoutBoundWechatIsRejectedWithoutAudit() {
+    // BND-I09 的微信同型（用例表没有单独编号；需求第 23 条的反向，设计 2.2 节）。
+    // 如果实现错了会红：实现没拦的话会走到落库（次序表里出现 removeWechatBinding），
+    // 实现先审计了的话次序表里出现 audit:WECHAT_UNBOUND——两个断言各钉一边
+    passwordHash.matchesAnswer = true;
+
+    assertThatThrownBy(() ->
+            service.unbindWechat(
+                jia.getId(), new UnbindByPasswordRequest("Correct-horse-9"), CLIENT))
+        .isInstanceOf(WechatNotBoundException.class);
+
+    assertThat(sequence)
+        .as("没绑定的解绑：无审计新行、不落库")
+        .doesNotContain("audit:WECHAT_UNBOUND", "removeWechatBinding");
   }
 
   /** 盲索引的替身：固定前缀加规范形式，恒等可查。 */
@@ -396,6 +466,9 @@ class AccountSecurityServiceTest {
     /** 打开之后 {@code applyWechatBinding} 往上抛唯一约束的违例（BND-U08 的微信一半）。 */
     private DataIntegrityViolationException throwOnApplyWechat;
 
+    /** 打开之后 {@code applyWechatBinding} 往上抛“已绑定”的守卫异常：模拟落库事务里的竞争（修复轮的分支用例）。 */
+    private boolean throwWechatAlreadyBound;
+
     StubUserService(
         List<String> sequence,
         StubVerificationCodeRepository codes,
@@ -449,6 +522,9 @@ class AccountSecurityServiceTest {
       if (throwOnApplyWechat != null) {
         throw throwOnApplyWechat;
       }
+      if (throwWechatAlreadyBound) {
+        throw new WechatAlreadyBoundException();
+      }
       return new UserResponse(userId, "jia", "昵称", false, now, null, null, true);
     }
 
@@ -457,6 +533,12 @@ class AccountSecurityServiceTest {
       removePhoneBindingCalls++;
       sequence.add("removePhoneBinding");
       return new UserResponse(userId, "yi", "昵称", false, now, null, null, false);
+    }
+
+    @Override
+    public UserResponse removeWechatBinding(UUID userId, ClientInfo client, Instant now) {
+      sequence.add("removeWechatBinding");
+      return new UserResponse(userId, "jia", "昵称", false, now, null, null, false);
     }
   }
 
@@ -477,10 +559,13 @@ class AccountSecurityServiceTest {
     }
   }
 
-  /** 微信授权状态仓储的替身：按聚合的散列找行，消费按真实语义返回受影响行数。 */
+  /** 微信授权状态仓储的替身：按聚合的散列找行，消费按真实语义返回受影响行数（可用例的开关改写返回值）。 */
   private static final class StubWechatAuthStateRepository implements WechatAuthStateRepository {
 
     private final Map<UUID, WechatAuthState> rows = new HashMap<>();
+
+    /** 打开之后 {@code consumeIfUsable} 固定回 0：模拟并发回调的第二个拿 0 行（修复轮的分支用例）。 */
+    private boolean consumeReturnsZero;
 
     @Override
     public WechatAuthState save(WechatAuthState state) {
@@ -497,6 +582,9 @@ class AccountSecurityServiceTest {
 
     @Override
     public int consumeIfUsable(UUID id, Instant now) {
+      if (consumeReturnsZero) {
+        return 0;
+      }
       WechatAuthState row = rows.get(id);
       if (row != null && row.isUsableAt(now)) {
         row.consume(now);
@@ -525,6 +613,12 @@ class AccountSecurityServiceTest {
     public void recordPhoneUnbound(
         UUID userId, String maskedPhone, AuditResult result, ClientInfo client, Instant now) {
       sequence.add("audit:PHONE_UNBOUND:" + result + ":" + maskedPhone);
+    }
+
+    @Override
+    public void recordWechatUnbound(
+        UUID userId, String username, AuditResult result, ClientInfo client, Instant now) {
+      sequence.add("audit:WECHAT_UNBOUND:" + result + ":" + username);
     }
   }
 }

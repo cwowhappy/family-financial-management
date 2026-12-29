@@ -50,8 +50,8 @@ class WechatAuthStateRepositoryIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("同一 state_hash 的第二行违反唯一约束、外键索引在、表里没有 state 明文的列（BND-D02）")
   void sameStateHashViolatesUniqueConstraintAndColumnsCarryNoPlaintext() {
-    // BND-D02（需求第 18 条；决策 07；设计 3.2 节）：经仓储插一行，同一 state_hash 再插一行撞
-    // ux_wechat_auth_states_state_hash——约束违反在仓储的事务模板提交时冒出来
+    // BND-D02（需求第 18 条；决策 07；设计 3.2 节）：经仓储插一行，同一 state_hash 用 JDBC 再直插一行撞
+    // ux_wechat_auth_states_state_hash——第二行绕过领域层（照 VC-D01 的做法），违反在 JDBC 插入时冒出来
     UUID userId = testAccounts.create("wxa" + TestNames.randomSuffix()).userId();
     WechatAuthState saved =
         wechatAuthStates.save(
@@ -132,6 +132,18 @@ class WechatAuthStateRepositoryIntegrationTest extends AbstractIntegrationTest {
           assertThat(row.getConsumedAt()).isEqualTo(T0);
           assertThat(row.getUpdatedAt()).isEqualTo(T0);
         });
+
+    // 读出的聚合再 save 一次：已有的行走更新不是插入（仓储的 merge 路径，isNew() 的 false 分支贴着覆盖率门槛，
+    // 照 VC-D02 的写法）
+    WechatAuthState loaded =
+        wechatAuthStates.findByStateHash(WechatAuthState.hashOf("state-usable")).orElseThrow();
+    wechatAuthStates.save(loaded);
+    Integer rowsAfterResave =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM wechat_auth_states WHERE id = ?::uuid",
+            Integer.class,
+            loaded.getId().toString());
+    assertThat(rowsAfterResave).isEqualTo(1);
   }
 
   /** JDBC 直插一行，绕过领域层（撞唯一约束用）：字段都照迁移的约束给值。 */

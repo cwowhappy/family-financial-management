@@ -61,5 +61,7 @@ class FixedWechatGatewayTest {
     // BND-I14 的④（code 无效）在网关层的形状：不是 test- 开头的 code 返回 empty
     assertThat(gateway().exchangeOpenid("invalid-code")).isEmpty();
     assertThat(gateway().exchangeOpenid("")).isEmpty();
+    // code == null 那半条分支（修复轮，控制者从覆盖率报告点名）：回调缺参的形状在网关层也不换
+    assertThat(gateway().exchangeOpenid(null)).isEmpty();
   }
 }

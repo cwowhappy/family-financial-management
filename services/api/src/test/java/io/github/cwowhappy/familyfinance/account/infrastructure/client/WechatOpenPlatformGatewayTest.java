@@ -120,8 +120,56 @@ class WechatOpenPlatformGatewayTest {
     assertThat(logs).as("防“空捕获假通过”").isNotEmpty();
     assertThat(logs)
         .as("失败记 WARN（带 errcode，不带 URL、code 和 secret）")
-        .anySatisfy(event -> assertThat(TestLogs.textOf(event)).contains("40029"));
+        .anySatisfy(event -> assertThat(TestLogs.textOf(event)).contains("40029"))
+        .anySatisfy(event -> assertThat(TestLogs.textOf(event)).contains("40163"));
     for (String secret : List.of(APP_SECRET, "wechat-code-2", "wechat-code-3", "access_token")) {
+      assertThat(logs)
+          .as("日志里没有 %s", secret)
+          .allSatisfy(event -> assertThat(TestLogs.textOf(event)).doesNotContain(secret));
+    }
+    fixture.server().verify();
+  }
+
+  @Test
+  @DisplayName("防御分支：errcode 缺省按成功、errcode 0 缺 openid、200 空正文都按失败处理（修复轮）")
+  void defensiveResponseShapesAreHandled() {
+    // 用例编号之外的防御分支（修复轮，控制者从覆盖率报告点名）：响应形状的三条分支。
+    // 如果实现错了会红：errcode 缺省当成失败会把真实的 openid 拒掉（第一行 empty）；
+    // errcode 0 缺 openid 或空正文不拦的话会 NPE（response/openid 解引用），empty 断言之前就红。
+    // 替身的期望要在发请求之前全部声明（照 Frankfurter 网关测试的纪律），按次序消费
+    Fixture fixture = fixture();
+    // errcode 缺省（响应只有 openid）：按成功处理
+    fixture
+        .server()
+        .expect(requestTo(containsString("/sns/oauth2/access_token")))
+        .andRespond(withSuccess("{\"openid\":\"oX-2\"}", MediaType.APPLICATION_JSON));
+    // errcode 0 但缺 openid、200 但没有正文：都 empty 加 WARN（正文为空时 body() 返回 null）
+    fixture
+        .server()
+        .expect(requestTo(containsString("/sns/oauth2/access_token")))
+        .andRespond(withSuccess("{\"errcode\":0}", MediaType.APPLICATION_JSON));
+    fixture
+        .server()
+        .expect(requestTo(containsString("/sns/oauth2/access_token")))
+        .andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+
+    assertThat(fixture.gateway().exchangeOpenid("wechat-code-5"))
+        .as("errcode 为空按成功")
+        .hasValue("oX-2");
+
+    List<ILoggingEvent> logs;
+    try (TestLogs captured = TestLogs.capturing()) {
+      assertThat(fixture.gateway().exchangeOpenid("wechat-code-6")).isEmpty();
+      assertThat(fixture.gateway().exchangeOpenid("wechat-code-7")).isEmpty();
+      logs = captured.events();
+    }
+
+    assertThat(logs).as("防“空捕获假通过”").isNotEmpty();
+    assertThat(logs)
+        .as("缺 openid 的 WARN 带 errcode=0，空正文的 WARN 带“响应为空”")
+        .anySatisfy(event -> assertThat(TestLogs.textOf(event)).contains("errcode=0"))
+        .anySatisfy(event -> assertThat(TestLogs.textOf(event)).contains("响应为空"));
+    for (String secret : List.of(APP_SECRET, "wechat-code-6", "wechat-code-7")) {
       assertThat(logs)
           .as("日志里没有 %s", secret)
           .allSatisfy(event -> assertThat(TestLogs.textOf(event)).doesNotContain(secret));

@@ -6,6 +6,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +53,8 @@ class WechatAuthStateTest {
   @DisplayName("聚合里只有 state 的散列，state 的原值不出现在任何字段里（BND-U07）")
   void aggregateCarriesOnlyTheHashNotTheState() {
     // BND-U07（需求第 17、18 条；决策 07）：state 是“数据库里只存散列值”的凭据类（照 SessionToken 的先例），
-    // 聚合的任何字段都不持有原值——反射扫一遍全部实例字段核
+    // 聚合的任何字段都不持有原值——反射扫一遍全部实例字段的值核（值转成文字：字节数组用 Arrays.toString，
+    // 其余 String.valueOf，断言里都不含 state 的原值）
     String stateValue = "state-original-value-not-to-be-stored";
     WechatAuthState state = WechatAuthState.issue(UUID.randomUUID(), userId, stateValue, T0);
 
@@ -69,9 +71,11 @@ class WechatAuthStateTest {
       } catch (IllegalAccessException e) {
         throw new IllegalStateException(e);
       }
-      if (value instanceof String text) {
-        assertThat(text).as("字段 %s 不该持有 state 的原值", field.getName()).doesNotContain(stateValue);
-      }
+      String rendered =
+          value instanceof byte[] bytes ? Arrays.toString(bytes) : String.valueOf(value);
+      assertThat(rendered)
+          .as("字段 %s 的值里不该出现 state 的原值", field.getName())
+          .doesNotContain(stateValue);
     }
   }
 

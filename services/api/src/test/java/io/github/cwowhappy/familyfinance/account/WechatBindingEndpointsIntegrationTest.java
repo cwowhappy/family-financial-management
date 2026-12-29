@@ -101,10 +101,10 @@ class WechatBindingEndpointsIntegrationTest extends AbstractIntegrationTest {
     String secondUrl = authorizationUrlOf(second);
     // 替身：地址是本站回调带 code=test-<state>&state=<state>，state 是 43 字符（32 字节 base64url）
     assertThat(firstUrl).startsWith(PUBLIC_BASE_URL + "/api/v1/auth/wechat/callback?code=test-");
-    assertThat(extractParam(firstUrl, "state"))
+    assertThat(BoundWechatAccounts.Authorization.of(firstUrl).state())
         .hasSize(43)
         .matches("[A-Za-z0-9_-]{43}")
-        .isNotEqualTo(extractParam(secondUrl, "state"));
+        .isNotEqualTo(BoundWechatAccounts.Authorization.of(secondUrl).state());
 
     // 乙改成已绑微信后再调：422 ACC_WECHAT_ALREADY_BOUND
     wechatAccounts.bind(yi);
@@ -174,11 +174,17 @@ class WechatBindingEndpointsIntegrationTest extends AbstractIntegrationTest {
     BoundWechatAccounts.Authorization replay = wechatAccounts.start(jia3);
     assertThat(locationOf(wechatAccounts.callback(replay.code(), replay.state())))
         .endsWith("/settings/account?wechat=bound");
+    // 第一次回调时时钟在 T0+10 分（分支②拨过 10 分钟）；拨一分钟再重放——consumed_at
+    // 若被第二次改写会变成 T0+11 分，断言才分辨得出“未改写”
+    TestClock.advance(Duration.ofMinutes(1));
     HttpResponse<String> replayed = wechatAccounts.callback(replay.code(), replay.state());
     assertThat(replayed.statusCode()).isEqualTo(302);
     assertThat(locationOf(replayed)).endsWith("/settings/account?wechat=failed");
-    // ③的第二次没有产生新的审计：甲只有第一次那一行
+    // ③的第二次没有产生新的审计：甲只有第一次那一行；consumed_at 停在第一次回调的时刻
     assertThat(wechatBoundAudits(jia3.userId(), "SUCCESS")).isEqualTo(1);
+    assertThat(queryConsumedAtOf(jia3.userId()))
+        .as("重放没有改写 state 行的消费时刻")
+        .isEqualTo(T0.plus(Duration.ofMinutes(10)));
 
     // ④code 无效：不是 test- 开头，替身换不到 openid（state 也已经用掉——一次性）
     TestAccounts.TestAccount jia4 = testAccounts.create("jia" + TestNames.randomSuffix());
@@ -186,6 +192,10 @@ class WechatBindingEndpointsIntegrationTest extends AbstractIntegrationTest {
     HttpResponse<String> invalidCode = wechatAccounts.callback("invalid-code", invalid.state());
     assertThat(invalidCode.statusCode()).isEqualTo(302);
     assertThat(locationOf(invalidCode)).endsWith("/settings/account?wechat=failed");
+    // 消费在换取 openid 之前（设计 2.2 节）：换不到时 state 行也已经消费掉了，重试要重新发起授权
+    assertThat(queryConsumedAtOf(jia4.userId()))
+        .as("code 无效的回调也把 state 行消费掉")
+        .isEqualTo(T0.plus(Duration.ofMinutes(11)));
 
     // 数据不变：①②④ 的账号没绑上；③ 的账号是第一次（成功的）回调绑上的，第二次没有加东西
     for (TestAccounts.TestAccount account : List.of(jia1, jia2, jia4)) {
@@ -300,6 +310,10 @@ class WechatBindingEndpointsIntegrationTest extends AbstractIntegrationTest {
                 .build());
     assertThat(callback.statusCode()).as("回调 GET 不受同源检查").isEqualTo(302);
     assertThat(locationOf(callback)).endsWith("/settings/account?wechat=failed");
+
+    // 数据不变（修复轮的显式断言）：跨站的请求全被过滤器拦在控制器之前，甲没有 state 行、没有绑上微信
+    assertThat(countStatesOf(jia.userId())).as("跨站的 POST 没有写 state 行").isZero();
+    assertThat(wechatAccounts.me(jia).wechatBound()).as("微信绑定不变").isFalse();
   }
 
   @Test
@@ -443,18 +457,6 @@ class WechatBindingEndpointsIntegrationTest extends AbstractIntegrationTest {
   private String authorizationUrlOf(HttpResponse<String> response) {
     record Url(String authorizationUrl) {}
     return objectMapper.readValue(response.body(), Url.class).authorizationUrl();
-  }
-
-  /** 从授权地址或重定向地址的查询串里取一个参数的值。 */
-  private String extractParam(String url, String name) {
-    String query = java.net.URI.create(url).getRawQuery();
-    for (String pair : query.split("&")) {
-      int eq = pair.indexOf('=');
-      if (pair.substring(0, eq).equals(name)) {
-        return pair.substring(eq + 1);
-      }
-    }
-    throw new IllegalStateException("地址里没有参数 " + name + "：" + url);
   }
 
   /** 回调响应的 Location。 */
