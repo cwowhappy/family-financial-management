@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 6 个，共 16 个（2026-12-29 开工） |
+| 整体进度 | 已完成 7 个，共 16 个（2026-12-29 开工） |
 | 提交的范围 | 分支 `feature/f-005-multi-currency`，从 `main` 的 `dcb8b13` 之后起（`246291c` 是这个 feature 的第一个提交） |
 | PR | |
 
@@ -98,10 +98,21 @@
 ### Task 6
 
 - **执行人**：子代理（实现者一个、评审者一个），控制者独立重跑全量两次、补了一处日志并标注了 F-004 的用例
-- **时间**：2026-12-29 20:25 到 21:15
+- **时间**：2026-12-29 20:25 到 21:05
 - **提交**：`7a3636b`（实现）、`c0bbaf3`（评审后控制者的日志小修）
 - **测试的命令和结果**：实现者按三批先红后绿（审计约束、聚合与编排与接口两批有失败证据；改名联动那批是先实现后核，报告里如实写明），`./gradlew test --tests '*ledger*' --tests '*account*' --tests '*bookkeeping*' --tests '*family*' --tests '*currency*'` 1603 条通过，`./gradlew spotlessApply check` 通过。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check`：1603 条、1603 条，都是 0 失败，结果文件的时间戳（20:57、21:03）确认测试重新执行过，架构规则和领域类的覆盖率门槛都通过
 - **评审结果**：通过，没有修复轮。实现者自作主的两处偏离评审对着架构规则、`JsonConfig`、`GlobalExceptionHandler` 和先例逐条核过，都成立（见下面 ②③）。评审者替控制者排除的几处疑虑：锁的次序是家庭行在前、账本行在后，`LedgerSelectionService` 全类没有账本行的锁，不成环；家庭名和账本名的上限都是 20 个码点，不存在“家庭行已保存、账本改名失败”的半程；`DomainException` 是运行时异常，`TransactionTemplate` 原样重抛，不会被包成别的东西；SET-C01 的“首尾相接”断言对取回次序不敏感，评审者按四种次序和“丢失更新”的实现各推了一遍，能抓到丢失更新、不误报。轻微 4 条：① 补拉失败的 WARN 不带账本的标识，多个账本同时补拉时定位不到（控制者已补，`c0bbaf3`）；② 控制器只设 `consumes`、不设 `produces`，和全库的写法一致，不改；③ 编排的单元测试里事务模板的替身是内联执行的，“补拉在提交之后”的次序在单元层观察不到（集成层的 SET-I06 用到当场补拉的汇率，间接钉住）；④ 偏离 ③ 的两个代价实现者已披露（见下）
 - **和计划不一致的地方及原因**：① `changeSettings` 和 `recordLedgerSettingsChanged` 多收 `ClientInfo`（审计要记客户端的地址，计划“产出的接口”的签名漏了）；② 审计的正文经新增的端口 `account/application/AuditDetailSerializer`（实现 `account/infrastructure/JacksonAuditDetailSerializer`）序列化，不在应用层注入 `ObjectMapper`——架构规则禁止应用层依赖 `tools.jackson..`，照 `IdempotencyGateway`、`JacksonRequestFingerprint` 的先例把 Jackson 留在基础设施层；③ 币种代码的格式检查落在 `LedgerSettingsService` 的第一道检查，不在请求对象的元素上标 `@Pattern`——Spring 把容器元素的约束违例报成带下标的字段（`enabledCurrencies[1]`），SET-I04 要的是 `enabledCurrencies`，统一它的映射要动 `shared/api/GlobalExceptionHandler`（F-005“不动的东西”锁死 `shared`）；代价是契约里 `items` 没有 `pattern`、一次请求里多处违例只报格式这一条；④ 检查的次序定成字典 → 本位币在清单里 → 没有账户在用（计划写的是在用在前、字典在后）；⑤ 事务边界用注入的 `TransactionTemplate` 划、不用 `@Transactional` 加 `afterCommit`（提交后的补拉和事务在同一个方法里，次序一眼可见；`renameFamilyLedger` 标 `@Transactional` 加入调用方的事务）；⑥ `LedgerSettingsException` 加了带明细的构造（`SET_CURRENCY_IN_USE` 的明细要用，Task 3 的类只有不带明细的）；⑦ SET-I11 的契约断言（请求对象恰好只有 `enabledCurrencies`）放在新建的 `LedgerSettingsEndpointsIntegrationTest`，不在 `FamilyEndpointsIntegrationTest`；⑧ SET-U06 的第二次按更正后的用例（v0.2）是“家庭没有账本时抛 `IllegalStateException`”；⑨ SET-I07 两次 `PUT` 之间把 `TestClock` 往前拨一分钟（固定时钟下两条审计同刻、取回次序不稳）；SET-C01 的断言写成对次序不敏感的形状；⑩ 计划列为要改的 `SchemaMatchesDesignMigrationTest` 本身没改，只改了 `expected-columns.csv`（表数、外键、索引都不变）；⑪ 计划里“标注 F-004 用例表的 FAM-I17”由控制者做：F-004 的测试用例升 v0.4，预期格里标注新预期，原有文字保留
 - **派活前后控制者做的文档更正**：用例 SET-U06、SET-I06、SET-I09 三条走不通的场景改掉（用例 v0.2，`7f1e54f`，见“开工前的核对”）
 - **遗留的问题**：① 偏离 ③ 要在设计 2.2 节补一句（币种代码的格式在应用服务核、契约里没有 `pattern`），已确认的设计文本等产品负责人同意再改；② F-004 需求规格补充说明第 28 条“改家庭名称不带动家庭账本的名称”随 F-005 的需求第 7 条作废，同属等产品负责人确认的那批更正
+
+### Task 7
+
+- **执行人**：子代理（实现者一个、评审者一个），控制者独立重跑全量两次并做了四处小修
+- **时间**：2026-12-29 21:07 到 21:50
+- **提交**：`443de23`（实现）、`657b365`（评审后控制者的小修）
+- **测试的命令和结果**：实现者按三批做（第一批两个接口的用例先红：10 条里 6 条是 404；第二批编译错，新的依赖和签名还不存在；第三批 CUR-I09、CUR-I10 依赖 Task 6 的补拉，随实现一起落、没有单独的红），`./gradlew spotlessCheck check` 1623 条通过。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check`：1623 条、1623 条，都是 0 失败，结果文件的时间戳（21:26、21:41）确认测试重新执行过，架构规则和领域类的覆盖率门槛都通过
+- **评审结果**：通过，没有修复轮。重要 1 条：用例 CUR-I05 的前置和期望与 Task 6 落地的补拉窗口矛盾——用例假定启用美元只写入 12-29 一行、查 12-28 会用 12-25 的行顶替，而启用的当场补拉写入今天 −3 到今天的四行（设计 1.3 节第 4 步、5.1 节），查 12-28 会命中当天的行；这是用例的问题，不是这次提交的缺陷，实现者为了对上旧用例直接造了表状态。控制者更正用例（v0.4）：另插的那一行改到补拉窗口之前的 12-20，三次查询改成 12-21、12-31、12-19，三个要点的落点不变；测试跟着改成走设置接口启用（真实的补拉），并加一条“窗口内的 12-28 命中当天的行”的断言（`657b365`）。轻微 6 条：① `AccountListResponse` 的注释没提本位币口径（控制者已补）；② BAL-U02 的夹具比用例少了日元账户 D、合计是 4600.01（控制者已补上 D，5032.01）；③ `AccountResponse.of` 对字典里查不到的小数位会空指针，而不是带说明的异常（实际不可达：字典由迁移预置、账户只能持有启用清单里的币种；接受）；④ `ExchangeRateBasis` 用同名的 `valueOf` 映射内部的 `RateBasis`（将来加取值没跟上是运行时异常，响亮但晚；三个取值被 CUR-I04 到 I06 钉住，接受）；⑤ 负数的信用卡欠款乘真实汇率没有样本（用例没要求，接受）；⑥ 新元这类表外币种启用后补拉失败只记 WARN，没有直接的用例（和设计 5.5 节一致，留给手工验收）。评审核实了几处疑虑：控制器不标 `@Validated` 时参数校验照旧生效（Spring 7 内建方法校验，`GlobalExceptionHandler` 有处理，CUR-I07 四行真实跑绿）；两个新的集成类在 `@BeforeEach` 清整张汇率表不影响别的类（测试串行，读汇率的用例都在自己的前置里写行）；`update` 提前取一次账本，行为不变、查询次数反而少一次。实现者报告里“与任务说明对不上”六条评审逐条裁决，都成立
+- **和计划不一致的地方及原因**：① 汇率查询的编排（判账本可读、核两个币种在启用清单里、取汇率）放在应用层 `ledger/application/LedgerExchangeRateService.query`，控制器只转手——计划和设计 2.3 节写的是控制器直接做，业务规则不该在接口层；设计 2.3 节那句随文档同步更正；② `basis` 用新建的响应枚举 `ledger/application/dto/ExchangeRateBasis`（三个取值），不给 `currency.application.RateBasis` 加 `NONE`（它的注释写明取不到用空值表示，Task 2 的契约）；③ 控制器不标 `@Validated`（现有控制器都不标，Spring 7 对控制器方法的参数内建校验）；④ `convert` 多收本位币的小数位（任务说明的签名漏了，折算要按它舍入）；`update` 里取账本提到方法开头，币种核对和响应共用；⑤ CUR-I05 的用例更正（见评审结果）；⑥ 余额折算的集成用例新建 `bookkeeping/AccountBalanceConversionIntegrationTest`（计划给了两个落点，`AccountEndpointsIntegrationTest` 已逾 1700 行）；⑦ 用例 README 第 3 章给 ACT-I50 补的那一行（3、4 位小数的额度过 DTO、被应用服务的 `ACT_AMOUNT_SCALE_EXCEEDED` 拦）计划没有排进任何任务，由控制者补进 `createWithOverPrecisionAmountsIsRejected`；⑧ 两个新的集成类在 `@BeforeEach` 清整张汇率表（照 `ExchangeRatesMigrationTest` 的做法）；⑨ 第三批没有独立的红；⑩ `AccountResponse.of` 内外各算一次余额（合并要破任务说明定死的签名，纯函数不查库，接受）
+- **派活前后控制者做的文档更正**：CUR-I05 的前置和日期（用例 v0.4，`ae1ef40`）
+- **遗留的问题**：设计 2.3 节“控制器先判、再核、再调”那句要改成编排在应用层（已确认的设计文本，随文档同步任务提给产品负责人）；评审的轻微 ③④⑤⑥ 接受不改
