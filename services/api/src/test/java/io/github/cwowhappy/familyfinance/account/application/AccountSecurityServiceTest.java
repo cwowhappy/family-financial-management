@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.account.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.cwowhappy.familyfinance.account.application.dto.BindPhoneRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.SendPhoneCodeRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.UnbindByPasswordRequest;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
@@ -16,12 +17,14 @@ import io.github.cwowhappy.familyfinance.account.domain.Username;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCode;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodePurpose;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodeRepository;
+import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsSendFailedException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WrongCurrentPasswordException;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.FieldCipher;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -36,10 +39,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * 账号安全的编排（发码、解绑的口令校验）：验证码的散列、发送失败的补偿删行和解绑的口令校验都在落库事务之外 （设计 1.5、1.6 节）。用例是 VC-U05、BND-U04，见
- * test-cases/手机号与验证码.md、绑定与解绑.md。
+ * 账号安全的编排（发码、绑定、解绑的口令校验）：验证码的散列、发送失败的补偿删行和解绑的口令校验都在落库事务之外 （设计 1.5、1.6 节）。用例是
+ * VC-U05、BND-U04、BND-U08，见 test-cases/手机号与验证码.md、绑定与解绑.md。
  *
  * <p>协作者全部用替身，不连数据库（照 {@code PasswordServiceTest} 的写法）：验证码仓储的替身按真实实现的语义做计数和删行，
  * 事务边界的替身只记录收到了什么。审计失败的次序（先记审计、再抛）用编排与替身共用的一张调用次序表钉住。
@@ -145,6 +149,31 @@ class AccountSecurityServiceTest {
     assertThat(userService.removePhoneBindingCalls).isEqualTo(1);
     assertThat(sequence)
         .containsExactly("audit:PHONE_UNBOUND:FAILURE:139****0001", "removePhoneBinding");
+  }
+
+  @Test
+  @DisplayName("绑定撞 phone_blind_index 的唯一约束：违例从落库事务的提交冒出来，编排翻成 PhoneTakenException（BND-U08）")
+  void bindPhoneTranslatesUniqueConstraintViolation() {
+    // BND-U08（需求第 38 条；决策 06；设计 1.6 节）：并发绑同一个号码的兜底约束撞了之后统一翻译，
+    // 不在应用层按约束名甄别（照 AuthService.register 在编排层捕获后抛 UsernameTakenException 的先例）；
+    // 这个分支经接口不可达（BND-C01 钉的是校验层的失败），这里钉翻译本身。
+    // 走真实的编排：发码 → 取码 → 绑定；替身的落库在“提交”时抛违例（和真实路径一致）
+    service.sendPhoneCode(jia.getId(), new SendPhoneCodeRequest("13900000002"), CLIENT);
+    String code = smsGateway.sentCodes.get(0);
+    userService.throwOnApply = new DataIntegrityViolationException("ux_users_phone_blind_index");
+
+    Throwable thrown =
+        assertThatThrownBy(() ->
+                service.bindPhone(jia.getId(), new BindPhoneRequest("13900000002", code), CLIENT))
+            .isInstanceOf(PhoneTakenException.class)
+            .hasMessage("这个手机号已被其它账号使用")
+            .actual();
+
+    // 挂的错误码是 ACC_PHONE_TAKEN（用例原文钉的码）
+    assertThat(((DomainException) thrown).getErrorCode().code()).isEqualTo("ACC_PHONE_TAKEN");
+
+    // 落库被调到了（违例从它的提交冒出来），验证码行还没被消费（替身的落库不真消费）
+    assertThat(userService.sequence).contains("applyPhoneBinding");
   }
 
   /** 盲索引的替身：固定前缀加规范形式，恒等可查。 */
@@ -318,6 +347,9 @@ class AccountSecurityServiceTest {
 
     private int removePhoneBindingCalls;
 
+    /** 打开之后 {@code applyPhoneBinding} 往上抛唯一约束的违例：模拟违例从事务的提交冒出来（BND-U08）。 */
+    private DataIntegrityViolationException throwOnApply;
+
     StubUserService(List<String> sequence, StubVerificationCodeRepository codes) {
       super(null, null, null, null, null, codes);
       this.sequence = sequence;
@@ -347,6 +379,9 @@ class AccountSecurityServiceTest {
         ClientInfo client,
         Instant now) {
       sequence.add("applyPhoneBinding");
+      if (throwOnApply != null) {
+        throw throwOnApply;
+      }
       return new UserResponse(userId, "yi", "昵称", false, now, phone.value(), now, false);
     }
 

@@ -272,6 +272,8 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(ErrorResponseAssert.codeOf(rejected, objectMapper))
         .isEqualTo("ACC_WRONG_CURRENT_PASSWORD");
     assertThat(phoneUnboundAudits(yi.userId(), "FAILURE")).isEqualTo(1);
+    // 失败行的对象是这个账号号码的掩码（照 BND-I07 的 PHONE_BOUND 行的写法）
+    assertThat(phoneUnboundTarget(yi.userId(), "FAILURE")).isEqualTo("139****0001");
     assertThat(phoneUnboundAudits(yi.userId(), "SUCCESS")).isZero();
 
     // 乙造出来时发过一次码（60 秒窗口按手机号计），重绑同一个号码要先拨过窗口
@@ -588,9 +590,15 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
             jia.userId().toString());
     String ciphertext = (String) row.get("phone_ciphertext");
     assertThat(ciphertext).doesNotContain("13900000002");
+    // 列值是“版本:初始向量:密文”三段（用例原文）：版本是十进制数字，两段各是标准 Base64、非空
+    assertThat(ciphertext)
+        .as("列值是“版本:初始向量:密文”三段")
+        .matches("^[0-9]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$");
     assertThat(fieldCipher.decrypt(ciphertext)).isEqualTo("+8613900000002");
     assertThat((String) row.get("phone_blind_index"))
-        .isEqualTo(fieldCipher.blindIndex("+8613900000002"));
+        .isEqualTo(fieldCipher.blindIndex("+8613900000002"))
+        .as("64 个小写十六进制字符（HMAC-SHA256）")
+        .matches("^[0-9a-f]{64}$");
     assertThat(row.get("phone_bound_at")).as("绑定时刻有值").isNotNull();
   }
 
@@ -714,6 +722,15 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
                 ? null
                 : rs.getObject("consumed_at", java.time.OffsetDateTime.class).toInstant(),
         codeRowId.toString());
+  }
+
+  /** 某用户 PHONE_UNBOUND 审计的对象（掩码的号码）。 */
+  private String phoneUnboundTarget(UUID userId, String result) {
+    return jdbcTemplate.queryForObject(
+        "SELECT target FROM audit_logs WHERE user_id = ?::uuid AND action = 'PHONE_UNBOUND' AND result = ?",
+        String.class,
+        userId.toString(),
+        result);
   }
 
   /** 某用户的 PHONE_UNBOUND 审计行数。 */

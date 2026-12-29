@@ -43,14 +43,9 @@ class UserRepositoryImpl implements UserRepository {
     return transactions.execute(status -> {
       if (user.isNew()) {
         entityManager.persist(user);
-      } else {
-        entityManager.merge(user);
+        return user;
       }
-      // 写出（flush）放在 save 的调用点：撞唯一约束（用户名、手机号的盲索引、微信的标识）的违例在调用处
-      // 冒出来，落库的应用服务才接得住、翻译成业务异常（设计 1.6 节的并发兜底；违例若拖到提交才冒，
-      // 同一个方法里紧跟在保存之后的捕获就够不着了）。同一个事务里提前写出不影响原子性，之后的失败照旧整体回滚。
-      entityManager.flush();
-      return user;
+      return entityManager.merge(user);
     });
   }
 

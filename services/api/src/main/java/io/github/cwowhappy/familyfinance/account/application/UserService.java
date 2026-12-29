@@ -10,7 +10,6 @@ import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
 import io.github.cwowhappy.familyfinance.account.domain.Username;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCode;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodeRepository;
-import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeInvalidException;
 import io.github.cwowhappy.familyfinance.ledger.application.LedgerService;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
@@ -19,7 +18,6 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -235,9 +233,9 @@ public class UserService {
    * 绑定手机号的落库事务（F-006 设计 1.6 节）：原子消费验证码（0 行说明刚被别人用掉或已过期，整体回滚）、 改聚合、审计“绑定手机号”，三步在同一个事务里。
    *
    * <p>验证码的校验（{@code matches}）、失败计数和散列都在 {@code AccountSecurityService} 里、事务之外独立提交，
-   * 这里只接收结果。并发绑同一个号码撞盲索引列唯一约束的兜底： 违例翻译成 {@link PhoneTakenException}，不在应用层按约束名甄别（照 {@code
-   * AuthService.register} 捕获后抛 {@code UsernameTakenException} 的先例：同一事务里其它写入若因程序缺陷撞了别的约束，也会被翻成
-   * “手机号已被其它账号使用”，但那些插入没有用户可控的输入，触发只可能是缺陷本身）。
+   * 这里只接收结果。并发绑同一个号码撞盲索引列唯一约束时，违例从这里的提交冒出来，由调用方 {@code AccountSecurityService.bindPhone} 翻译成 {@code
+   * PhoneTakenException}——不在应用层按约束名甄别（照 {@code AuthService.register}
+   * 的先例：同一事务里其它写入若因程序缺陷撞了别的约束，也会被翻成“手机号已被其它账号使用”， 但那些插入没有用户可控的输入，触发只可能是缺陷本身）。
    *
    * @param userId 绑定的用户
    * @param phone 已经按 E.164 规范化的手机号
@@ -264,16 +262,7 @@ public class UserService {
       throw new VerificationCodeInvalidException();
     }
     user.bindPhone(phone, blindIndex, now);
-    User saved;
-    try {
-      saved = users.save(user);
-    } catch (DataIntegrityViolationException e) {
-      // 唯一约束兜底：并发绑同一个手机号，恰好一个成功，另一个走到这里（BND-U08）。
-      // 已知的取舍（照注册并发的注释口径）：不在应用层按约束名甄别——那要引用 Hibernate 或驱动的
-      // 类型，违反分层规则；同一事务里其它写入若因程序缺陷撞了别的约束，也会被翻成
-      // “手机号已被其它账号使用”，但那些插入没有用户可控的输入，触发只可能是缺陷本身。
-      throw new PhoneTakenException();
-    }
+    User saved = users.save(user);
     auditLogs.recordPhoneBound(userId, phone.masked(), client, now);
     return toResponse(saved);
   }

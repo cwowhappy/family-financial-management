@@ -37,6 +37,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -162,6 +163,9 @@ public class AccountSecurityService {
    * 取这个号码、这个用途最近一条可用的验证码行（没有就是作废或过期， BND-I11 的第 6 次）→ 校验（散列用恒定时间的比较；不对则 {@code recordFailedAttempt}
    * 独立提交——它自己包事务模板， 不随落库事务回滚——“错 5 次作废”成立的前提）→ 落库事务 {@code UserService.applyPhoneBinding}。
    *
+   * <p>落库撞 {@code ux_users_phone_blind_index} 唯一约束的违例从 {@code UserService.applyPhoneBinding}
+   * 的提交冒出来，在这里翻译成 {@link PhoneTakenException}（BND-U08 钉住）。
+   *
    * @param userId 绑定的用户
    * @param request 要绑定的手机号和收到的验证码
    * @param client 发起请求的客户端
@@ -189,7 +193,16 @@ public class AccountSecurityService {
       verificationCodes.recordFailedAttempt(issued.getId(), now);
       throw new VerificationCodeInvalidException();
     }
-    return userService.applyPhoneBinding(userId, phone, blindIndex, issued.getId(), client, now);
+    try {
+      return userService.applyPhoneBinding(userId, phone, blindIndex, issued.getId(), client, now);
+    } catch (DataIntegrityViolationException e) {
+      // 唯一约束兜底：并发绑同一个手机号，恰好一个成功，另一个走到这里（BND-U08）。
+      // 已知的取舍（照注册并发的注释口径，先例是 AuthService.register 捕获后抛 UsernameTakenException）：
+      // 不在应用层按约束名甄别——那要引用 Hibernate 或驱动的类型，违反分层规则；同一事务里其它写入
+      // 若因程序缺陷撞了别的约束，也会被翻成“手机号已被其它账号使用”，但那些插入没有用户可控的输入，
+      // 触发只可能是缺陷本身。
+      throw new PhoneTakenException();
+    }
   }
 
   /**

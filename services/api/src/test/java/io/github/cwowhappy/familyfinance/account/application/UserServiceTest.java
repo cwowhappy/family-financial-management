@@ -1,7 +1,6 @@
 package io.github.cwowhappy.familyfinance.account.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.account.domain.AuditAction;
@@ -15,7 +14,6 @@ import io.github.cwowhappy.familyfinance.account.domain.Username;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCode;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodePurpose;
 import io.github.cwowhappy.familyfinance.account.domain.VerificationCodeRepository;
-import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
 import io.github.cwowhappy.familyfinance.account.infrastructure.JacksonAuditDetailSerializer;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
@@ -33,15 +31,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * {@code UserService} 的落库方法（绑定的落库事务）和两个用户映射（“本人”填完整号码、“看别人”不填）。 用例是 BND-U08 的手机号那一半、ENC-U09，见
- * test-cases/绑定与解绑.md、加密与盲索引.md。
+ * {@code UserService} 的落库方法（绑定的落库事务）和两个用户映射（“本人”填完整号码、“看别人”不填）。 用例是 ENC-U09，见 test-cases/加密与盲索引.md。
  *
- * <p>仓储替身按真实实现的行为实现：保存按用例的开关抛唯一约束的违例（照注册并发同名用户的既有做法，违例翻译成业务异常的先例是 {@code
- * AuthService.register}）。审计替身把落库的审计行记下来。
+ * <p>仓储替身按真实实现的行为实现。审计替身把落库的审计行记下来。
  */
 class UserServiceTest {
 
@@ -84,31 +79,7 @@ class UserServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "绑定的落库撞 phone_blind_index 的唯一约束：DataIntegrityViolationException 翻成 PhoneTakenException（BND-U08）")
-  void applyPhoneBindingTranslatesUniqueConstraintViolation() {
-    // BND-U08（需求第 38 条；决策 06；设计 1.6 节）：并发绑同一个号码的兜底约束撞了之后统一翻译，
-    // 不在应用层按约束名甄别（照 AuthService.register 捕获后抛 UsernameTakenException 的先例）；
-    // 这个分支经接口不可达（BND-C01 钉的是校验层的失败），这里钉翻译本身
-    users.throwOnSave = new DataIntegrityViolationException("ux_users_phone_blind_index");
-    codes.consumeAnswer = 1;
-
-    assertThatThrownBy(() ->
-            service.applyPhoneBinding(
-                yi.getId(),
-                PhoneNumber.of("13900000002"),
-                "盲索引-0002",
-                UUID.randomUUID(),
-                CLIENT,
-                T0))
-        .isInstanceOf(PhoneTakenException.class);
-
-    // 约束撞了就是绑定没成：没有“绑定成功”的审计行
-    assertThat(auditLogs.saved).isEmpty();
-  }
-
-  @Test
-  @DisplayName("绑定的落库顺利时：消费验证码、改聚合、审计 PHONE_BOUND，返回“本人”的映射（BND-U08 的对照）")
+  @DisplayName("绑定的落库顺利时：消费验证码、改聚合、审计 PHONE_BOUND，返回“本人”的映射")
   void applyPhoneBindingHappyPathBindsAndAudits() {
     codes.consumeAnswer = 1;
 
@@ -154,8 +125,6 @@ class UserServiceTest {
 
     private final Map<UUID, User> byId = new HashMap<>();
 
-    private DataIntegrityViolationException throwOnSave;
-
     void put(User user) {
       byUsername.put(user.getUsername().value(), user);
       byId.put(user.getId(), user);
@@ -163,9 +132,6 @@ class UserServiceTest {
 
     @Override
     public User save(User user) {
-      if (throwOnSave != null) {
-        throw throwOnSave;
-      }
       put(user);
       return user;
     }

@@ -44,7 +44,7 @@ class UsersPhoneWechatConstraintsTest extends AbstractIntegrationTest {
   @BeforeEach
   void clearPhoneBindings() {
     jdbcTemplate.update(
-        "UPDATE users SET phone_ciphertext = NULL, phone_blind_index = NULL"
+        "UPDATE users SET phone_ciphertext = NULL, phone_blind_index = NULL, phone_bound_at = NULL"
             + " WHERE phone_blind_index IS NOT NULL");
   }
 
