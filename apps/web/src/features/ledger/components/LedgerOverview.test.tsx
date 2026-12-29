@@ -194,10 +194,11 @@ describe("账本概览（WEB-U01、WEB-U02）", () => {
 });
 
 /**
- * 首页的折算余额与未折算的注明（F-005 WEB-U65）：A（人民币）和 C（美元）的
- * 余额旁有折算的本位币金额，只有 C 带折算日期（账户币种不是本位币才带）；
- * F（新加坡元）没有汇率数据，只显示账户币种的余额；两项合计的标题带本位币，
- * 下方注明未折算的账户。
+ * 首页的折算余额与未折算的注明（F-005 WEB-U65，用例 v0.6）：只有外币账户的
+ * 余额旁显示折算的本位币金额——C（美元）有 ≈ 和折算日期；A 是本位币账户，
+ * 接口给的 baseBalance 也不显示（需求第 45、51 条）；F（新加坡元）没有汇率
+ * 数据，只显示账户币种的余额；两项合计的标题带本位币，下方注明未折算的
+ * 账户。
  */
 describe("账本概览的折算余额与合计（F-005 WEB-U65）", () => {
   const ACCOUNT_F_ID = "0197bd5e-7b1c-7eee-9c46-3e9c1a2b3c53";
@@ -237,7 +238,7 @@ describe("账本概览的折算余额与合计（F-005 WEB-U65）", () => {
     ];
   }
 
-  it("A、C 的余额旁显示折算金额，只有 C 带折算日期，F 没有折算（WEB-U65）", () => {
+  it("只有外币账户的余额旁显示折算金额，A（本位币）不显示，C 带折算日期，F 没有折算（WEB-U65）", () => {
     renderOverview(
       <LedgerOverview
         accounts={anAccountListResponse(theAccounts(), {
@@ -250,10 +251,11 @@ describe("账本概览的折算余额与合计（F-005 WEB-U65）", () => {
       />,
     );
 
-    // A、C 的余额旁有折算的本位币金额（页面上各只有一份，可全局取）
-    expect(screen.getByText("≈ 900.00")).toBeInTheDocument();
+    // 只有外币账户的余额旁有折算的本位币金额（≈ 3,700.01 页面上只有一份）
     expect(screen.getByText("≈ 3,700.01")).toBeInTheDocument();
-    // 折算日期只在账户币种不是本位币时显示：C（美元）有，A（人民币）没有
+    // A 是本位币账户：接口给了 baseBalance 也不显示折算行（需求第 45、51 条）
+    expect(screen.queryByText("≈ 900.00")).not.toBeInTheDocument();
+    // 折算日期只在外币账户的折算行里：C（美元）有，A（人民币）没有
     expect(screen.getByText("按 2026-12-28 的汇率")).toBeInTheDocument();
     expect(screen.queryByText("按 2026-12-30 的汇率")).not.toBeInTheDocument();
     // F 没有汇率数据：只显示账户币种的余额（100.00 是它独有的数），没有任何折算内容

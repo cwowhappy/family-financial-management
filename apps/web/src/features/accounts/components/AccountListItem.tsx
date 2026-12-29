@@ -27,10 +27,13 @@ function amountOf(value: string | null): string {
 }
 
 /**
- * 现金账户的余额（WEB-U02、WEB-U65）：为负时标红。`baseBalance` 非空时余额
- * 旁边显示折算的本位币金额（“≈ 3,700.01”，小数位按本位币）；折算日期只在
- * 账户币种不是本位币时显示（`baseBalanceAsOf` 原样，GR-16 的口径）；
- * `baseBalance` 为空（没有汇率数据）就不显示任何折算内容。
+ * 现金账户的余额（WEB-U02、WEB-U65，用例 v0.6）：为负时标红。折算的本位币
+ * 金额（“≈ 3,700.01”，小数位按本位币）和折算日期（“按 {baseBalanceAsOf}
+ * 的汇率”，GR-16 的口径）都只给外币账户——需求第 45 条和设计 4.7 都把折算
+ * 金额限定在“外币账户”，接口对本位币账户也返回 `baseBalance`（等于余额、
+ * 日期是当天），显示出来只是和余额重复的新内容（需求第 51 条：只启用人民币
+ * 的账本首页和现在完全一样）；`baseBalance` 为空（没有汇率数据）同样不显示
+ * 任何折算内容。
  */
 function cashAmountOf(
   account: AccountResponse,
@@ -44,7 +47,7 @@ function cashAmountOf(
   return (
     <Flex wrap="wrap" gap={8} align="center" justify="flex-end">
       {amount}
-      {account.baseBalance !== null && (
+      {account.currency !== baseCurrency && account.baseBalance !== null && (
         <Typography.Text type="secondary">
           ≈{" "}
           {formatAmount(account.baseBalance, {
@@ -52,8 +55,8 @@ function cashAmountOf(
           })}
         </Typography.Text>
       )}
-      {account.baseBalance !== null &&
-        account.currency !== baseCurrency &&
+      {account.currency !== baseCurrency &&
+        account.baseBalance !== null &&
         account.baseBalanceAsOf !== null && (
           <Typography.Text type="secondary">
             按 {account.baseBalanceAsOf} 的汇率
@@ -90,7 +93,7 @@ export function AccountListItem({
   actions,
 }: {
   account: AccountResponse;
-  /** 账本的本位币：折算金额的小数位和“要不要折算日期”的判定用。 */
+  /** 账本的本位币：折算金额的小数位和“是不是外币账户”的判定用。 */
   baseCurrency: string;
   actions?: ReactNode;
 }) {

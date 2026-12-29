@@ -1250,6 +1250,10 @@ describe("详情的折算逐行与损益行的关联转账（F-005 WEB-U61）", 
       "href",
       `/transactions/${TXN_X_ID}`,
     );
+    // 金额不带收支的正负号和颜色（中性，和列表同一条流水一致，WEB-U60 的口径）
+    const amount = detail.getByText("0.01", { exact: true });
+    expect(amount.textContent).toBe("0.01");
+    expect(amount).not.toHaveClass("ant-typography-success");
     // 没有编辑入口（Task 10 做的隐藏，这里核一遍仍在）
     expect(screen.queryByText("编辑流水")).not.toBeInTheDocument();
     expect(

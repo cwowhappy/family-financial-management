@@ -51,7 +51,7 @@ describe("账户行的折算余额（F-005 WEB-U65）", () => {
     expect(screen.getByText("按 2026-12-28 的汇率")).toBeInTheDocument();
   });
 
-  it("账户币种是本位币时只显示折算金额，不带折算日期（WEB-U65）", () => {
+  it("本位币账户不显示折算行，即使接口给了 baseBalance（WEB-U65）", () => {
     renderItem(
       <AccountListItem
         account={anAccount({
@@ -64,8 +64,12 @@ describe("账户行的折算余额（F-005 WEB-U65）", () => {
       />,
     );
 
-    expect(screen.getByText("≈ 900.00")).toBeInTheDocument();
+    // 余额照常显示；折算金额和折算日期都只给外币账户（需求第 45、51 条：
+    // 接口对本位币账户也返回 baseBalance，显示出来就是和余额重复的新内容）
+    expect(screen.getByText("900.00")).toBeInTheDocument();
+    expect(screen.queryByText("≈ 900.00")).not.toBeInTheDocument();
     expect(screen.queryByText("按 2026-12-30 的汇率")).not.toBeInTheDocument();
+    expect(screen.queryByText(/≈/)).not.toBeInTheDocument();
   });
 
   it("baseBalance 为空（没有汇率数据）时不显示任何折算内容（WEB-U65）", () => {

@@ -195,7 +195,15 @@ export function TransactionDetail({
           {
             key: "amount",
             label: "金额",
-            children: <TransactionAmount transaction={transaction} />,
+            children: (
+              // 损益行的金额走中性（和列表同一条流水一致，WEB-U60）；小数位
+              // 按本位币（同币种行币种即本位币，和列表的口径一致）
+              <TransactionAmount
+                transaction={transaction}
+                sign={isGainLoss ? "neutral" : undefined}
+                decimals={decimalsOf(baseCurrency)}
+              />
+            ),
           },
         ]),
     ...(isCrossCurrencyTransfer

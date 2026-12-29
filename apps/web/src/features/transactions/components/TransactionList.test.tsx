@@ -538,7 +538,7 @@ describe("流水列表只启用人民币时没有多币种内容（F-005 WEB-U67
     vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
   });
 
-  it("同币种、无实扣的流水行没有 USD、≈、未折算、（CNY）的字样（WEB-U67）", () => {
+  it("同币种、无实扣的流水行没有折算的两行，也没有 USD、≈、未折算、（CNY）的字样（WEB-U67）", () => {
     renderList(
       <TransactionList
         baseCurrency="CNY"
@@ -549,6 +549,12 @@ describe("流水列表只启用人民币时没有多币种内容（F-005 WEB-U67
       />,
     );
 
+    // 金额本体只出现一次（外币行的两行若误触发，会多出 "12.50" 和折算行）
+    expect(screen.getAllByText("-12.50")).toHaveLength(1);
+    // 折算的第一行对本位币不带后缀、就是 "12.50" 本身——精确匹配钉住它不出现
+    expect(
+      screen.queryByText("12.50", { exact: true }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText(/USD/)).not.toBeInTheDocument();
     expect(screen.queryByText(/≈/)).not.toBeInTheDocument();
     expect(screen.queryByText(/未折算/)).not.toBeInTheDocument();
