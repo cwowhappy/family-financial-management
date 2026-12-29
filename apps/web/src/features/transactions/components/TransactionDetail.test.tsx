@@ -814,6 +814,8 @@ describe("编辑表单的汇率（F-005 WEB-U62）", () => {
     stubRates([
       ["2026-12-29", "USD", "CNY", aRate("2026-12-29", "7.2")],
       ["2026-12-24", "USD", "CNY", aRate("2026-12-24", "7.005")],
+      // 评审轻微 2 的替身：手动来源的行改到取不到汇率的日期
+      ["2026-12-23", "USD", "CNY", "NONE"],
     ]);
   });
 
@@ -963,6 +965,103 @@ describe("编辑表单的汇率（F-005 WEB-U62）", () => {
     expect(body.exchangeRate).toBe("7.3");
     expect("restoreAutoRate" in body).toBe(false);
     expect("settledAmount" in body).toBe(false);
+  });
+
+  // 评审重要 1：先手改汇率再点“恢复”，之后的改日期要按新日期重取——恢复
+  // 的点击要把“用户改过”的标记一并复位，否则重取被 rateEdited 拦住
+  it("先手改汇率再点恢复、之后改日期：汇率框按新日期刷新、实扣回默认值，正文带 restoreAutoRate 且不带两键（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateTransaction).mockResolvedValue(aTransaction());
+    renderFxDetail(theManualUsdTransaction());
+
+    await user.clear(screen.getByLabelText("汇率"));
+    await user.type(screen.getByLabelText("汇率"), "7.3");
+    await user.click(screen.getByRole("button", { name: "恢复自动汇率" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("720.00"),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-24");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.005"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("700.50"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(updateTransaction).mock.calls[0][2];
+    expect(body.restoreAutoRate).toBe(true);
+    expect("exchangeRate" in body).toBe(false);
+    expect("settledAmount" in body).toBe(false);
+  });
+
+  // 评审轻微 1：挂载守卫不能连带挡住“日期改回原值”的重填
+  it("自动来源的一笔把日期改走再改回原值：两个输入框重新填上（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    renderFxDetail(
+      aTransaction({
+        id: TXN_ID,
+        amount: "100.00",
+        currency: "USD",
+        exchangeRate: "7.2",
+        exchangeRateSource: "AUTO",
+        settledAmount: "720.00",
+        baseAmount: "720.00",
+        transactionDate: "2026-12-29",
+      }),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-24");
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.005"),
+    );
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-29");
+    await waitFor(() =>
+      expect(screen.getByLabelText("汇率")).toHaveValue("7.2"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("实际扣款金额")).toHaveValue("720.00"),
+    );
+  });
+
+  // 评审轻微 2：手动来源的行汇率已经手填，改日期取不到自动汇率时那句提示
+  // 是噪音——不提示，汇率和实扣保持手填值、折算照常重算
+  it("手动来源的行改日期到取不到汇率的日期：不出自动汇率的提示（WEB-U62）", async () => {
+    const user = userEvent.setup();
+    renderFxDetail(theManualUsdTransaction());
+
+    await user.clear(screen.getByLabelText("交易日期"));
+    await user.type(screen.getByLabelText("交易日期"), "2026-12-23");
+    // 等取数的调用真的发出去、响应落定（NONE），再看提示不出现
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(apiClient.get)
+          .mock.calls.map(([path]) => String(path))
+          .some((path) => path.includes("date=2026-12-23")),
+      ).toBe(true),
+    );
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(
+      screen.queryByText("取不到这一天的自动汇率，可以手动填写或稍后重试"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("汇率")).toHaveValue("7.25");
+    expect(screen.getByLabelText("实际扣款金额")).toHaveValue("725.00");
+    expect(screen.getByText("折算金额 725.00")).toBeInTheDocument();
   });
 });
 

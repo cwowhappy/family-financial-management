@@ -1,6 +1,7 @@
 "use client";
 
 import { Alert, Button, Flex, Form, Input, Select, Tag } from "antd";
+import Decimal from "decimal.js";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import styles from "@/components/form.module.css";
@@ -105,6 +106,9 @@ export function TransactionForm({
   // 用户在汇率、实扣的输入框里改过（只在用户改过时正文才带这两个键）
   const [rateEdited, setRateEdited] = useState(false);
   const [settledEdited, setSettledEdited] = useState(false);
+  // 交易日期被改过：挂载那次取数（原始日期）不覆盖预填，改过日期之后的每次
+  // 重取都刷输入框——改回原值时也一样刷（评审轻微 1）
+  const [dateEdited, setDateEdited] = useState(false);
   // 币种的名称和小数位来自清单的缓存（F-005 设计 4.10）
   useCurrencies();
 
@@ -232,8 +236,8 @@ export function TransactionForm({
       : null;
 
   // 按日期重取的自动汇率到手时刷新输入框：自动来源（或正在恢复）且用户没改
-  // 过汇率的行才覆盖；挂载时的原始日期不覆盖（保持这一笔的预填），改了日期
-  // 才刷（WEB-U62）
+  // 过汇率的行才覆盖；挂载时原始日期的那次取数不覆盖（保持这一笔的预填），
+  // 改了日期才刷——改回原值时也刷（WEB-U62、评审轻微 1）
   useEffect(() => {
     if (!isForeignSpend || ac === undefined) {
       return;
@@ -248,7 +252,11 @@ export function TransactionForm({
     if (!data || data.basis === "NONE" || !data.rate) {
       return;
     }
-    if (!restoring && data.requestedDate === transaction.transactionDate) {
+    if (
+      !restoring &&
+      !dateEdited &&
+      data.requestedDate === transaction.transactionDate
+    ) {
       return;
     }
     form.setFieldValue("exchangeRate", plainAmount(data.rate));
@@ -263,6 +271,7 @@ export function TransactionForm({
     ac,
     rateEdited,
     restoring,
+    dateEdited,
     watchedAmount,
     transaction.exchangeRateSource,
     transaction.transactionDate,
@@ -277,7 +286,23 @@ export function TransactionForm({
           base,
         )
       : null;
-  const cannotSaveWithoutRate = isSameNonBase && baseConverted === null;
+  // 需求第 26 条的禁用只留给“取不到汇率”：金额本身没填好时保存会被金额的
+  // 校验拦下，不抢在它前面把按钮禁掉（禁用的原因让用户看得懂，评审轻微 3
+  // 的收窄口径）
+  const amountIsParsable = (() => {
+    if (!watchedAmount) {
+      return false;
+    }
+    let parsed: Decimal;
+    try {
+      parsed = new Decimal(watchedAmount);
+    } catch {
+      return false;
+    }
+    return parsed.isFinite() && parsed.gt(0);
+  })();
+  const cannotSaveWithoutRate =
+    isSameNonBase && amountIsParsable && baseConverted === null;
 
   /** 币种对变了（换账户、换币种）：旧币种对的汇率和实扣没有意义，清空让服务端重新解析。 */
   const resetRateFields = () => {
@@ -288,9 +313,13 @@ export function TransactionForm({
     setRestoring(false);
   };
 
-  /** 恢复自动汇率（需求第 27 条）：汇率框按交易日期重新带出、实扣回默认值。 */
+  /** 恢复自动汇率（需求第 27 条）：汇率框按交易日期重新带出、实扣回默认值。
+   *  先手改过汇率/实扣的行也回到“自动”的口径——不复位的话，改日期后的重取
+   *  会被“用户改过”拦住（评审重要 1）。 */
   const restoreAutoRate = () => {
     setRestoring(true);
+    setRateEdited(false);
+    setSettledEdited(false);
     // useExchangeRate 已经在查当前日期的汇率，直接用它
     const data = fxQueryResult.data;
     if (data && data.basis !== "NONE" && data.rate && ac !== undefined) {
@@ -411,15 +440,17 @@ export function TransactionForm({
             }
           }
           // 改交易日期：自动来源（或正在恢复）的行按新日期重取——数据到手前
-          // 先清掉旧的汇率和实扣；手动来源的行保持不变、只重算折算（WEB-U62）
-          if (
-            !isTransfer &&
-            changed.transactionDate !== undefined &&
-            (restoring || transaction.exchangeRateSource === "AUTO") &&
-            !rateEdited
-          ) {
-            form.setFieldValue("exchangeRate", undefined);
-            form.setFieldValue("settledAmount", undefined);
+          // 先清掉旧的汇率和实扣；手动来源的行保持不变、只重算折算（WEB-U62）。
+          // 日期改过之后挂载守卫不再适用（改回原值也要刷，评审轻微 1）
+          if (!isTransfer && changed.transactionDate !== undefined) {
+            setDateEdited(true);
+            if (
+              (restoring || transaction.exchangeRateSource === "AUTO") &&
+              !rateEdited
+            ) {
+              form.setFieldValue("exchangeRate", undefined);
+              form.setFieldValue("settledAmount", undefined);
+            }
           }
           // 改了金额：实扣的默认值跟着折算变（外币消费的行）
           if (
@@ -542,13 +573,17 @@ export function TransactionForm({
             )}
           </>
         )}
-        {/* 外币消费（F-005 设计 4.5）：汇率旁标来源，手动来源有“恢复自动汇率” */}
+        {/* 外币消费（F-005 设计 4.5）：汇率旁标来源，手动来源有“恢复自动汇率”。
+            取不到自动汇率（NONE 或请求失败）的提示只给需要自动值的行（恢复中
+            或自动来源）——手动来源的行汇率已经手填，这句提示是噪音（评审
+            轻微 2 的收窄口径） */}
         {isForeignSpend && ac !== undefined && (
           <>
-            {(fxQueryResult.data?.basis === "NONE" ||
-              fxQueryResult.isError) && (
-              <Alert type="warning" showIcon title={NO_RATE_MESSAGE} />
-            )}
+            {(restoring || transaction.exchangeRateSource === "AUTO") &&
+              (fxQueryResult.data?.basis === "NONE" ||
+                fxQueryResult.isError) && (
+                <Alert type="warning" showIcon title={NO_RATE_MESSAGE} />
+              )}
             <Form.Item
               name="exchangeRate"
               label="汇率"
@@ -561,11 +596,17 @@ export function TransactionForm({
             >
               <Input
                 placeholder="按交易日期自动带出，可手填"
+                aria-describedby="exchange-rate-source"
                 suffix={
                   <Flex align="center" gap={4}>
-                    <Tag>{rateTagLabel}</Tag>
-                    {/* 恢复按钮只在手动来源时有；正在恢复期间藏起来（不卸载
-                        ——antd 的 Input 动态增删 suffix 会换掉输入框的 DOM） */}
+                    {/* 来源 Tag 挂着无障碍描述的锚点（aria-describedby 指向
+                        它，读屏器念得出“自动/手动”） */}
+                    <Tag id="exchange-rate-source">{rateTagLabel}</Tag>
+                    {/* 恢复按钮只在手动来源时挂载；正在恢复期间藏起来。
+                        suffix 属性本身不切换，内部子元素的条件挂载不换输入框
+                        的节点，是安全的——要避免的是把 suffix/prefix 属性在
+                        “有元素”和“没有”之间切换，那才会换掉输入框的 DOM
+                        结构（打到一半丢焦点、丢输入） */}
                     {sourceIsManual && (
                       <Button
                         size="small"

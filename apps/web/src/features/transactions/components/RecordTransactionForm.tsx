@@ -266,7 +266,23 @@ export function RecordTransactionForm({
         base,
       )
     : null;
-  const cannotSaveWithoutRate = isSameNonBase && baseConverted === null;
+  // 需求第 26 条的禁用只留给“取不到汇率”：金额本身没填好时保存会被金额的
+  // 校验拦下，不抢在它前面把按钮禁掉（禁用的原因让用户看得懂，评审轻微 3
+  // 的收窄口径）
+  const amountIsParsable = (() => {
+    if (!watchedAmount) {
+      return false;
+    }
+    let parsed: Decimal;
+    try {
+      parsed = new Decimal(watchedAmount);
+    } catch {
+      return false;
+    }
+    return parsed.isFinite() && parsed.gt(0);
+  })();
+  const cannotSaveWithoutRate =
+    isSameNonBase && amountIsParsable && baseConverted === null;
 
   /** 币种对变了（换账户、换币种、改日期）：汇率和实扣清空、来源回“自动”。 */
   const resetRateFields = () => {
@@ -453,8 +469,10 @@ export function RecordTransactionForm({
             >
               <Input
                 placeholder="按交易日期自动带出，可手填"
+                aria-describedby="exchange-rate-source"
                 suffix={
                   <Tag
+                    id="exchange-rate-source"
                     style={
                       rateSource === null ? { display: "none" } : undefined
                     }

@@ -863,26 +863,14 @@ describe("记一笔的币种下拉（F-005 WEB-U53）", () => {
     clock.today = "2026-12-28";
   });
 
+  // 正文“四个键都不带”的断言在本组最后一条（和这条只差一次提交，不留两份）
   it("账本只启用人民币时没有“币种”这一项，行为和现在一样（WEB-U53、需求第 51 条）", async () => {
-    const user = userEvent.setup();
     renderForm(theForm());
     await waitCurrenciesLoaded();
 
     expect(screen.queryByLabelText("币种")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("汇率")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("实际扣款金额")).not.toBeInTheDocument();
-
-    await fillValidExpenseAndSubmit(user);
-    await waitFor(() => expect(recordTransaction).toHaveBeenCalledTimes(1));
-    const body = vi.mocked(recordTransaction).mock.calls[0][1];
-    for (const key of [
-      "currency",
-      "exchangeRate",
-      "settledAmount",
-      "recordFee",
-    ]) {
-      expect(key in body).toBe(false);
-    }
   });
 
   it("启用 [CNY,USD,EUR] 时有“币种”下拉、默认是所选账户的币种、选项恰好三个（WEB-U53）", async () => {
