@@ -69,7 +69,7 @@
 ### Task 3
 
 - **执行人**：子代理（实现者一个、评审者两个、复审者一个），控制者裁决了实现者的三处裁量、独立重跑全量三次、亲手改了四行注释和两个显示名
-- **时间**：2026-12-30 05:22 到 06:29
+- **时间**：2026-12-30 05:22 到 06:28
 - **提交**：`ae0ab21`、`dc9ec7b`（实现——控制器在第一个提交里漏了 `git add`，补了一个提交）、`c7f233f`（评审后的修复轮）、`42f23cb`（控制者改注释和显示名）
 - **测试的命令和结果**：实现者：先红后绿，`./gradlew spotlessApply check` 159 个测试类、1717 条通过。控制者三次独立重跑 `./gradlew spotlessCheck cleanTest check jacocoTestReport`：修复前、修复后、改注释后都是 159 类 1717 条、0 失败，结果文件的时间戳（06:02、06:20、06:28）确认测试重新执行过；修复后整体行 97.8%、分支 94.4%，领域层有分支的类 27 个都在 90% 以上（最低 `MemberProfile` 95.8%）
 - **评审结果**：一轮修复后通过，复审九条全部解决、没有新的严重或重要问题。B 路通过：30 条用例逐句有落点，轻微 6 条（C03 的允许码少一个可达的取值、ENC-D01 缺两个字面断言、BND-I08 的失败行没断掩码、`save` 的 flush 没有测试钉、发码路径的 INFO 日志、`AccountMaintenanceJobsTest` 往新构造器传 7 个 null）。A 路重要 1 条：BND-C03 失败方的允许码集合漏了两个真并发下可达的取值（`findById` 在先到者提交之前、查重在之后 → `ACC_PHONE_TAKEN`；`findById` 在提交之后 → `ACC_PHONE_ALREADY_BOUND`），持续集成里会间歇性红；BND-C01 反倒多含一个不可达的 `ACC_VERIFICATION_CODE_REVOKED`（甲自己的行不会被别人消费，`findLatestUsable` 对甲总有一行可用）——控制者按编排的检查次序自己推了一遍，两路的分析都对。实现者申报三处裁量，裁决：① `User.phone` 的属性转换器改成 `@Converter(autoApply = true)`、实体上不写 `@Convert`——采纳：`ArchitectureRules` 把注解里的类引用算成领域层对基础设施的依赖，不改规则的前提下这是唯一解，全库只有 `User.phone` 一处用 `PhoneNumber`，ENC-D01、D02 证明生效；② `UserRepositoryImpl.save` 里加 `entityManager.flush()`、捕获留在落库方法里——**回退**，捕获挪到编排层 `AccountSecurityService.bindPhone`：用例原文 BND-U08 的落点本来就是编排层，先例 `AuthService.register` 是编排层围着事务方法捕获提交时冒出来的违例（ACC-I58 真并发注册钉着这条路），不给共享的 `save` 加提前写出的契约；③ 60 秒窗口的计数起点挪后一微秒——采纳：仓储的计数含边界、应用时钟截断到微秒，严格等价于左闭右开，VC-I02 钉住恰好 60 秒。轻微采纳：约束测试的清理补 `phone_bound_at`、`BoundPhoneAccounts` 的 javadoc 收成 11 位、ENC-D01 的两个字面断言、BND-I08 失败行的掩码。接受不改：`UserService.register` 的 javadoc（回退之后仍然准确）、INFO 日志、7 个 null。复审指出两处注释漂移（替身的 javadoc 还提已删的开关、搬过去的用例注释里“经接口不可达”和改正后的 C01 注释矛盾）和两条显示名还钉着 INVALID，控制者改掉
