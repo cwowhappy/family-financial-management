@@ -1,6 +1,7 @@
 package io.github.cwowhappy.familyfinance.config;
 
 import io.github.cwowhappy.familyfinance.account.api.AccountSecurityController;
+import io.github.cwowhappy.familyfinance.account.api.PasswordResetController;
 import io.github.cwowhappy.familyfinance.shared.api.HealthController;
 import io.github.cwowhappy.familyfinance.shared.api.RestAccessDeniedHandler;
 import io.github.cwowhappy.familyfinance.shared.api.RestAuthenticationEntryPoint;
@@ -68,12 +69,15 @@ public class SecurityConfig {
           // /actuator 只在容器网络里能访问，反向代理不转发它
           auth.requestMatchers("/actuator/health/**").permitAll();
           // 注册、登录和退出登录是公开的（设计 2.1 节）；微信授权的回调也是——绑定动作在 state 行上、不靠会话
-          // （设计 2.6 节），浏览器从微信跳回来的 GET，放行清单的常量挂在控制器上
+          // （设计 2.6 节），浏览器从微信跳回来的 GET；找回密码的两条也是（F-006 设计 2.1 节，防枚举的次序在
+          // PasswordResetService）——放行清单的常量挂在控制器上
           auth.requestMatchers(
                   "/api/v1/auth/register",
                   "/api/v1/auth/login",
                   "/api/v1/auth/logout",
-                  AccountSecurityController.PATH_WECHAT_CALLBACK)
+                  AccountSecurityController.PATH_WECHAT_CALLBACK,
+                  PasswordResetController.PATH_CODE,
+                  PasswordResetController.PATH_RESET)
               .permitAll();
           if (apiDocsPublic) {
             auth.requestMatchers("/v3/api-docs/**").permitAll();

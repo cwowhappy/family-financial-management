@@ -96,6 +96,32 @@ public class AccountConfig {
   }
 
   /**
+   * 找回发码的限流器（F-006 设计 5.6 节）：同一个客户端地址每分钟 {@code
+   * app.security.rate-limit.password-reset-code-per-minute} 次。
+   */
+  @Bean
+  InProcessRateLimiter passwordResetCodeRateLimiter(RateLimitProperties properties, Clock clock) {
+    return new InProcessRateLimiter(
+        properties.passwordResetCodePerMinute(),
+        RATE_LIMIT_WINDOW,
+        clock,
+        InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+  }
+
+  /**
+   * 找回提交的限流器（F-006 设计 5.6 节）：同一个客户端地址每分钟 {@code
+   * app.security.rate-limit.password-reset-submit-per-minute} 次。和发码的各一个实例、不共用。
+   */
+  @Bean
+  InProcessRateLimiter passwordResetSubmitRateLimiter(RateLimitProperties properties, Clock clock) {
+    return new InProcessRateLimiter(
+        properties.passwordResetSubmitPerMinute(),
+        RATE_LIMIT_WINDOW,
+        clock,
+        InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+  }
+
+  /**
    * 限流的过滤器，装配进 {@code SecurityConfig} 的安全过滤链（排最前面）。当前时间取应用的 {@link Clock} （截断到微秒），测试里用 {@code
    * TestClock} 换掉它。
    */
@@ -104,8 +130,16 @@ public class AccountConfig {
       @Qualifier("loginRateLimiter") InProcessRateLimiter loginLimiter,
       @Qualifier("registerRateLimiter") InProcessRateLimiter registerLimiter,
       @Qualifier("joinRateLimiter") InProcessRateLimiter joinLimiter,
+      @Qualifier("passwordResetCodeRateLimiter") InProcessRateLimiter passwordResetCodeLimiter,
+      @Qualifier("passwordResetSubmitRateLimiter") InProcessRateLimiter passwordResetSubmitLimiter,
       RestApiErrorWriter errorWriter) {
-    return new RateLimitFilter(loginLimiter, registerLimiter, joinLimiter, errorWriter);
+    return new RateLimitFilter(
+        loginLimiter,
+        registerLimiter,
+        joinLimiter,
+        passwordResetCodeLimiter,
+        passwordResetSubmitLimiter,
+        errorWriter);
   }
 
   /**

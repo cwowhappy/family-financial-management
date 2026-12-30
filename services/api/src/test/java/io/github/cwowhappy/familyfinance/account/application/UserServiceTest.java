@@ -203,6 +203,13 @@ class UserServiceTest {
     }
 
     @Override
+    public Optional<VerificationCode> findLatest(
+        String phoneBlindIndex, VerificationCodePurpose purpose) {
+      // 找回的编排才用（区分“输错作废”和“过期/重放”）；这里的落库用例用不到
+      return Optional.empty();
+    }
+
+    @Override
     public int consumeIfUsable(UUID id, Instant now) {
       consumedId = id;
       return consumeAnswer;

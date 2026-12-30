@@ -357,6 +357,42 @@ public class UserService {
     return toResponse(saved);
   }
 
+  /**
+   * 短信验证码找回密码的落库事务（F-006 设计 1.5 节第 5 步）：原子消费验证码（0 行说明刚被别人用掉或已过期，
+   * 整体回滚）、改密码（顺带清“必须先改密码”）、撤销用户的全部会话、审计 “找回密码”成功，四步在同一个事务里。
+   *
+   * <p>验证码的校验、失败计数和新口令的 Argon2 散列都在 {@code PasswordResetService} 里、事务之外完成， 这里只接收结果（设计 1.2
+   * 节）。不自动登录、不发 Cookie（需求第 31 条）。
+   *
+   * @param userId 找回密码的用户
+   * @param newPasswordHash 新口令的散列值（事务之外算好的）
+   * @param verificationCodeId 要原子消费的验证码行的标识
+   * @param username 找回的用户名（审计的对象）
+   * @param client 发起请求的客户端
+   * @param now 找回的时刻
+   */
+  @Transactional
+  public void applySmsPasswordReset(
+      UUID userId,
+      String newPasswordHash,
+      UUID verificationCodeId,
+      String username,
+      ClientInfo client,
+      Instant now) {
+    User user =
+        users
+            .findById(userId)
+            .orElseThrow(() -> new IllegalStateException("刚刚通过验证码校验的用户不存在：" + userId));
+    if (verificationCodes.consumeIfUsable(verificationCodeId, now) == 0) {
+      // 返回 0 行说明验证码刚被别人消费或已过期：抛出让整个事务回滚，聚合不改动
+      throw new VerificationCodeInvalidException();
+    }
+    user.changePassword(newPasswordHash, now);
+    User saved = users.save(user);
+    sessionService.revokeAll(userId, now);
+    auditLogs.recordPasswordResetBySms(userId, username, AuditResult.SUCCESS, client, now);
+  }
+
   /** 从聚合抄出字段（代码规范 3.6）：接口层不碰领域对象。“本人”的映射：完整的号码只在这里（和登录注册、改密码、绑定解绑）出现。 */
   private static UserResponse toResponse(User user) {
     return new UserResponse(

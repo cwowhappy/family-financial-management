@@ -364,6 +364,16 @@ class AccountSecurityServiceTest {
     }
 
     @Override
+    public Optional<VerificationCode> findLatest(
+        String phoneBlindIndex, VerificationCodePurpose purpose) {
+      // 绑定的编排用不到它（找回的提交区分“输错作废”和“过期/重放”用）；替身照真实的口径取最近一条
+      return rows.stream()
+          .filter(code ->
+              code.getPhoneBlindIndex().equals(phoneBlindIndex) && code.getPurpose() == purpose)
+          .reduce((first, second) -> second);
+    }
+
+    @Override
     public int consumeIfUsable(UUID id, Instant now) {
       return 0;
     }

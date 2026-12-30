@@ -58,6 +58,17 @@ class VerificationCodeRepositoryImpl implements VerificationCodeRepository {
   }
 
   @Override
+  public Optional<VerificationCode> findLatest(
+      String phoneBlindIndex, VerificationCodePurpose purpose) {
+    Objects.requireNonNull(phoneBlindIndex, "手机号的盲索引不能为空");
+    Objects.requireNonNull(purpose, "用途不能为空");
+    // 只读查询不加事务模板（照 findLatestUsable）；按 createdAt 倒序的第一条就是最近一条，不管是否可用
+    List<VerificationCode> rows =
+        jpa.findByPhoneBlindIndexAndPurposeOrderByCreatedAtDesc(phoneBlindIndex, purpose);
+    return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+  }
+
+  @Override
   public int consumeIfUsable(UUID id, Instant now) {
     return transactions.execute(status -> jpa.consumeIfUsable(id, now));
   }

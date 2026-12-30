@@ -842,6 +842,46 @@
         "required" : [ "name" ],
         "type" : "object"
       },
+      "PasswordResetCodeRequest" : {
+        "properties" : {
+          "username" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "username" ],
+        "type" : "object"
+      },
+      "PasswordResetCodeResponse" : {
+        "properties" : {
+          "phoneMasked" : {
+            "description" : "验证码将发往的手机号的掩码（前 3 后 4）；用户名不存在、格式不合法或没绑定时是 null",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "phoneMasked" ],
+        "type" : "object"
+      },
+      "PasswordResetSubmitRequest" : {
+        "properties" : {
+          "code" : {
+            "minLength" : 1,
+            "pattern" : "\\d{6}",
+            "type" : "string"
+          },
+          "newPassword" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "username" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "newPassword", "username" ],
+        "type" : "object"
+      },
       "RecordTransactionRequest" : {
         "properties" : {
           "accountId" : {
@@ -1430,6 +1470,62 @@
           }
         },
         "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/password-reset" : {
+      "post" : {
+        "operationId" : "submit",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordResetSubmitRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "password-reset-controller" ]
+      }
+    },
+    "/api/v1/auth/password-reset/code" : {
+      "post" : {
+        "operationId" : "sendCode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordResetCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PasswordResetCodeResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "password-reset-controller" ]
       }
     },
     "/api/v1/auth/register" : {

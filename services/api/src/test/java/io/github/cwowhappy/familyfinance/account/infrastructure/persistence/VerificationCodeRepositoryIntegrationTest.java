@@ -27,7 +27,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * {@code verification_codes} 表的迁移、约束和验证码仓储（V0022 建表）。用例是 VC-D01、VC-D02（需求第 6、7 条；决策 01；设计
- * 1.2.3、1.6、3.2 节），见 test-cases/手机号与验证码.md。
+ * 1.2.3、1.6、3.2 节）和 RST-D01 的数据层一半（按用途隔离、findLatest 不看可用性；test-cases/找回密码.md）， 见
+ * test-cases/手机号与验证码.md。
  *
  * <p>约束用 JDBC 直插来验（照 {@code UsersPhoneWechatConstraintsTest} 的做法，绕过领域层，约束本身就是最后一道）；
  * 仓储的行为经真的仓储验。用例之间互不依赖：每个用例前清这一张表（它只被本模块引用）。
@@ -213,6 +214,87 @@ class VerificationCodeRepositoryIntegrationTest extends AbstractIntegrationTest 
     Integer remaining =
         jdbcTemplate.queryForObject("SELECT count(*) FROM verification_codes", Integer.class);
     assertThat(remaining).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("findLatestUsable 按用途隔离；findLatest 不看可用性，已消费、已过期的行照样返回（RST-D01）")
+  void findLatestUsableIsolatesByPurposeAndFindLatestIgnoresUsability() {
+    // RST-D01 的数据层一半（需求第 6、28 条；决策 01；设计 1.2.3 节）：同一盲索引、两个用途各一条，都可用时各取各的
+    UUID userId = testAccounts.create("vcd" + TestNames.randomSuffix()).userId();
+    VerificationCode bind =
+        verificationCodes.save(
+            VerificationCode.issue(
+                UUID.randomUUID(),
+                userId,
+                VerificationCodePurpose.BIND_PHONE,
+                BLIND_INDEX,
+                bytes("salt-bind"),
+                bytes("hash-bind"),
+                T0));
+    VerificationCode reset =
+        verificationCodes.save(
+            VerificationCode.issue(
+                UUID.randomUUID(),
+                userId,
+                VerificationCodePurpose.RESET_PASSWORD,
+                BLIND_INDEX,
+                bytes("salt-reset"),
+                bytes("hash-reset"),
+                T0));
+    Instant at1s = T0.plusSeconds(1);
+
+    assertThat(
+            verificationCodes.findLatestUsable(
+                BLIND_INDEX, VerificationCodePurpose.BIND_PHONE, at1s))
+        .hasValueSatisfying(code -> assertThat(code.getId()).isEqualTo(bind.getId()));
+    assertThat(
+            verificationCodes.findLatestUsable(
+                BLIND_INDEX, VerificationCodePurpose.RESET_PASSWORD, at1s))
+        .hasValueSatisfying(code -> assertThat(code.getId()).isEqualTo(reset.getId()));
+
+    // 已消费：findLatestUsable 不返回、findLatest 照样返回（找回的提交靠它区分“输错作废”和“过期/重放”）
+    assertThat(verificationCodes.consumeIfUsable(reset.getId(), at1s)).isEqualTo(1);
+    assertThat(
+            verificationCodes.findLatestUsable(
+                BLIND_INDEX, VerificationCodePurpose.RESET_PASSWORD, at1s))
+        .isEmpty();
+    assertThat(verificationCodes.findLatest(BLIND_INDEX, VerificationCodePurpose.RESET_PASSWORD))
+        .hasValueSatisfying(code -> {
+          assertThat(code.getId()).isEqualTo(reset.getId());
+          assertThat(code.getConsumedAt()).isEqualTo(at1s);
+        });
+    assertThat(verificationCodes.findLatest(BLIND_INDEX, VerificationCodePurpose.BIND_PHONE))
+        .hasValueSatisfying(code -> assertThat(code.getId()).isEqualTo(bind.getId()));
+
+    // 已过期：findLatestUsable 不返回、findLatest 照样返回
+    VerificationCode expired =
+        verificationCodes.save(
+            VerificationCode.issue(
+                UUID.randomUUID(),
+                userId,
+                VerificationCodePurpose.RESET_PASSWORD,
+                BLIND_INDEX,
+                bytes("salt-expired"),
+                bytes("hash-expired"),
+                T0.plusSeconds(61)));
+    Instant afterExpiry = T0.plusSeconds(61).plus(Duration.ofMinutes(5)).plusSeconds(1);
+    assertThat(
+            verificationCodes.findLatestUsable(
+                BLIND_INDEX, VerificationCodePurpose.RESET_PASSWORD, afterExpiry))
+        .isEmpty();
+    assertThat(verificationCodes.findLatest(BLIND_INDEX, VerificationCodePurpose.RESET_PASSWORD))
+        .hasValueSatisfying(code -> {
+          assertThat(code.getId()).isEqualTo(expired.getId());
+          assertThat(code.getAttemptCount()).as("过期不是作废：次数还是 0").isZero();
+        });
+    assertThat(
+            verificationCodes.findLatestUsable(
+                BLIND_INDEX, VerificationCodePurpose.BIND_PHONE, afterExpiry))
+        .as("另一用途的行过期之后同样不可用")
+        .isEmpty();
+    // 没有行的盲索引：findLatest 和 findLatestUsable 一样返回 empty（空分支也是它的契约）
+    assertThat(verificationCodes.findLatest("没有行的盲索引", VerificationCodePurpose.RESET_PASSWORD))
+        .isEmpty();
   }
 
   /** 随意的字节串（聚合只存散列的结果，值本身不影响行为）。 */

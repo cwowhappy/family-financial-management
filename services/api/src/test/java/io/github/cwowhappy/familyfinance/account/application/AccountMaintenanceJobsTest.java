@@ -215,6 +215,12 @@ class AccountMaintenanceJobsTest {
     }
 
     @Override
+    public Optional<VerificationCode> findLatest(
+        String phoneBlindIndex, VerificationCodePurpose purpose) {
+      throw new UnsupportedOperationException("清理任务用不到按用途查行");
+    }
+
+    @Override
     public int consumeIfUsable(UUID id, Instant now) {
       throw new UnsupportedOperationException("清理任务用不到消费");
     }

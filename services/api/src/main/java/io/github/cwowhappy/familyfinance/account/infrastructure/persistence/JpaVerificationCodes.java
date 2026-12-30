@@ -30,6 +30,13 @@ interface JpaVerificationCodes extends JpaRepository<VerificationCode, UUID> {
       @Param("purpose") VerificationCodePurpose purpose,
       @Param("now") Instant now);
 
+  /**
+   * 不看可用性的行按发出时间倒序（方法名派生的查询，排序口径同上）：找回归的提交在可用性查询为空时， 靠它区分“输错作废”（次数到上限）和“过期、重放、从没发过”（F-006 设计 1.5
+   * 节的执行期澄清）。
+   */
+  List<VerificationCode> findByPhoneBlindIndexAndPurposeOrderByCreatedAtDesc(
+      String phoneBlindIndex, VerificationCodePurpose purpose);
+
   /** 一条更新语句原子消费：条件是没用掉且没过期，返回受影响行数（设计 1.6 节）；修改时间跟着刷新。 */
   @Modifying
   @Query(

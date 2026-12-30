@@ -19,6 +19,12 @@ public interface VerificationCodeRepository {
   Optional<VerificationCode> findLatestUsable(
       String phoneBlindIndex, VerificationCodePurpose purpose, Instant now);
 
+  /**
+   * 这个手机号、这个用途最近一条验证码，不管是否可用（F-006 设计 1.5 节的执行期澄清）：找回归的提交在 {@link #findLatestUsable} 为空时要区分
+   * “输错作废”（次数到上限，报 REVOKED）和“过期、重放、从没发过”（报 INVALID），两种情形可用性查询都查不到行， 靠这一个查询分开。
+   */
+  Optional<VerificationCode> findLatest(String phoneBlindIndex, VerificationCodePurpose purpose);
+
   /** 原子消费：一条更新语句把用掉的时间置为 now，条件是没用掉且没过期；返回受影响行数（0 行说明已被人先消费或已过期，设计 1.6 节）。 */
   int consumeIfUsable(UUID id, Instant now);
 
