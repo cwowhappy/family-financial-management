@@ -24,10 +24,7 @@ import type {
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import { safeNextPath } from "@/lib/routing";
 import { recordTransaction } from "../api";
-import {
-  IDEMPOTENCY_REUSE_NOTE,
-  useIdempotencyKey,
-} from "../idempotency-key";
+import { IDEMPOTENCY_REUSE_NOTE, useIdempotencyKey } from "../idempotency-key";
 import {
   AccountSelect,
   amountRules,

@@ -326,7 +326,10 @@ describe("转账表单（WEB-U09、WEB-U09a、WEB-U19）", () => {
     const user = userEvent.setup();
     vi.mocked(recordTransaction)
       .mockRejectedValueOnce(
-        new ApiError("IDEMPOTENCY_KEY_REUSED", "这个请求之前提交过，内容不一样"),
+        new ApiError(
+          "IDEMPOTENCY_KEY_REUSED",
+          "这个请求之前提交过，内容不一样",
+        ),
       )
       .mockResolvedValueOnce(aTransaction());
     renderForm(theForm());

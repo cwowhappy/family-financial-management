@@ -402,10 +402,18 @@ export function AccountForm({
               <Input />
             </Form.Item>
             <Flex gap={16} align="start">
-              <Form.Item name="statementDay" label="账单日" rules={dayRules("账单日")}>
+              <Form.Item
+                name="statementDay"
+                label="账单日"
+                rules={dayRules("账单日")}
+              >
                 <Input />
               </Form.Item>
-              <Form.Item name="dueDay" label="还款日" rules={dayRules("还款日")}>
+              <Form.Item
+                name="dueDay"
+                label="还款日"
+                rules={dayRules("还款日")}
+              >
                 <Input />
               </Form.Item>
             </Flex>

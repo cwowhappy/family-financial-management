@@ -15,7 +15,10 @@ vi.mock("next/navigation", () => ({
 /** 渲染链接按钮：关掉波纹动效（jsdom 没有伪元素的计算样式）。 */
 function renderLinkButton(ui: ReactElement) {
   return render(
-    <ConfigProvider wave={{ disabled: true }} button={{ autoInsertSpace: false }}>
+    <ConfigProvider
+      wave={{ disabled: true }}
+      button={{ autoInsertSpace: false }}
+    >
       {ui}
     </ConfigProvider>,
   );
@@ -44,7 +47,9 @@ describe("AppLinkButton（F-002 遗留第 11 条）", () => {
 
   it("普通的左键点击走客户端导航，原生的默认行为被拦下（F-002 遗留第 11 条）", async () => {
     const user = userEvent.setup();
-    renderLinkButton(<AppLinkButton href="/transactions/new">记一笔</AppLinkButton>);
+    renderLinkButton(
+      <AppLinkButton href="/transactions/new">记一笔</AppLinkButton>,
+    );
 
     // 在 document 上听冒泡上来的点击：组件的处理先跑（事件目标是链接），
     // 冒泡到 document 时看 defaultPrevented 就知道默认行为有没有被拦

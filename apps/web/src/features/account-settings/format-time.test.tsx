@@ -35,15 +35,15 @@ describe("时间在水合之后格式化（F-004 遗留第 7 条）", () => {
     hydrateRoot(container, element);
 
     // 水合之后换成格式化的文本；整个过程控制台没有水合不一致的报错
-    await waitFor(() =>
-      expect(container.textContent).not.toContain(iso),
-    );
+    await waitFor(() => expect(container.textContent).not.toContain(iso));
     expect(container.textContent).toMatch(/2026年1月5日/);
     expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("纯客户端渲染首帧就是格式化后的文本（现有的组件测试不用改）", () => {
-    render(<FormattedDateTime iso="2026-01-05T00:30:00Z" format={formatDateTime} />);
+    render(
+      <FormattedDateTime iso="2026-01-05T00:30:00Z" format={formatDateTime} />,
+    );
 
     expect(screen.getByText(/2026年1月5日/)).toBeInTheDocument();
   });

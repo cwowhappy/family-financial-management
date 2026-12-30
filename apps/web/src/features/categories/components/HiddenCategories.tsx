@@ -71,10 +71,14 @@ export function HiddenCategories({ items }: { items: CategoryResponse[] }) {
                         取消隐藏
                       </Button>
                     </Popconfirm>
-                    <AppLinkButton href={`/settings/categories/${category.id}/edit`}>
+                    <AppLinkButton
+                      href={`/settings/categories/${category.id}/edit`}
+                    >
                       编辑
                     </AppLinkButton>
-                    <AppLinkButton href={`/settings/categories/${category.id}/merge`}>
+                    <AppLinkButton
+                      href={`/settings/categories/${category.id}/merge`}
+                    >
                       合并
                     </AppLinkButton>
                   </Flex>

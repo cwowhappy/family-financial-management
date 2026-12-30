@@ -49,7 +49,9 @@ export function ArchivedAccounts({ items }: { items: AccountResponse[] }) {
                       >
                         取消归档
                       </Button>
-                      <AppLinkButton href={`/transactions?accountId=${account.id}`}>
+                      <AppLinkButton
+                        href={`/transactions?accountId=${account.id}`}
+                      >
                         看流水
                       </AppLinkButton>
                     </>

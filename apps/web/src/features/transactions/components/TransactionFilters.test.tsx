@@ -83,10 +83,7 @@ function fieldMessages(label: string): string[] {
  * 控件被聚焦/打开时才放开指针事件（样式上鼠标移入才可见），所以先点一下
  * 控件的输入框再点它。
  */
-async function clearDatePicker(
-  user: UserEvent,
-  label: string,
-): Promise<void> {
+async function clearDatePicker(user: UserEvent, label: string): Promise<void> {
   await user.click(screen.getByLabelText(label));
   const item = screen.getByLabelText(label).closest(".ant-form-item");
   await user.click(
@@ -107,9 +104,9 @@ async function selectDate(
   await user.click(screen.getByLabelText(label));
   const cell = (await screen.findAllByTitle(date)).find(
     (el) =>
-      !el.closest(".ant-picker-dropdown")?.classList.contains(
-        "ant-slide-up-leave",
-      ),
+      !el
+        .closest(".ant-picker-dropdown")
+        ?.classList.contains("ant-slide-up-leave"),
   );
   await user.click(cell as HTMLElement);
 }

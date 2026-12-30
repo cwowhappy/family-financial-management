@@ -34,9 +34,7 @@ export function AccountTotals({
       {/* 合计的口径含已归档的账户（页面上不单独列它们），注明一句——照
           “未折算”旁注的同款小字（F-003 遗留第 16 条；接口的合计响应里
           没有已归档账户的明细，写不了是哪几个） */}
-      <Typography.Text type="secondary">
-        两项合计含已归档的账户
-      </Typography.Text>
+      <Typography.Text type="secondary">两项合计含已归档的账户</Typography.Text>
       {totals.unconvertedAccountNames.length > 0 && (
         <Typography.Text type="secondary">
           {`${totals.unconvertedAccountNames.length} 个账户的余额未折算（没有汇率数据），不计入合计：${totals.unconvertedAccountNames.join("、")}`}

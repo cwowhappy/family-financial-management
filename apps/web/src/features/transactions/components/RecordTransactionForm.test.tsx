@@ -1,10 +1,5 @@
 import type { ComponentProps, ReactElement } from "react";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { flushMacrotask } from "@/lib/test-utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -560,7 +555,10 @@ describe("记一笔表单的提交（WEB-U07、WEB-U08、WEB-U19）", () => {
     const user = userEvent.setup();
     vi.mocked(recordTransaction)
       .mockRejectedValueOnce(
-        new ApiError("IDEMPOTENCY_KEY_REUSED", "这个请求之前提交过，内容不一样"),
+        new ApiError(
+          "IDEMPOTENCY_KEY_REUSED",
+          "这个请求之前提交过，内容不一样",
+        ),
       )
       .mockResolvedValueOnce(aTransaction());
     renderForm(theForm());
