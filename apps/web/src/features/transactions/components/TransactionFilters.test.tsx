@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
@@ -84,7 +84,7 @@ function fieldMessages(label: string): string[] {
  * 控件的输入框再点它。
  */
 async function clearDatePicker(
-  user: userEvent.UserEvent,
+  user: UserEvent,
   label: string,
 ): Promise<void> {
   await user.click(screen.getByLabelText(label));
@@ -100,7 +100,7 @@ async function clearDatePicker(
  * 动画类），所以按“不在离开动画里”限定到刚打开的那块面板。
  */
 async function selectDate(
-  user: userEvent.UserEvent,
+  user: UserEvent,
   label: string,
   date: string,
 ): Promise<void> {
