@@ -36,9 +36,16 @@ export function MemberList({
       rowKey="id"
       virtual={false}
       itemRender={(membership) => (
-        // 行根带 listitem 的语义：Listy 的行容器是普通 div，端到端按角色
-        // 找行、读屏把行读成列表项都要这一层（F-004 遗留第 17 条）
-        <Flex align="center" justify="space-between" gap={16} role="listitem">
+        // 行根带 listitem 的语义、以昵称为可访问名：Listy 的行容器是普通
+        // div、没有列表语义，端到端按角色和名称找行都要这一层（F-004 遗留
+        // 第 17 条；档案的姓名可能和别人的昵称相同，用昵称区分行）
+        <Flex
+          align="center"
+          justify="space-between"
+          gap={16}
+          role="listitem"
+          aria-label={membership.nickname}
+        >
           <Flex align="center" gap={12}>
             <Typography.Text strong>
               {membership.profile?.name ?? membership.nickname}

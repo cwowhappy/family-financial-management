@@ -37,8 +37,15 @@ export function HiddenCategories({ items }: { items: CategoryResponse[] }) {
               rowKey="id"
               virtual={false}
               itemRender={(category) => (
-                // 行根带 listitem 的语义（F-004 遗留第 17 条，同 MemberList）
-                <Flex align="center" justify="space-between" gap={16} role="listitem">
+                // 行根带 listitem 的语义、以分类名为可访问名（F-004 遗留
+                // 第 17 条，同 MemberList）
+                <Flex
+                  align="center"
+                  justify="space-between"
+                  gap={16}
+                  role="listitem"
+                  aria-label={category.name}
+                >
                   <Flex align="center" gap={8}>
                     {categoryIcon(category.icon)}
                     <span>{category.name}</span>
