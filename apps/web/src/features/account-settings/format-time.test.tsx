@@ -24,7 +24,9 @@ describe("时间在水合之后格式化（F-004 遗留第 7 条）", () => {
   });
 
   it("服务端渲染的 HTML 出原始的 ISO 串，水合不报不一致，水合之后换成格式化文本", async () => {
-    const element = <FormattedDateTime iso={LOCAL_ISO} format={formatDateTime} />;
+    const element = (
+      <FormattedDateTime iso={LOCAL_ISO} format={formatDateTime} />
+    );
 
     // 服务端渲染：出原始的串（两边的首帧一致，不再有水合不一致）。旧实现
     // （服务端也格式化）在这两条断言上就会红：HTML 里是格式化的文本、没有

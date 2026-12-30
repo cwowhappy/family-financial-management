@@ -140,7 +140,10 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
    */
   function memberListRow(page: Page, person: Person): Locator {
     // exact 卡住子串匹配：“成员”是“成员档案”的前缀，不 exact 会两张卡都命中
-    return listRow(page.getByRole("group", { name: "成员", exact: true }), person.nickname);
+    return listRow(
+      page.getByRole("group", { name: "成员", exact: true }),
+      person.nickname,
+    );
   }
 
   test("创建家庭、登记档案、生成邀请，成员加入后退出（E2E-18）@smoke", async ({
