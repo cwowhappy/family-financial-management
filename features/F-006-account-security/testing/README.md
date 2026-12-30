@@ -4,7 +4,7 @@
 
 ## 1. 测试结果
 
-2026-12-30，分支 `feature/f-006-account-security`，全部任务完成、整条分支评审（三路）和一轮修复之后（执行记录的[整体评审](../execution/README.md)和 Task 13）。PR 的四项检查、合并和合并之后 `main` 上的全量运行，结果记在执行记录的“执行总览”里。
+2026-12-30，分支 `feature/f-006-account-security`，全部任务完成、整条分支评审（三路）和一轮修复之后（执行记录的[整体评审](../execution/README.md)和 Task 13）。PR [#32](https://github.com/cwowhappy/family-financial-management/pull/32) 当天合并（`main` 上 `e684f5e`），合并之后在 `main` 上又跑了全部的用例（结果见本节末尾）。
 
 自动化部分的最后一次运行（整条分支评审和修复之后重跑的，都在 `feced31` 的代码上）：
 
@@ -41,6 +41,11 @@ E2E-24（绑定手机号 → 等过 60 秒的发码窗口 → 退出登录 → �
 | [页面、端到端与手工验收](../test-cases/页面、端到端与手工验收.md) | WEB-U 12 条、E2E 1 条、MAN 5 条 | WEB-U 在前端的单元测试里，12 条都有落点，全部通过；E2E-24 见上一张表；MAN 见第 2 节 |
 
 回归：F-001 到 F-005 的用例没有回归——接口服务的测试一条没删，1628 条增加到 1831 条，F-006 新增 203 条；行为随需求变了的几条按用例第 3 节的清单改了断言（`SchemaMatchesDesignMigrationTest` 的表数和期望值、`OpenApiContractTest` 的端点数、`AuditActionsMigrationTest` 的取值数、`RegistrationIntegrationTest` 的昵称样本、`SameOriginRequestFilterTest` 的同源用例，用例第 3 节逐个列了）；前端的测试从 616 条增加到 671 条（净增 55：忘记密码页随三步表单重写的两条、随组件移除和本轮修复删掉的两条见执行记录 Task 8、Task 9 和整体评审）；端到端里 F-001 到 F-005 的 24 条见上。
+
+持续集成：
+
+- PR #32 的四项检查第一次运行就通过（[运行 52699538685](https://github.com/cwowhappy/family-financial-management/actions/runs/52699538685)）；端到端那一项跑标了 `@smoke` 的 9 条，全部通过。
+- 合并之后 `main` 上的全量运行第一次就通过：文档、前端、接口服务三项通过，端到端 25 条全部通过（[运行 52700711940](https://github.com/cwowhappy/family-financial-management/actions/runs/52700711940)，2026-12-30）。E2E-24 是第一次在持续集成的整套环境上执行，没有暴露对环境的错误假设；持续集成的整套环境里注册限流每分钟 45 次、登录 80 次，这一轮没有撞到限流。
 
 ## 2. 验收结论
 

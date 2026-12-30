@@ -168,7 +168,7 @@ feature 验收通过后，关闭它在 GitHub 上对应的 issue（见下面的�
 | [F-003](F-003-categories-and-search/README.md) | 分类标签与流水查找 | M1 基础记账 | 收支管理；通用与设置 | `apps/web`、`services/api` | 测试中 |
 | [F-004](F-004-family/README.md) | 家庭与成员 | M1 基础记账 | 账号、家庭与账本；安全与隐私 | `apps/web`、`services/api` | 测试中 |
 | [F-005](F-005-multi-currency/README.md) | 多币种与账本设置 | M1 基础记账 | 多币种；通用与设置；收支管理；资金账户 | `apps/web`、`services/api` | 测试中 |
-| [F-006](F-006-account-security/README.md) | 账号安全与 M1 收尾 | M1 基础记账 | 账号、家庭与账本；安全与隐私；收支管理；资金账户；通用与设置 | `apps/web`、`services/api` | 开发中 |
+| [F-006](F-006-account-security/README.md) | 账号安全与 M1 收尾 | M1 基础记账 | 账号、家庭与账本；安全与隐私；收支管理；资金账户；通用与设置 | `apps/web`、`services/api` | 测试中 |
 
 ## 新建一个 feature
 

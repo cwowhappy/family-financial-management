@@ -9,7 +9,7 @@
 | 依据的计划版本 | v0.2（开工时 v0.1；Task 12 随文档同步升到 v0.2） |
 | 整体进度 | 已完成 13 个，共 13 个（2026-12-30 开工，2026-12-30 完成） |
 | 提交的范围 | 分支 `feature/f-006-account-security`，从 `main` 的 `73b7076` 之后起（`811b872` 是这个 feature 的第一个提交：四份文档） |
-| PR | 还没有 |
+| PR | [#32](https://github.com/cwowhappy/family-financial-management/pull/32)（`feat: 实现 F-006 账号安全与 M1 收尾`）：2026-12-30 第一次运行就通过，当天用 squash 合并，`main` 上是 `e684f5e`；合并后 `main` 的全量运行第一次就通过（端到端 25 条），见[测试与验收](../testing/README.md)第 1 节 |
 
 ### 开工前的核对
 
