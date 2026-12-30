@@ -530,8 +530,9 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("解绑之后不能再短信找回：phoneMasked 是 null，没有新的验证码行（RST-I13）")
   void unboundAccountCannotRequestAResetCode() throws Exception {
     TestAccounts.TestAccount yi = boundAccounts.createYi("yi" + TestNames.randomSuffix());
-    // 解绑会把聚合上的盲索引清掉，行数的口径先按这个号码的盲索引算好（修复轮 B 路轻微 3：用例原文是“该用户盲索引”）
-    String yiBlindIndex = fieldCipher.blindIndex("+8613900000001");
+    // 解绑会把聚合上的盲索引清掉，行数的口径先按这个号码的盲索引算好（修复轮 B 路轻微 3：用例原文是“该用户盲索引”）；
+    // 号码取夹具乙的常量拼成存库的 E.164 形式，夹具改号时这里跟着变（复审的轻微观察：写死字面量会算出没人用的盲索引、断言空转）
+    String yiBlindIndex = fieldCipher.blindIndex("+86" + BoundPhoneAccounts.YI_PHONE);
     int rowsBefore = rowsByBlindIndex(yiBlindIndex);
     TestClock.advance(Duration.ofSeconds(61));
     HttpResponse<String> unbound =
