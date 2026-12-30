@@ -214,13 +214,8 @@ describe("成员档案列表（WEB-U21、WEB-U22）", () => {
     // “取消归档”也禁用；“编辑”和“新增档案”的入口不在条目里，不动
     await user.click(screen.getByRole("button", { name: "新增档案" }));
     // 两行正常的档案各有一个“归档”
-    expect(
-      screen.getAllByRole("button", { name: "归档", exact: true }),
-    ).toHaveLength(2);
-    for (const button of screen.getAllByRole("button", {
-      name: "归档",
-      exact: true,
-    })) {
+    expect(screen.getAllByRole("button", { name: "归档" })).toHaveLength(2);
+    for (const button of screen.getAllByRole("button", { name: "归档" })) {
       expect(button).toBeDisabled();
     }
     // 正常的两行各有一个“删除”（已归档一栏折着，里面的还没渲染）
@@ -238,10 +233,7 @@ describe("成员档案列表（WEB-U21、WEB-U22）", () => {
 
     // 收起表单后行上的动作恢复
     await user.click(screen.getByRole("button", { name: "取消" }));
-    for (const button of screen.getAllByRole("button", {
-      name: "归档",
-      exact: true,
-    })) {
+    for (const button of screen.getAllByRole("button", { name: "归档" })) {
       expect(button).toBeEnabled();
     }
     for (const button of screen.getAllByRole("button", { name: "删除" })) {
