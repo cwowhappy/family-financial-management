@@ -85,8 +85,10 @@ export function ForgotPasswordForm() {
   const { pending: sending, submit: submitUsername } =
     useFormSubmit<UsernameFormValues>({
       onSubmit: async (values) => {
-        // 上一次的提示不挂着陪用户改输入重提（照 ChangePasswordForm 的先例）
+        // 上一次的提示不挂着陪用户改输入重提（照 ChangePasswordForm 的先例）；
+        // “没有绑定手机号”指着上一个用户名，换账号提交也一并收掉
         setFormError(null);
+        setNoPhone(false);
         const response = await sendPasswordResetCode({
           username: values.username,
         });
@@ -94,6 +96,9 @@ export function ForgotPasswordForm() {
         if (response.phoneMasked !== null) {
           setUsername(values.username);
           setPhoneMasked(response.phoneMasked);
+          // 上一轮留在第二步的验证码和密码不回填（重发为空折返后再进去，
+          // 旧码多半已失效；antd 默认 preserve，不重置会原样回填）
+          resetForm.resetFields();
           setCountdown(RESEND_SECONDS);
           setStep("reset");
         }
@@ -134,6 +139,8 @@ export function ForgotPasswordForm() {
         code: values.code,
         newPassword: values.newPassword,
       });
+      // 停掉还没走完的倒计时，别让 interval 在完成视图里空转到 0
+      setCountdown(0);
       setStep("done");
     },
     onError: (error) => setFormError(toResetFormError(error)),

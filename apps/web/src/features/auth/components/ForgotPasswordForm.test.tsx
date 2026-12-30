@@ -138,6 +138,7 @@ describe("忘记密码表单的三步（WEB-U75、WEB-U76、WEB-U77）", () => {
     );
     expect(hint.closest(".ant-alert")).toBeInTheDocument();
     expect(screen.queryByLabelText("验证码")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("新密码")).not.toBeInTheDocument();
 
     // 防枚举（需求第 27 条）的前端一半：用户名不存在时替身同样给 null，
     // 页面显示同一句
@@ -153,6 +154,7 @@ describe("忘记密码表单的三步（WEB-U75、WEB-U76、WEB-U77）", () => {
       screen.getByText("这个账号没有绑定手机号，请联系产品负责人重置"),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("验证码")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("新密码")).not.toBeInTheDocument();
   });
 
   it("用户名空着提交时提示必填，不发接口请求（WEB-U75）", async () => {
@@ -275,6 +277,10 @@ describe("忘记密码表单的三步（WEB-U75、WEB-U76、WEB-U77）", () => {
       screen.getByText(`验证码将发送到 ${MASKED_PHONE}`),
     ).toBeInTheDocument();
 
+    // 拨钟之前先钉住按钮还在倒计时里，“恢复可点”就不是恒真的断言
+    expect(
+      screen.getByRole("button", { name: /秒后可重新发送/ }),
+    ).toBeDisabled();
     // 假定时器拨 60 秒：“重新获取”（发送验证码）恢复可点
     act(() => {
       vi.advanceTimersByTime(60_000);
@@ -327,5 +333,84 @@ describe("忘记密码表单的三步（WEB-U75、WEB-U76、WEB-U77）", () => {
       );
       expect(detail.closest(".ant-alert")).not.toBeInTheDocument();
     });
+  });
+
+  it("换一个用户名提交撞上限流时，收掉上一条“没有绑定手机号”的提示（修复轮）", async () => {
+    // 先给甲拿到“没有绑定手机号”的提示；乙的提交撞上发码限流
+    sendPasswordResetCode
+      .mockResolvedValueOnce({ phoneMasked: null })
+      .mockRejectedValueOnce(
+        new ApiError("ACC_SMS_TOO_FREQUENT", "发送验证码太频繁，请稍后再试"),
+      );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderForm(<ForgotPasswordForm />);
+
+    await user.type(screen.getByLabelText("用户名"), "alice");
+    await user.click(screen.getByRole("button", { name: "提交" }));
+    await vi.waitFor(() => {
+      expect(
+        screen.getByText("这个账号没有绑定手机号，请联系产品负责人重置"),
+      ).toBeInTheDocument();
+    });
+
+    // 换乙提交：提示条只剩新的错误，指着甲的那句不在了
+    await user.clear(screen.getByLabelText("用户名"));
+    await user.type(screen.getByLabelText("用户名"), "bob");
+    await user.click(screen.getByRole("button", { name: "提交" }));
+    await vi.waitFor(() => {
+      expect(
+        screen.getByText("发送验证码太频繁，请稍后再试").closest(".ant-alert"),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText("这个账号没有绑定手机号，请联系产品负责人重置"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("重发返回为空折回第一步后用户名还在，再进第二步旧输入不回填（修复轮）", async () => {
+    // 第一步发码成功、第二步里重发返回为空（这期间解绑了手机号）、
+    // 之后重新提交（替身再次返回掩码）
+    sendPasswordResetCode
+      .mockResolvedValueOnce({ phoneMasked: MASKED_PHONE })
+      .mockResolvedValueOnce({ phoneMasked: null })
+      .mockResolvedValueOnce({ phoneMasked: MASKED_PHONE });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderForm(<ForgotPasswordForm />);
+
+    await submitUsernameAndReachReset(user);
+    // 留下这一轮的输入，等倒计时到期后重发
+    await fillResetForm(user, "123456", "correct-horse-battery");
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    await user.click(screen.getByRole("button", { name: "发送验证码" }));
+
+    // 折回第一步：同一句“没有绑定手机号”，第二步的三个输入框和倒计时按钮都不在
+    await vi.waitFor(() => {
+      expect(
+        screen.getByText("这个账号没有绑定手机号，请联系产品负责人重置"),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText("验证码")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("新密码")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("确认密码")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "发送验证码" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /秒后可重新发送/ }),
+    ).not.toBeInTheDocument();
+    // 用户名还在输入框里，不用重填
+    expect(screen.getByLabelText("用户名")).toHaveValue("alice");
+
+    // 重新提交进第二步：上一轮的验证码和新密码不回填（旧码多半已失效）
+    await user.click(screen.getByRole("button", { name: "提交" }));
+    await vi.waitFor(() => {
+      expect(
+        screen.getByText(`验证码将发送到 ${MASKED_PHONE}`),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText("验证码")).toHaveValue("");
+    expect(screen.getByLabelText("新密码")).toHaveValue("");
   });
 });
