@@ -41,6 +41,9 @@ export function MemberProfileList({
   const active = profiles.filter((profile) => profile.status === "ACTIVE");
   const archived = profiles.filter((profile) => profile.status === "ARCHIVED");
   const editing = profiles.find((profile) => profile.id === editingId);
+  // 表单开着（新增或编辑）时行上的归档、取消归档、删除都禁用（F-004 遗留
+  // 第 6 条）：不锁的话动了列表，开着的表单对着的就不是刚才那份数据
+  const formOpen = creating || editingId !== null;
 
   const renderRow = (profile: MemberProfileResponse, archivedRow: boolean) => (
     <Flex align="center" justify="space-between" gap={16}>
@@ -73,6 +76,7 @@ export function MemberProfileList({
         {archivedRow ? (
           <Button
             loading={pendingId === profile.id}
+            disabled={formOpen}
             onClick={() =>
               run(profile.id, () => unarchiveMemberProfile(profile.id))
             }
@@ -82,6 +86,7 @@ export function MemberProfileList({
         ) : (
           <Button
             loading={pendingId === profile.id}
+            disabled={formOpen}
             onClick={() =>
               run(profile.id, () => archiveMemberProfile(profile.id))
             }
@@ -97,7 +102,7 @@ export function MemberProfileList({
             run(profile.id, () => deleteMemberProfile(profile.id))
           }
         >
-          <Button danger loading={pendingId === profile.id}>
+          <Button danger loading={pendingId === profile.id} disabled={formOpen}>
             删除
           </Button>
         </Popconfirm>

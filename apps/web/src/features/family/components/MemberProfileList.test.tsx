@@ -206,6 +206,49 @@ describe("成员档案列表（WEB-U21、WEB-U22）", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
 
+  it("表单开着时行上的归档、取消归档、删除都禁用；行上的编辑不受影响，收起表单后恢复（F-004 遗留第 6 条）", async () => {
+    const user = userEvent.setup();
+    renderList(<MemberProfileList profiles={theProfiles()} />);
+
+    // 新增的表单开着：正常的行上“归档”“删除”禁用；已归档一栏展开后
+    // “取消归档”也禁用；“编辑”和“新增档案”的入口不在条目里，不动
+    await user.click(screen.getByRole("button", { name: "新增档案" }));
+    // 两行正常的档案各有一个“归档”
+    expect(
+      screen.getAllByRole("button", { name: "归档", exact: true }),
+    ).toHaveLength(2);
+    for (const button of screen.getAllByRole("button", {
+      name: "归档",
+      exact: true,
+    })) {
+      expect(button).toBeDisabled();
+    }
+    // 正常的两行各有一个“删除”（已归档一栏折着，里面的还没渲染）
+    expect(screen.getAllByRole("button", { name: "删除" })).toHaveLength(2);
+    for (const button of screen.getAllByRole("button", { name: "删除" })) {
+      expect(button).toBeDisabled();
+    }
+    await user.click(screen.getByText(/已归档（1）/));
+    expect(
+      await screen.findByRole("button", { name: "取消归档" }),
+    ).toBeDisabled();
+    for (const button of screen.getAllByRole("button", { name: "编辑" })) {
+      expect(button).toBeEnabled();
+    }
+
+    // 收起表单后行上的动作恢复
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    for (const button of screen.getAllByRole("button", {
+      name: "归档",
+      exact: true,
+    })) {
+      expect(button).toBeEnabled();
+    }
+    for (const button of screen.getAllByRole("button", { name: "删除" })) {
+      expect(button).toBeEnabled();
+    }
+  });
+
   it("正在编辑 小张 时点 李四 行的“编辑”：表单整个换成 李四 的数据，保存的是 李四（评审重要 1：换编辑目标要重挂载）", async () => {
     const user = userEvent.setup();
     vi.mocked(updateMemberProfile).mockResolvedValue(aMemberProfile());
