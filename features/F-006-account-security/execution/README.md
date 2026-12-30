@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 4 个，共 13 个（2026-12-30 开工） |
+| 整体进度 | 已完成 5 个，共 13 个（2026-12-30 开工） |
 | 提交的范围 | 分支 `feature/f-006-account-security`，从 `main` 的 `73b7076` 之后起（`811b872` 是这个 feature 的第一个提交：四份文档） |
 | PR | 还没有 |
 
@@ -80,8 +80,18 @@
 
 - **执行人**：子代理（实现者一个、评审者两个、复审者一个），控制者定了四处执行期的设计澄清、独立重跑全量两次
 - **时间**：2026-12-30 06:30 到 07:18
-- **提交**：`2554b74`（实现）、``9616da4`（评审后的修复轮）、`62e1fbf`（控制者改测试辅助的一处）`（评审后的修复轮）
+- **提交**：`2554b74`（实现）、`9616da4`（评审后的修复轮）、`62e1fbf`（控制者改测试辅助的一处）
 - **测试的命令和结果**：实现者：先红后绿（红 A 运行时 5 条失败——写死清单；红 B 编译期 156 个找不到符号），`./gradlew spotlessApply check` 第一轮红在覆盖率（`WechatAuthState` 分支 0.83，`isNew()` 的 false 分支没盖到），照 VC-D02 补断言后 164 个测试类、1742 条通过。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check jacocoTestReport`：修复前 164 类 1742 条、0 失败，修复后 165 类 1751 条、0 失败；结果文件的时间戳（06:53、07:08）确认测试重新执行过。修复前整体行 97.6%、分支 93.3%，领域层有分支的类 28 个都在 90% 以上（`WechatAuthState` 分支 100%）；新代码里 `WechatOpenPlatformGateway` 分支 58.3%、`WechatConfig` 行 45.5%、`AccountSecurityService` 分支 88.0%——修复轮补直接用例后 整体行 97.8%、分支 94.1%，`WechatOpenPlatformGateway`、`WechatConfig`、`WechatAuthStateRepositoryImpl` 的行和分支都是 100%，`AccountSecurityService` 行 98.6%、分支 94.0%
 - **评审结果**：两路评审都通过；一轮修复后复审 十条全部解决、没有新的严重或重要问题（一条轻微：合并后的测试辅助对缺参数回 null，控制者改回抛错）。B 路：16 个用例条目逐句有落点，轻微 8 条（BND-I14 的两处断言、BND-U05 缺 40163 的 WARN 正断言、BND-I17 缺“数据不变”的显式断言、BND-U07 的反射扫描只扫了 String 字段、BND-D02 的一处注释、一条用例外的支撑用例）。A 路：主代码逐项对得上设计和任务说明，轻微 4 条（BND-I14 ④ 的 `consumed_at`、三个端点的注解口径、测试里两份地址解析、yml 的一处注释）；控制者点名的五个疑点都有结论——用户已绑微信走 `failed` 符合设计 2.2 节（`taken` 只给“已被其它账号使用”）；“消费在换取之前”与设计一致、缺参在一切之前不碰库；没有用户可触发的 500（`state` 任意串都算得出散列、重定向地址只由配置值拼成）；compose 的缺省在 Task 11 加 `.env.ci` 的键之前指向本机前端地址（端到端不碰微信，无害）；`RestClient` 的请求行日志在 DEBUG 级，不泄 secret。控制者另从覆盖率报告看到新代码有几条分支没有任何测试走到（编排层四条竞争分支、网关三条防御分支、装配的分支），一并进修复轮。实现者申报六处，裁决：`@PreUpdate` 是任务说明写错了（实体不持时钟，照先例对）；回调端点的 `@ApiResponse(302)` 保留（九条接口里唯一成功是 302 的）；`ACC_WECHAT_TAKEN` 的位置对（说明误写成 Task 3 已建）；`startWechatBinding` 用不到的 `client` 参数保留（和 Task 3 的 `sendPhoneCode` 同形）
 - **和计划不一致的地方及原因**：① 迁移编号 V0024（见“开工前的核对”）；② `WechatProperties` 放 `account/application`（计划写 `account/infrastructure/client`）：编排层拼回跳地址要读 `publicBaseUrl`，`ArchitectureRules` 不许应用层依赖基础设施；两个配置 record 的 `toString` 掩码（`SmsProperties` 顺手加）；③ compose 里 `APP_WECHAT_PUBLIC_BASE_URL` 带缺省，不按设计 5.2 节“裸透传”——compose 对未设的变量传空串，经宽松绑定会盖掉 yml 的缺省、回跳成了相对路径；④ 编排的形状是执行期定的：`startWechatBinding`、`completeWechatBinding`（抛 `WechatTakenException`，空返回是“没有完成绑定”）、`wechatCallbackRedirect`（缺参不碰库；`WechatTakenException` 翻成 `taken`、`WechatAlreadyBoundException` 翻成 `failed`）、`unbindWechat` 照 `unbindPhone`；⑤ BND-U08 的微信那一半照手机号的位置（编排层围着落库事务捕获）；⑥ BND-C02 的步骤有笔误，测试按“同一个 code 配各自的 state”写（见“开工前的核对”）；⑦ BND-I18 补一步“临时密码用户第 11 次 429”（钉 Task 3 评审指出的“429 先于 403”的过滤器次序）；⑧ 04:31 的清理任务改名 `purgeExpiredVerificationCodesAndAuthStates`、两次删除合并一条 INFO；⑨ 回调端点加 `@ApiResponse(302)`，契约里回调的响应是 302 而不是缺省的 200；⑩ `ACC_WECHAT_TAKEN` 是本任务加的（计划以为 Task 3 已建），插在设计 2.5 节的位置；⑪ 写死清单里计划没点名的：`SchemaMatchesDesignMigrationTest` 查询用的 `TABLE_LIST` 字符串、外键计数的注释
 - **遗留的问题**：用例文档两处要改——BND-C02 的步骤（“各自的 code 与 state”撞不到约束）、BND-I14 的“四次的 `wechatBound` 都是 false”（③ 的第一次回调是成功绑定）——列成提案等用户确认后再改；设计 1.8 节的包结构（`WechatProperties`）、5.2 节 compose 的透传口径、决策 07 的“影响”（迁移编号）随 Task 12 同步；持续集成的 `.env.ci` 还没设 `APP_WECHAT_PUBLIC_BASE_URL`，Task 11 加
+
+### Task 5
+
+- **执行人**：子代理（实现者一个、评审者两个、复审者一个），控制者定了两处执行期的裁决（仓储加 `findLatest`、失败审计的口径）、独立重跑全量两次
+- **时间**：2026-12-30 07:18 到 08:17
+- **提交**：`4113087`（实现）、``057b791`（评审后的修复轮）、`c2ce591`（控制者按复审的轻微观察改的一行）`（评审后的修复轮）
+- **测试的命令和结果**：实现者：先红后绿（红 B 编译期 146 个找不到符号，红 A 是契约测试在导出前的预期失败），`./gradlew spotlessApply check` 167 个测试类、1791 条通过。控制者两次独立重跑 `./gradlew spotlessCheck cleanTest check jacocoTestReport`：修复前 167 类 1791 条、0 失败，修复后 167 类 1791 条、0 失败；结果文件的时间戳（08:04、08:13）确认测试重新执行过。整体行修复前 97.9%、修复后 97.8%，分支修复前 94.3%、修复后 94.2%（两次之间生产代码没变）；领域层有分支的类 28 个都在 90% 以上；`PasswordResetService` 分支 100%（没盖的两行是散列的防御 catch）、`RateLimitFilter` 100%、三个新 DTO 100%
+- **评审结果**：两路评审都通过；一轮修复后复审 复审通过：五条都已解决（次序断言在循环内、7 个字符那行的错误码和明细、RST-I09 的 JDBC 断言、RST-I13 按盲索引计数、审计辅助的注释）；一条轻微观察——RST-I13 里乙的号码写成了字面量、夹具改号时断言会空转——控制者直接改成引用夹具常量（`c2ce591`，单独跑那个测试类 15 条通过，全量随 Task 6 再跑）。B 路：19 条用例逐句有落点，重要 1 条——弱口令的表驱动里次序表的清空在循环内、断言在循环外，四个 case 只有最后一个有“口令规则在查用户之前抛”的直接证据（RST-U02 的防枚举钉子）；轻微 3 条（RST-I09 缺验证码行未消费的 JDBC 断言、RST-I13 按全表计数、审计辅助的前提没写进注释）。A 路：编排次序、防枚举的字节级同形、限流装配逐项符合，散列和配额的代码和 `AccountSecurityService` 逐字一致；轻微 2 条（一处只断言了异常基类、一处 javadoc）；控制者点名的五个疑点都有结论——没绑定用户的失败审计按“有 id 就传”落且单元用例钉住；`findLatest` 的分界对四种行（输错作废、恰好过期、成功后消费、从没发过）都对，阈值取 `VerificationCode.MAX_ATTEMPTS`；两个地址限流器分开、有专门的用例；RST-I08 的“①②③④全程密码没有变”对④（本身含一次成功重置）读不通，是用例原文的笔误；实现者中途遇到的一次 `LedgerEndpointsIntegrationTest` 全类都是 4 开头的错误状态 在改动里找不到能波及的机制，控制者的独立全量没有复现。实现者申报五处，裁决：三处按可执行语义落的都认可（RST-I08 的旧口令断言放在③之后④之前、RST-I10 的临时密码账号先绑定再经仓储标旗标、审计的 `userId` 按说明第 4 条）；散列的防御 catch 不测（照前几轮）；`UserService` 既有两处分支没盖留给 Task 7 的整体门槛
+- **和计划不一致的地方及原因**：① **仓储加 `findLatest`（不看可用性）**——设计 1.5 节只写“第 5 次之后抛 REVOKED”，没写怎么和“过期”“重放”分开（三种情形 `findLatestUsable` 都是空）；没有可用的行时再查 `findLatest`，`attemptCount >= MAX_ATTEMPTS` 是输错作废 → `ACC_VERIFICATION_CODE_REVOKED`，否则 → `ACC_VERIFICATION_CODE_INVALID`（RST-I07 ②、I08 ②③④ 的要求）；设计 1.2.3、1.5 节随文档同步；② **失败审计的口径**：验证码校验失败的所有情形都记 `PASSWORD_RESET_BY_SMS`/`FAILURE`（用户不存在时 `userId` 为 null、`target` 是输入的用户名），口令规则的错误不记——没走到验证码，设计 5.5 节没写清；③ `applySmsPasswordReset` 的签名带 `username`（审计对象的来源；计划原文没有这个参数）；④ 计划里的“加 `deleteVerificationCode`”过时（Task 2 已建）；⑤ 发码和提交里的配额核对、散列算法在 `PasswordResetService` 里各复制一份私有的（设计 1.8 节没有抽公共组件，60 秒窗口照 Task 3 的裁决加一微秒）；⑥ `RateLimitFilter` 的构造器加两个参数（计划没点名，`RateLimitFilterTest` 两处直接构造的跟着改）
+- **遗留的问题**：用例文档一处要改——RST-I08 的“密码在①②③④全程没有变”改成“①②③（④之前）没有变”——列成提案等用户确认；设计 1.2.3、1.5、5.5 节随 Task 12 同步。实现者中途的一次 `LedgerEndpointsIntegrationTest` 全类都是 4 开头的错误状态（单独跑和整套重跑都绿）记在这里，以后的运行再出现就查
