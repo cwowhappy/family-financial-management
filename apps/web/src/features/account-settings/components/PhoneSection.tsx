@@ -29,9 +29,10 @@ interface PhoneFormValues {
 /**
  * 未绑定的形态：“未绑定 + 绑定”一行和三步表单（输入手机号 → 发送验证码，
  * 发出后 60 秒倒计时不能重发 → 输入验证码提交）。表单和它的状态（展开、
- * 已发码、倒计时、提示、输入值）只属于“这一轮未绑定”：父组件以
- * `user.phone` 为 key 挂它，绑定成功后换到已绑定的形态把它卸载，解绑后
- * 重新挂载——输入和倒计时都是新的，上一轮的三步表单不留到解绑后的页面。
+ * 已发码、倒计时、提示、输入值）只属于“这一轮未绑定”：已绑定形态和本形态
+ * 是两个不同的元素，父组件的条件分支随 `user.phone` 把它们换进换出，绑定
+ * 成功后卸载本形态，解绑后重新挂载——输入和倒计时都是新的，上一轮的三步
+ * 表单不留到解绑后的页面。
  */
 function UnboundPhoneForm() {
   const router = useRouter();
@@ -202,7 +203,7 @@ export function PhoneSection({ user }: { user: UserResponse }) {
           />
         </>
       ) : (
-        <UnboundPhoneForm key={user.phone ?? "unbound"} />
+        <UnboundPhoneForm />
       )}
     </Card>
   );

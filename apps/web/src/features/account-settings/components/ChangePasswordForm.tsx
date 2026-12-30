@@ -18,17 +18,10 @@ function passwordLength(value: string): number {
 }
 
 /**
- * 修改密码表单（设计 4.3）。默认用在改密码页（验收 18）：成功后回到 `next`
- * 指的站内页面，刷新后布局重新判断登录态；设置页（Task 19）传 `onSuccess`
- * 时改为留在当前页，由调用方提示结果。
+ * 修改密码表单（设计 4.3）。用在改密码页（验收 18）：成功后回到 `next`
+ * 指的站内页面，刷新后布局重新判断登录态。
  */
-export function ChangePasswordForm({
-  next,
-  onSuccess,
-}: {
-  next: string;
-  onSuccess?: () => void | Promise<void>;
-}) {
+export function ChangePasswordForm({ next }: { next: string }) {
   const router = useRouter();
   const [form] = Form.useForm();
   const [pending, setPending] = useState(false);
@@ -45,16 +38,8 @@ export function ChangePasswordForm({
         currentPassword: values.currentPassword,
         newPassword: values.newPassword,
       });
-      if (onSuccess) {
-        // 留在当前页，成功的表现交给调用方（设置页提示“已修改、其它设备需要重新登录”）；
-        // 旧密码和新密码不留在表单里，改完可以接着改下一次
-        setPending(false);
-        form.resetFields();
-        await onSuccess();
-        return;
-      }
-      // 改密码页的用法：回到 next 指的页面，其它设备的会话已经失效，
-      // 刷新让服务端布局重新判断登录态
+      // 回到 next 指的页面，其它设备的会话已经失效，刷新让服务端布局
+      // 重新判断登录态
       router.replace(safeNextPath(next));
       router.refresh();
     } catch (error) {
