@@ -18,7 +18,10 @@ export function AccountList({
   baseCurrency: string;
 }) {
   return (
+    // 行的根带 listitem（见 AccountListItem），容器带 list 的语义
+    // （Listy 把多余的属性透传到根节点）
     <Listy
+      role="list"
       items={items}
       rowKey="id"
       virtual={false}

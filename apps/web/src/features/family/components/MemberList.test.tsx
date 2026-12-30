@@ -59,6 +59,7 @@ describe("成员列表（WEB-U08、WEB-U14）", () => {
   it("行根带 listitem 的语义、以昵称为可访问名（端到端按角色找行，F-004 遗留第 17 条）", () => {
     renderList(<MemberList memberships={theMemberships()} canRemove />);
 
+    expect(screen.getByRole("list")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(
       theMemberships().length,
     );

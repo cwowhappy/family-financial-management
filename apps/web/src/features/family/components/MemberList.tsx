@@ -34,7 +34,10 @@ export function MemberList({
   const { pendingId, actionError, run } = useItemAction();
 
   return (
+    // 行的根带 listitem（见 itemRender），容器带 list 的语义
+    // （Listy 把多余的属性透传到根节点）
     <Listy
+      role="list"
       items={memberships}
       rowKey="id"
       virtual={false}

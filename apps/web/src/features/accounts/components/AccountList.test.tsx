@@ -50,6 +50,11 @@ describe("首页的账户列表（WEB-U02、WEB-U03）", () => {
     expect(screen.getByText("现金")).toBeInTheDocument();
     expect(screen.getByText("1,234.50")).toBeInTheDocument();
     expect(screen.queryByText("已超限")).not.toBeInTheDocument();
+    // 行的根是 listitem，容器的语义是 list（端到端按角色找）
+    expect(screen.getByRole("list")).toBeInTheDocument();
+    expect(
+      screen.getByRole("listitem", { name: "钱包现金" }),
+    ).toBeInTheDocument();
   });
 
   it("储蓄卡按现金账户显示余额，余额为负时标红（WEB-U02）", () => {

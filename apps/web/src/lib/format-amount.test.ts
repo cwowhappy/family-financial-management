@@ -38,7 +38,7 @@ describe("金额的显示格式（WEB-U04）", () => {
     expect(formatAmount("20", { sign: "never" })).toBe("20.00");
   });
 
-  // 照 format-time.ts 的做法：解析不了的坏数据显示占位符，不让页面崩。
+  // 照 format-time.tsx 的做法：解析不了的坏数据显示占位符，不让页面崩。
   // NaN 和正负无穷不是十进制数，也当坏数据处理（decimal.js 不抛错，要自己挡）
   it.each(["", "abc", "12,34", "--5", "NaN", "Infinity", "-Infinity"])(
     "解析不了的 %j 显示占位符",

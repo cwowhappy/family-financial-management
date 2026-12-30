@@ -101,6 +101,9 @@ describe("分类管理列表", () => {
     await user.click(screen.getByText(/已隐藏（1）/));
     await waitFor(() => expect(items()).toHaveLength(5));
     expect(screen.getByRole("listitem", { name: "宠物" })).toBeInTheDocument();
+
+    // 容器的语义是 list：收入、支出两组各一个，展开已隐藏后是第三个
+    expect(screen.getAllByRole("list")).toHaveLength(3);
   });
 
   it("WEB-U01：收入组在前、支出组在后，早餐缩进在餐饮下面并带图标，预置的标着预置，每项有该有的动作，已隐藏的折成一栏", async () => {

@@ -167,6 +167,8 @@ describe("账户管理（WEB-U17）", () => {
 
     // 已归档的一栏默认折叠，先展开
     await user.click(screen.getByText(/已归档（1）/));
+    // 正常列表一个 list 容器；已归档一栏展开后是第二个（ArchivedAccounts）
+    expect(screen.getAllByRole("list")).toHaveLength(2);
     await user.click(await screen.findByRole("button", { name: "取消归档" }));
 
     await waitFor(() =>

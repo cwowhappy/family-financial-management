@@ -28,7 +28,10 @@ export function ArchivedAccounts({ items }: { items: AccountResponse[] }) {
           key: "archived",
           label: `已归档（${items.length}）`,
           children: (
+            // 行的根带 listitem（见 AccountListItem），容器带 list 的语义
+            // （同 AccountManageList）
             <Listy
+              role="list"
               items={items}
               rowKey="id"
               virtual={false}

@@ -52,7 +52,10 @@ export function AccountManageList({
             }
           />
         ) : (
+          // 行的根带 listitem（见 AccountListItem），ARIA 要求 listitem 被
+          // list 拥有：容器带 list 的语义（Listy 把多余的属性透传到根节点）
           <Listy
+            role="list"
             items={active}
             rowKey="id"
             virtual={false}

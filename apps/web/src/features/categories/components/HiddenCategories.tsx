@@ -32,7 +32,10 @@ export function HiddenCategories({ items }: { items: CategoryResponse[] }) {
           key: "hidden",
           label: `已隐藏（${items.length}）`,
           children: (
+            // 行的根带 listitem（见 itemRender），容器带 list 的语义
+            // （同 CategoryManageList）
             <Listy
+              role="list"
               items={items}
               rowKey="id"
               virtual={false}

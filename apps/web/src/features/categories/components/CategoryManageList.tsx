@@ -131,7 +131,10 @@ export function CategoryManageList({
             return (
               <section key={group.type}>
                 <Typography.Title level={5}>{group.title}</Typography.Title>
+                {/* 行的根带 listitem（见 renderRow），容器带 list 的语义
+                    （Listy 把多余的属性透传到根节点） */}
                 <Listy
+                  role="list"
                   items={rows}
                   rowKey={(row) => row.category.id}
                   virtual={false}
