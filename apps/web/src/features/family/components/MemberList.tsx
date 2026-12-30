@@ -1,7 +1,10 @@
 "use client";
 
 import { Button, Flex, Listy, Popconfirm, Typography } from "antd";
-import { formatDateTime } from "@/features/account-settings/format-time";
+import {
+  FormattedDateTime,
+  formatDateTime,
+} from "@/features/account-settings/format-time";
 import type { MembershipResponse } from "@/lib/api/types.gen";
 import { useItemAction } from "@/lib/use-item-action";
 import { removeMember } from "../api";
@@ -57,7 +60,11 @@ export function MemberList({
               {ROLE_LABELS[membership.role] ?? membership.role}
             </Typography.Text>
             <Typography.Text type="secondary">
-              {`加入于 ${formatDateTime(membership.joinedAt)}`}
+              {`加入于 `}
+              <FormattedDateTime
+                iso={membership.joinedAt}
+                format={formatDateTime}
+              />
             </Typography.Text>
           </Flex>
           <Flex align="center" gap={8}>
