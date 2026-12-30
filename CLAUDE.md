@@ -98,7 +98,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 模块怎么分、每个模块负责哪些实体、聚合怎么划分，在[总体架构](docs/technical/总体架构.md)第 3 章。根包下第一层的子包，除了 `shared` 和 `config`，都算业务模块。
 
-- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在有四部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码、UUIDv7 标识的生成器 `UuidV7Generator`、业务日期的时区和“今天” `BusinessDates`、字段加密的端口 `FieldCipher`）、`shared/api`（健康检查、统一的错误处理、请求标识和请求日志、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser`、从请求里读客户端信息的 `ClientRequests`）、`shared/application`（`ClientRequests.of` 返回的 `ClientInfo`；共享内核只有这一个应用层的类，没有需要编排的用例）和 `shared/infrastructure`（各模块共用的技术实现，F-006 起：字段加密的实现 `AesGcmFieldCipher`、日志里手机号掩码的转换规则 `MaskingMessageConverter`）。
+- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在有四部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码、UUIDv7 标识的生成器 `UuidV7Generator`、业务日期的时区和“今天” `BusinessDates`、字段加密的端口 `FieldCipher`）、`shared/api`（健康检查、统一的错误处理、请求标识和请求日志、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser`、从请求里读客户端信息的 `ClientRequests`）、`shared/application`（`ClientRequests.of` 返回的 `ClientInfo`、字段加密的配置 `FieldEncryptionProperties`——F-006 起；没有需要编排的用例）和 `shared/infrastructure`（各模块共用的技术实现，F-006 起：字段加密的实现 `AesGcmFieldCipher`、日志里手机号掩码的转换规则 `MaskingMessageConverter`）。
 - `config` 放 Spring 的配置类，负责装配。
 
 **这些规则由 ArchUnit 强制执行。** 规则写在测试代码的 [ArchitectureRules](services/api/src/test/java/io/github/cwowhappy/familyfinance/architecture/ArchitectureRules.java) 里：`ArchitectureTest` 用它检查主代码，`ArchitectureRulesTest` 再用一组故意违规的类验证每条规则都确实拦得住。按模块生成的那两条（模块只公开它的应用层、共享内核不依赖模块）随着代码里出现的模块自动生效。
@@ -137,7 +137,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 3. 数据访问层：属于账本的表都带 `ledger_id`，仓储的每个查询方法都带账本的标识，引用账本内对象的列用复合外键。
 4. 测试：每个接口至少四个用例，分别是未登录 401、没有权限 403、访问别人的账本 403 并且响应里没有任何数据、有权限时结果正确。
 
-**登录已由 F-001 实现**（用户名和密码，注册凭邀请码）：会话存在服务端，浏览器用 HttpOnly 的 Cookie `ffm_session` 携带；跨站请求伪造的防护不用 Spring 的令牌，由 `shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源校验；注册、登录和查看、接受邀请按客户端地址限流（环境变量 `APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE`）；登录、退出、修改密码、重置密码和家庭的五个动作记审计日志。四道防线里第一道和第二道已就位，越权的用例跟接口一起写。手机号和微信的绑定、找回密码已由 F-006 实现：手机号在库里是 AES-256-GCM 的密文加盲索引，明文只对本人返回；找回密码按用户名开始（没绑定手机号的走运维命令重置），绑定、解绑要输当前密码，找回密码的两条公开接口和账号安全的五条登录态接口按地址或按用户限流——接口与错误码见[接口契约](docs/technical/接口契约.md)、[安全设计](docs/technical/安全设计.md)。
+**登录已由 F-001 实现**（用户名和密码，注册凭邀请码）：会话存在服务端，浏览器用 HttpOnly 的 Cookie `ffm_session` 携带；跨站请求伪造的防护不用 Spring 的令牌，由 `shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源校验；注册、登录和查看、接受邀请按客户端地址限流（环境变量 `APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE`）；登录、退出、修改密码、重置密码和家庭的五个动作记审计日志。四道防线里第一道和第二道已就位，越权的用例跟接口一起写。手机号和微信的绑定、找回密码已由 F-006 实现：手机号在库里是 AES-256-GCM 的密文加盲索引，明文只对本人返回；找回密码按用户名开始（没绑定手机号的走运维命令重置），解绑要输当前密码，找回密码的两条公开接口和账号安全的五条登录态接口按地址或按用户限流——接口与错误码见[接口契约](docs/technical/接口契约.md)、[安全设计](docs/technical/安全设计.md)。
 
 ### 金额
 

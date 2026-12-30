@@ -5,9 +5,9 @@
 | 版本 | v0.2 |
 | 日期 | 2026-12-30 |
 | 状态 | 已通过（2026-12-29；执行期更正随文档同步记入修订记录） |
-| 依据 | 技术设计 v0.1、测试用例 v0.1 |
+| 依据 | 技术设计 v0.2、测试用例 v0.2 |
 
-依据技术设计生成的、任务粒度的编码和测试计划。写法见 [feature 开发](../../README.md)。依据的需求规格（v0.1）、技术设计（v0.1）、决策记录（v0.1）和测试用例（v0.1）都已通过（2026-12-29）：四个产品规则（找回密码的入口、绑定微信在 M1 的范围、绑微信要不要先绑手机号、覆盖率门槛的数值，需求规格第 3 章第 1、3、5、6 条）产品负责人 2026-12-29 已逐个确认、都按推荐项；打磨项里随需求评审问的两件（F-003 遗留第 10 条、F-004 遗留第 4 条，需求第 43 条）也已确认、都按推荐项（决策 16 与设计 4.5、4.6 节），结论记在需求规格第 3 章补充说明，计划和任务照已确认的结论写。评审有变化时计划和任务跟着改。
+依据技术设计生成的、任务粒度的编码和测试计划。写法见 [feature 开发](../../README.md)。依据的需求规格（v0.1）、技术设计（v0.2）、决策记录（v0.2）和测试用例（v0.2）都已通过（2026-12-29，技术设计与决策记录的执行期更正见它们各自的修订记录）：四个产品规则（找回密码的入口、绑定微信在 M1 的范围、绑微信要不要先绑手机号、覆盖率门槛的数值，需求规格第 3 章第 1、3、5、6 条）产品负责人 2026-12-29 已逐个确认、都按推荐项；打磨项里随需求评审问的两件（F-003 遗留第 10 条、F-004 遗留第 4 条，需求第 43 条）也已确认、都按推荐项（决策 16 与设计 4.5、4.6 节），结论记在需求规格第 3 章补充说明，计划和任务照已确认的结论写。评审有变化时计划和任务跟着改。
 
 > **给按计划自动执行的工具**：按顺序一次执行一个任务。任务标题是 `Task N：一句话说明`，每个任务的步骤用复选框（`- [ ]`）跟踪。执行情况记进[执行记录](../execution/README.md)。
 
@@ -77,7 +77,7 @@
 
 1. 绑定路径的失败计数不能随事务回滚：`recordFailedAttempt` 在落库事务外独立提交，连错 5 次后第 6 次（正确码）报 `ACC_VERIFICATION_CODE_REVOKED`——绑定和找回两条路径都要成立。BND-I11、RST-I08，Task 3、5。
 2. 提交重置密码的防枚举次序：口令规则在查用户之前，不存在的用户名 + 弱口令也是 `ACC_PASSWORD_WEAK`，不存在的用户名 + 合规口令统一 `ACC_VERIFICATION_CODE_INVALID`；此时验证码未消费、不作废。RST-I07、RST-U02、RST-I09，Task 5。
-3. 审计约束的基数：`V0024` 按现有的 11 个（`V0020` 加了 `LEDGER_SETTINGS_CHANGED`）加本 feature 的 5 个重建同名约束，共 16 个；动手前对着 `AuditAction` 的实际取值复核（`LEGAL_ACTIONS` 的清单就是对照物）。`AuditActionsMigrationTest`，Task 3。
+3. 审计约束的基数：`V0023` 按现有的 11 个（`V0020` 加了 `LEDGER_SETTINGS_CHANGED`）加本 feature 的 5 个重建同名约束，共 16 个；动手前对着 `AuditAction` 的实际取值复核（`LEGAL_ACTIONS` 的清单就是对照物）。`AuditActionsMigrationTest`，Task 3。
 4. `wechat_auth_states.user_id` 的外键索引 `ix_wechat_auth_states_user_id`（数据库规范 6.1 第 1 条）：漏了 `SchemaMatchesDesignMigrationTest.foreignKeyColumnsAreIndexed` 直接红。BND-D02，Task 4。
 5. 六个环境变量走 application.yml 的占位符、缺省不能省：`FIELD_ENCRYPTION_KEY`、`FIELD_ENCRYPTION_KEY_VERSION`、`ALIYUN_SMS_ACCESS_KEY_ID/SECRET`、`WECHAT_APP_ID/SECRET` 宽松绑定绑不上属性名。ENC-U06、ENC-U08、VC-U08，Task 1、2。
 6. `@ConditionalOnProperty` 看不见 record 的默认值：两个 provider 的缺省 `fixed` 显式写进 application.yml，`test` 配置不设这两个键，集成测试全部自动落替身。Task 2、4。
@@ -103,8 +103,8 @@
 |---|---|---|---|---|---|
 | 1 | 底子：`PhoneNumber` 值对象、字段加密与盲索引、日志掩码、`users` 的新列（V0021） | `services/api` | `feature/f-006-account-security` | 助手 | 未开始 |
 | 2 | 验证码：聚合与表（V0022）、短信网关的两个实现、测试取码接口、清理任务 | `services/api` | 同上 | 助手 | 未开始 |
-| 3 | 审计的五个动作（V0024）；手机号的绑定与解绑 | `services/api` | 同上 | 助手 | 未开始 |
-| 4 | 微信的绑定与解绑：授权状态（V0023）、网关与回调 | `services/api` | 同上 | 助手 | 未开始 |
+| 3 | 审计的五个动作（V0023）；手机号的绑定与解绑 | `services/api` | 同上 | 助手 | 未开始 |
+| 4 | 微信的绑定与解绑：授权状态（V0024）、网关与回调 | `services/api` | 同上 | 助手 | 未开始 |
 | 5 | 找回密码的两个公开接口：按地址限流、防枚举的次序 | `services/api` | 同上 | 助手 | 未开始 |
 | 6 | 加固与服务端的顺手改：同源校验按 `Host`、镜像缺省的配置、昵称按码点 | `services/api` | 同上 | 助手 | 未开始 |
 | 7 | 覆盖率的整体门槛；接口服务的收尾 | `services/api` | 同上 | 助手 | 未开始 |
@@ -123,7 +123,7 @@
 
 **文档提交之前**：`export LANG=en_US.UTF-8` 后 `python3 scripts/check-docs.py` 四项核对通过。
 
-**和粗想次序的四处不同，理由**：①审计的五个动作和 `V0024` 并进绑定的第一个任务（Task 3）一起落——迁移、枚举、记录方法必须同任务一致（`AuditActionsMigrationTest` 一次改到 16），找回（Task 5）复用其中的 `PASSWORD_RESET_BY_SMS`，粗想把它排在找回那步会拆散这三样；②绑定（Task 3、4）排在找回（Task 5）之前——找回的集成用例要用"已绑定手机号的乙"当夹具，用例表 README 的约定是经"发码 → 取码 → 绑定"的接口流程造乙，绑定不先落地这些用例没有造法；③验证码的配额与日志用例（VC-U05、VC-I01 到 I06）随绑定的发送接口落（Task 3），不随 Task 2——它们压在 `POST /users/me/phone/code` 上，那条接口 Task 3 才有，Task 2 只落聚合、表、网关、取码接口和清理；④设计第 6 章第二张表里服务端的顺手改（springdoc 媒体类型、入口点日志、`page` 上限、IPv6、存量错误响应声明）并进 Task 6，前端打磨项单独 Task 10——粗想的第 ⑤ 步只点了三件加固，第二张表的其余项也要有落点。
+**和粗想次序的四处不同，理由**：①审计的五个动作和 `V0023` 并进绑定的第一个任务（Task 3）一起落——迁移、枚举、记录方法必须同任务一致（`AuditActionsMigrationTest` 一次改到 16），找回（Task 5）复用其中的 `PASSWORD_RESET_BY_SMS`，粗想把它排在找回那步会拆散这三样；②绑定（Task 3、4）排在找回（Task 5）之前——找回的集成用例要用"已绑定手机号的乙"当夹具，用例表 README 的约定是经"发码 → 取码 → 绑定"的接口流程造乙，绑定不先落地这些用例没有造法；③验证码的配额与日志用例（VC-U05、VC-I01 到 I06）随绑定的发送接口落（Task 3），不随 Task 2——它们压在 `POST /users/me/phone/code` 上，那条接口 Task 3 才有，Task 2 只落聚合、表、网关、取码接口和清理；④设计第 6 章第二张表里服务端的顺手改（springdoc 媒体类型、入口点日志、`page` 上限、IPv6、存量错误响应声明）并进 Task 6，前端打磨项单独 Task 10——粗想的第 ⑤ 步只点了三件加固，第二张表的其余项也要有落点。
 
 ## 4. 接口服务
 
@@ -185,7 +185,7 @@
 
 - **改哪些文件**：
   - 修改 `account/domain/AuditAction.java`（加 `PHONE_BOUND`、`PHONE_UNBOUND`、`WECHAT_BOUND`、`WECHAT_UNBOUND`、`PASSWORD_RESET_BY_SMS`）、`account/application/AuditLogService.java`（加五个记录方法，签名照设计 5.5 节：手机号的参数是掩码字符串，带结果的带 `AuditResult`）
-  - 新建 `src/main/resources/db/migration/V0024__widen_audit_actions_for_account_security.sql`（删旧约束、按现有的 11 个取值加本 feature 的 5 个重建 `ck_audit_logs_action`，照 `V0015` 的写法；**基数在动手前对着 `AuditAction` 的实际取值核一遍**）
+  - 新建 `src/main/resources/db/migration/V0023__widen_audit_actions_for_account_security.sql`（删旧约束、按现有的 11 个取值加本 feature 的 5 个重建 `ck_audit_logs_action`，照 `V0015` 的写法；**基数在动手前对着 `AuditAction` 的实际取值核一遍**）
   - 修改 `account/AuditActionsMigrationTest.java`（`LEGAL_ACTIONS` 加 5 个变 16、总数断言 11 改 16、用例名和 `@DisplayName` 里的数量说法一起改）
   - 修改 `account/domain/User.java`（五个字段：`phone` 挂 `PhoneNumberCipherConverter` 的 `@Convert`、`phoneBlindIndex`、`phoneBoundAt`、`wechatOpenid`、`wechatBoundAt`；四个方法 `bindPhone(phone, blindIndex, now)`、`unbindPhone(now)`、`bindWechat(openid, now)`、`unbindWechat(now)`——绑微信与绑手机号互相独立，`bindWechat` 不查手机号、没有前置条件）、新建 `account/domain/UserTest.java` 或在现有聚合测试里补（BND-U01..U03）
   - 新建 `account/domain/exception/` 下七个类：`VerificationCodeInvalidException`、`VerificationCodeRevokedException`、`PhoneAlreadyBoundException`、`PhoneNotBoundException`、`PhoneTakenException`、`SmsTooFrequentException`、`SmsDailyLimitReachedException`
@@ -203,7 +203,7 @@
 - **怎么验证**：`./gradlew test --tests 'io.github.cwowhappy.familyfinance.account.*' --tests '*family*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过（契约清单现值加 4；`AuditActionsMigrationTest` 认 16 个动作；`ArchitectureRules` 通过——过滤器读 `CurrentUser` 的方向照 `PasswordChangeRequiredFilter` 的既有做法）。
 - **步骤**：
   - [ ] 核 `AuditAction` 的实际取值；写 `AuditActionsMigrationTest` 的新清单和聚合、编排的测试，跑，确认失败
-  - [ ] 写 V0024 和审计的五个方法；改 `User` 聚合、两个查询、`UserResponse`
+  - [ ] 写 V0023 和审计的五个方法；改 `User` 聚合、两个查询、`UserResponse`
   - [ ] 写发码、绑定、解绑的编排、控制器、DTO；写 `AccountActionRateLimitFilter` 和装配
   - [ ] 写集成与并发的用例、造乙的夹具；重新导出 `openapi.json`，更新契约清单（现值加 4）
   - [ ] 跑全量命令，确认通过
@@ -212,7 +212,7 @@
 ### Task 4：微信的绑定与解绑：授权状态（V0024）、网关与回调
 
 - **改哪些文件**：
-  - 新建 `src/main/resources/db/migration/V0023__create_wechat_auth_states.sql`（DDL 照设计 3.2 节：`ux_wechat_auth_states_state_hash`、外键、`ix_wechat_auth_states_expires_at`、**`ix_wechat_auth_states_user_id`**（外键列的索引，数据库规范 6.1））
+  - 新建 `src/main/resources/db/migration/V0024__create_wechat_auth_states.sql`（DDL 照设计 3.2 节：`ux_wechat_auth_states_state_hash`、外键、`ix_wechat_auth_states_expires_at`、**`ix_wechat_auth_states_user_id`**（外键列的索引，数据库规范 6.1））
   - 新建 `account/domain/WechatAuthState.java`（`state` 不落库、只存 SHA-256；`isUsableAt`、`consume`；10 分钟过期）、`WechatAuthStateRepository.java`（`save`、`findByStateHash`、`consumeIfUsable`、`deleteExpiredBefore`）、`WechatGateway.java`（`authorizationUrl(String state)`、`Optional<String> exchangeOpenid(String code)`）、`exception/WechatAlreadyBoundException.java`、`WechatNotBoundException.java`、`WechatTakenException.java`
   - 新建 `account/infrastructure/persistence/JpaWechatAuthStates.java`、`WechatAuthStateRepositoryImpl.java`
   - 新建 `account/infrastructure/client/WechatProperties.java`（`appId`、`appSecret`、`publicBaseUrl`）、`WechatOpenPlatformGateway.java`（`RestClient`；URL 拼接照事实的参数形状；`errcode` 非 0 或超时返回 empty 记 WARN）、`FixedWechatGateway.java`（授权地址回到本站回调、`code = "test-" + state`、openid 按 code 派生 SHA-256 前 16 位）
@@ -228,7 +228,7 @@
 - **怎么验证**：`./gradlew test --tests 'io.github.cwowhappy.familyfinance.account.*'` 输出 `BUILD SUCCESSFUL`；`./gradlew spotlessApply check` 通过（二十张表；契约清单现值加 7；`SchemaMatchesDesignMigrationTest` 的外键索引检查过）。
 - **步骤**：
   - [ ] 写聚合、网关、迁移与数据层的测试，跑，确认失败
-  - [ ] 写 V0023；写 `WechatAuthState`、仓储、两个网关、`WechatProperties`、`WechatConfig`
+  - [ ] 写 V0024；写 `WechatAuthState`、仓储、两个网关、`WechatProperties`、`WechatConfig`
   - [ ] 写发起授权、回调、解绑微信的编排和端点；`permitAll` 加回调；清理任务补第二次调用
   - [ ] 更新写死清单（二十张、CSV）；重新导出 `openapi.json`，更新契约清单（现值加 7）；compose 四行
   - [ ] 跑同一个命令，确认通过
@@ -427,4 +427,4 @@
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v0.1 | 2026-12-29 | 首次写成，评审通过（13 个任务）；过程和问题清单见[计划评审](评审.md) |
-| v0.2 | 2026-12-30 | 执行期更正随文档同步（F-006 的 Task 12；提案清单 A 组、B 组产品负责人 2026-12-30 答复“全部按建议改”）：Task 3、Task 4 标题里的迁移编号改成对调后的（审计放宽实为 `V0023`、微信建表实为 `V0024`，与设计的 A10 同批）；Task 10 里“照 F-003 决策 17 视同全部日期”更正为 F-004 的决策 17（A9）；Task 11 的预算注释文件清单按实现更正（`e2e/support.ts`、`e2e/global-setup.ts` 的文件头也写着限流值，实改八处，B14）、`beforeAll` 的登录说法与 ③ 的超时口径按实现更正（B15）。Task 10 的链接按钮实为 13 个代码位置——计划正文里的“9 处”不改数字，以此为准（A22） |
+| v0.2 | 2026-12-30 | 执行期更正随文档同步（F-006 的 Task 12；提案清单 A 组、B 组产品负责人 2026-12-30 答复“全部按建议改”）：Task 3、Task 4 标题和正文里的迁移编号（总览表、第 1 节的基数、文件清单）改成对调后的（审计放宽实为 `V0023`、微信建表实为 `V0024`，与设计的 A10 同批）；Task 10 里“照 F-003 决策 17 视同全部日期”更正为 F-004 的决策 17（A9）；Task 11 的预算注释文件清单按实现更正（`e2e/support.ts`、`e2e/global-setup.ts` 的文件头也写着限流值，实改八处，B14）、`beforeAll` 的登录说法与 ③ 的超时口径按实现更正（B15）。Task 10 的链接按钮实为 13 个代码位置——计划正文里的“9 处”不改数字，以此为准（A22） |
