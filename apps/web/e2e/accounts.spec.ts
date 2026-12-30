@@ -1,6 +1,7 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   createAccountThroughApi,
+  listRow,
   loginThroughApi,
   loginThroughUi,
   logoutThroughApi,
@@ -8,6 +9,7 @@ import {
   registrationInviteCode,
   registerThroughApi,
   registerThroughUi,
+  selectOption,
   uniqueUsername,
 } from "./support";
 
@@ -68,21 +70,6 @@ async function registerAndCreateAccounts(
   return { username, password };
 }
 
-/**
- * 首页账户列表的一行。行容器是 antd Listy 给每行的 div（类
- * ant-listy-item），行里是“名称、类型的中文名、余额”；类型的中文名可能
- * 和别的账户名相同（E2E-13 的两个账户都是储蓄卡，两行都有“储蓄卡”的
- * 字样），所以名称绑在主要文字的精确匹配上——类型名是次要文字（带
- * ant-typography-secondary），不会命中，余额的断言就落在这一个行里。
- */
-function accountRow(page: Page, name: string): Locator {
-  return page.locator(".ant-listy-item").filter({
-    has: page.locator(
-      `.ant-typography:not(.ant-typography-secondary):text-is("${name}")`,
-    ),
-  });
-}
-
 test.describe("记第一笔账（E2E-11，操作流程 F-01 第 4 到 6 步）", () => {
   test("注册后添加资金账户、记第一笔支出，首页的余额更新 @smoke", async ({
     page,
@@ -117,7 +104,7 @@ test.describe("记第一笔账（E2E-11，操作流程 F-01 第 4 到 6 步）",
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.getByText("现金账户余额合计 970.00")).toBeVisible();
     await expect(page.getByText("信用账户欠款合计 0.00")).toBeVisible();
-    await expect(accountRow(page, "现金")).toContainText("970.00");
+    await expect(listRow(page, "现金")).toContainText("970.00");
   });
 });
 
@@ -129,12 +116,10 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     await page.goto("/login");
     await loginThroughUi(page, username, password);
 
-    // 记一笔收入 500（分类“工资收入”），账户默认选“现金”。类型的单选
-    // 按钮的原生 input 是 0 尺寸、透明的，点不到，点包着它的 label
+    // 记一笔收入 500（分类“工资收入”），账户默认选“现金”；类型按
+    // 可访问名点单选按钮（原生 input 和包着它的 label 关联着）
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
-    await page
-      .locator("label.ant-radio-button-wrapper", { hasText: "收入" })
-      .click();
+    await page.getByRole("radio", { name: "收入" }).check();
     await page.getByLabel("金额").fill("500");
     await page.getByLabel("分类").click();
     await page.getByRole("option", { name: "工资收入" }).click();
@@ -201,28 +186,19 @@ test.describe("转账（E2E-13，操作流程 F-04）", () => {
     await page.goto("/login");
     await loginThroughUi(page, username, password);
 
-    // 首页点“转账”：转出现金、转入储蓄卡、金额 300。这一页有两个下拉，
-    // 选完转出账户后它的选项列表还留在页面里，按字段把选项限定在打开的
-    // 那个列表里（下拉的列表 id 是输入框的 id 加 _list）
+    // 首页点“转账”：转出现金、转入储蓄卡、金额 300。下拉的选项按可
+    // 访问名选（support 的 selectOption 读输入框的 aria-controls）
     await page.getByRole("link", { name: "转账", exact: true }).click();
-    await page.getByLabel("转出账户").click();
-    await page
-      .locator("#fromAccountId_list")
-      .getByRole("option", { name: "现金" })
-      .click();
-    await page.getByLabel("转入账户").click();
-    await page
-      .locator("#toAccountId_list")
-      .getByRole("option", { name: "储蓄卡" })
-      .click();
+    await selectOption(page, "转出账户", "现金");
+    await selectOption(page, "转入账户", "储蓄卡");
     await page.getByLabel("金额").fill("300");
     await page.getByRole("button", { name: "保存" }).click();
 
     // 回首页：现金那一行是 700.00、储蓄卡那一行是 500.00，合计仍是 1,200.00
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.getByText("现金账户余额合计 1,200.00")).toBeVisible();
-    await expect(accountRow(page, "现金")).toContainText("700.00");
-    await expect(accountRow(page, "储蓄卡")).toContainText("500.00");
+    await expect(listRow(page, "现金")).toContainText("700.00");
+    await expect(listRow(page, "储蓄卡")).toContainText("500.00");
 
     // 全部流水里有一条转账：现金 → 储蓄卡 -300.00
     await page.getByRole("link", { name: "全部流水" }).click();
@@ -244,11 +220,9 @@ test.describe("本金的标记（E2E-14）", () => {
     await loginThroughUi(page, username, password);
 
     // 记一笔收入 200，分类“收回借款”（带本金往来标记）；类型切换照
-    // E2E-12 的写法点 label
+    // E2E-12 的写法按可访问名点单选按钮
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
-    await page
-      .locator("label.ant-radio-button-wrapper", { hasText: "收入" })
-      .click();
+    await page.getByRole("radio", { name: "收入" }).check();
     await page.getByLabel("金额").fill("200");
     await page.getByLabel("分类").click();
     await page.getByRole("option", { name: "收回借款" }).click();

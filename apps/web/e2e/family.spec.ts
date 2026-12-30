@@ -7,9 +7,12 @@ import {
   type Page,
 } from "@playwright/test";
 import {
+  listRow,
   loginThroughUi,
   randomPassword,
   registerThroughApi,
+  selectMultiOptions,
+  selectOption,
   uniqueUsername,
 } from "./support";
 
@@ -121,11 +124,7 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     // 加入页：家庭名称和有效期至（核对是客户端挂载后的请求，等它完成）
     await expect(page.getByText("张家", { exact: true })).toBeVisible();
     await expect(page.getByText(/有效期至：/)).toBeVisible();
-    await page.getByLabel("档案", { exact: true }).click();
-    await page
-      .locator("#profileId_list")
-      .getByRole("option", { name: "小张" })
-      .click();
+    await selectOption(page, "档案", "小张");
     await page.getByRole("button", { name: /加\s*入/ }).click();
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.getByText("已加入 张家")).toBeVisible();
@@ -136,15 +135,11 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
 
   /**
    * 家庭页“成员”卡里某个人的一行。“成员档案”卡的行也带绑定的成员昵称，
-   * 两份列表都是 Listy 的行，用卡片的标题把“成员”和“成员档案”分开。
+   * 两份列表容易相撞：卡片带可访问名（role=group）、行的可访问名是昵称，
+   * 按角色和名称取（F-004 遗留第 17 条）。
    */
   function memberListRow(page: Page, person: Person): Locator {
-    const memberCard = page.locator(".ant-card").filter({
-      has: page.locator(".ant-card-head-title").filter({ hasText: /^成员$/ }),
-    });
-    return memberCard
-      .locator(".ant-listy-item")
-      .filter({ hasText: person.nickname });
+    return listRow(page.getByRole("group", { name: "成员" }), person.nickname);
   }
 
   test("创建家庭、登记档案、生成邀请，成员加入后退出（E2E-18）@smoke", async ({
@@ -175,11 +170,7 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     // 在“成员档案”里新增 小张（关系选“子女”）
     await adminPage.getByRole("button", { name: "新增档案" }).click();
     await adminPage.getByLabel("姓名").fill("小张");
-    await adminPage.getByLabel("与本人关系").click();
-    await adminPage
-      .locator("#relationship_list")
-      .getByRole("option", { name: "子女", exact: true })
-      .click();
+    await selectOption(adminPage, "与本人关系", "子女", { exact: true });
     await adminPage.getByRole("button", { name: /保\s*存/ }).click();
     await expect(adminPage.getByText("小张", { exact: true })).toBeVisible();
 
@@ -203,9 +194,7 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     await guestPage.getByLabel("期初余额").fill("1000");
     await guestPage.getByRole("button", { name: /保\s*存/ }).click();
     await expect(guestPage).toHaveURL(/\/accounts$/);
-    await expect(
-      guestPage.locator(".ant-listy-item").filter({ hasText: "现金" }),
-    ).toBeVisible();
+    await expect(listRow(guestPage, "现金")).toBeVisible();
 
     // 甲：回“家庭”看成员——多了一行 小张（昵称是乙的）
     await adminPage.goto("/family");
@@ -249,23 +238,13 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     const guestPage = guest.page;
     await joinByExistingProfile(guestPage);
 
-    // 乙在“记一笔”里记支出 30（成员不改——下拉预选着乙绑定的 小张）
+    // 乙在“记一笔”里记支出 30（成员不改——下拉预选着乙绑定的 小张；
+    // 预选的显示值按可见文本断言，页面上的“小张”只有选择框里这一处）
     await guestPage.getByRole("link", { name: "记一笔", exact: true }).click();
     await guestPage.getByLabel("金额").fill("30");
-    await guestPage.getByLabel("分类").click();
-    await guestPage
-      .locator("#categoryId_list")
-      .getByRole("option", { name: "餐饮", exact: true })
-      .click();
-    await guestPage.getByLabel("资金账户").click();
-    await guestPage
-      .locator("#accountId_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
-    const memberSelect = guestPage
-      .locator(".ant-select")
-      .filter({ has: guestPage.locator("#memberProfileId") });
-    await expect(memberSelect).toContainText("小张");
+    await selectOption(guestPage, "分类", "餐饮", { exact: true });
+    await selectOption(guestPage, "资金账户", "现金", { exact: true });
+    await expect(guestPage.getByText("小张", { exact: true })).toBeVisible();
     await guestPage.getByRole("button", { name: /保\s*存/ }).click();
     await expect(guestPage).toHaveURL((url) => url.pathname === "/");
 
@@ -273,12 +252,7 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     // 行上显示“小张”
     await adminPage.getByRole("link", { name: "流水", exact: true }).click();
     await expect(adminPage).toHaveTitle("流水");
-    await adminPage.getByLabel("成员").click();
-    await adminPage
-      .locator("#memberProfileIds_list")
-      .getByRole("option", { name: "小张" })
-      .click();
-    await adminPage.keyboard.press("Escape");
+    await selectMultiOptions(adminPage, "成员", [{ name: "小张" }]);
     await adminPage.getByRole("button", { name: /查\s*询/ }).click();
     await expect(adminPage).toHaveURL(
       (url) =>
@@ -345,11 +319,7 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
 
     // 甲：家庭页把管理员转给 乙 并确认
     await adminPage.goto("/family");
-    await adminPage.getByLabel("新管理员").click();
-    await adminPage
-      .locator("#membershipId_list")
-      .getByRole("option", { name: member.nickname })
-      .click();
+    await selectOption(adminPage, "新管理员", member.nickname);
     await adminPage.getByRole("button", { name: "确认转让" }).click();
 
     // 转让后甲的家庭页显示“我是成员”，“退出家庭”出现
