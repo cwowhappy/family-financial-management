@@ -11,7 +11,7 @@ const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 export default defineConfig({
   testDir: "./e2e",
   // 每次运行开始时用接口注册一个共用的账号（注册缺省每分钟 5 次，
-  // 跑端到端的环境调到 40）
+  // 跑端到端的环境调到 45）
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   // 持续集成里失败一次先重试，排除环境刚启动时的抖动
