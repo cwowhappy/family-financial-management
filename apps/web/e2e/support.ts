@@ -277,6 +277,16 @@ async function openDropdown(page: Page, label: string): Promise<Locator> {
 }
 
 /**
+ * 点 antd 的按钮形态单选（`RadioGroup` 的 `optionType="button"`）：原生
+ * input 是 0 尺寸、`pointer-events: none`，直接 `check()` 过不了可操作性
+ * 检查；点包着它的 label（HTML 语义的关联——input 的可访问名就来自它，
+ * 不是 antd 的内部结构）。
+ */
+export function radioOption(page: Page, name: string): Locator {
+  return page.getByRole("radio", { name }).locator("xpath=ancestor::label");
+}
+
+/**
  * 列表里按名称找的一行：行的根在产品代码里带 `listitem` 的语义和以名称
  * 为可访问名（F-004 遗留第 17 条），按角色和可访问名取，`name` 精确匹配。
  * 行级的断言（余额、动作按钮）都圈在返回的这一行里做。

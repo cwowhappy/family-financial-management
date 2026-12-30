@@ -189,7 +189,8 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     // 乙在“账户”里添加 现金（加入后当前账本是家庭账本，账户建在家庭账本里）
     await guestPage.getByRole("link", { name: "账户", exact: true }).click();
     await expect(guestPage).toHaveTitle("账户管理");
-    await guestPage.getByRole("button", { name: "添加账户" }).click();
+    // 卡头的入口是 AppLinkButton（渲染成链接），不是按钮
+    await guestPage.getByRole("link", { name: "添加账户" }).click();
     await guestPage.getByLabel("名称").fill("现金");
     await guestPage.getByLabel("期初余额").fill("1000");
     await guestPage.getByRole("button", { name: /保\s*存/ }).click();

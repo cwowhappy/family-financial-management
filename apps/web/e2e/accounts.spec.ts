@@ -8,6 +8,7 @@ import {
   randomPassword,
   registrationInviteCode,
   registerThroughApi,
+  radioOption,
   registerThroughUi,
   selectOption,
   uniqueUsername,
@@ -119,7 +120,7 @@ test.describe("日常记账（E2E-12，操作流程 F-03）", () => {
     // 记一笔收入 500（分类“工资收入”），账户默认选“现金”；类型按
     // 可访问名点单选按钮（原生 input 和包着它的 label 关联着）
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
-    await page.getByRole("radio", { name: "收入" }).check();
+    await radioOption(page, "收入").click();
     await page.getByLabel("金额").fill("500");
     await page.getByLabel("分类").click();
     await page.getByRole("option", { name: "工资收入" }).click();
@@ -222,7 +223,7 @@ test.describe("本金的标记（E2E-14）", () => {
     // 记一笔收入 200，分类“收回借款”（带本金往来标记）；类型切换照
     // E2E-12 的写法按可访问名点单选按钮
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
-    await page.getByRole("radio", { name: "收入" }).check();
+    await radioOption(page, "收入").click();
     await page.getByLabel("金额").fill("200");
     await page.getByLabel("分类").click();
     await page.getByRole("option", { name: "收回借款" }).click();

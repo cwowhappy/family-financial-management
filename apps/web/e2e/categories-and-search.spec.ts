@@ -6,6 +6,7 @@ import {
   loginThroughUi,
   logoutThroughApi,
   randomPassword,
+  radioOption,
   registerThroughApi,
   selectMultiOptions,
   selectOption,
@@ -230,7 +231,7 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
 
     // 记收入 500（工资收入，现金）：类型按可访问名点单选按钮
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
-    await page.getByRole("radio", { name: "收入" }).check();
+    await radioOption(page, "收入").click();
     await page.getByLabel("金额").fill("500");
     await selectOption(page, "分类", "工资收入", { exact: true });
     await selectOption(page, "资金账户", "现金", { exact: true });
