@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 依据的计划版本 | v0.1 |
-| 整体进度 | 已完成 6 个，共 13 个（2026-12-30 开工） |
+| 整体进度 | 已完成 7 个，共 13 个（2026-12-30 开工） |
 | 提交的范围 | 分支 `feature/f-006-account-security`，从 `main` 的 `73b7076` 之后起（`811b872` 是这个 feature 的第一个提交：四份文档） |
 | PR | 还没有 |
 
@@ -106,3 +106,14 @@
 - **评审结果**：A 路：需要修——重要 1：`openapi.json` 重导出后十个加了错误声明的接口丢了推断的 200 成功响应（springdoc 见到 `@ApiResponses` 就不再推断、把返回类型的 schema 塞给最后一个没写 content 的声明），七个 429 挂上了成功响应的 schema，实现者报告里“差异只含预期内容”核漏了，控制者对着契约文件核实属实；轻微 4（端口认非 ASCII 的数字、`ErrorDetail` 的属性没标必填、没盖的解析边界、报告一处措辞）。B 路：通过——HRD-U01、U02、I01 和 `page` 越界逐句有落点，先红后绿的证据都红在预期的地方；重要 2（都是控制者在覆盖率报告之后点名的边界行）；轻微 5。控制者点名的疑点都有结论：①在旧实现下不红是 Spring 7 的 mock 让 `serverName`/`serverPort` 跟着 `Host` 头走（独立环境里只有 ④ 能区分新旧实现）；ACC-I55 的断言改得对；`ErrorResponse` 四个字段必填属实（`RequestIdFilter` 对每个请求设置标识）；镜像验证满足决策 12；媒体类型的定制器本身正确。一轮修复后复审：复审通过——五条都已解决（十个接口的成功响应和修复前逐字一样、422/429 都引用 `ErrorResponse`，两条新断言的检出力核过；`ErrorDetail` 的必填、端口的 ASCII 数字、解析边界的十六行、报告的三处更正）；范围之外的观察一条——注册接口的 201 没写 content、靠同一个机制——控制者直接改成显式声明（`3667f4b`）
 - **和计划不一致的地方及原因**：① **`page` 的上限定成 10000**（设计只说“照 `pageSize` 上限的先例加服务端上限”，没给数字；防的是无意义的超大页码扫库），落点是 `TransactionEndpointsIntegrationTest` 的 TXN-I08（计划写的 `TransactionControllerValidationTest` 只测请求体的约束），明细码是 `MAX`；② **IPv6 来源地址的压缩是一个小工具加测试**（设计第 6 章第二张表写“一行改动”——Java 的 `InetAddress.getHostAddress()` 不压缩零，要按 RFC 5952 自己压；输入不含冒号不进 `InetAddress.getByName`、不做 DNS 解析；IPv4 映射的写法 Java 解析成 4 字节、原样返回）；③ **HRD-U01 的①（同源 8088 放行）在独立环境里旧实现下不红**：Spring 7 的 `MockHttpServletRequest` 让 `getServerName()/getServerPort()` 跟着显式设置的 `Host` 头走，旧实现在反向代理后面误拒的场景（`serverPort` 和 `Host` 解耦）在独立环境里复现不了；能区分新旧实现的只有 ④（`Host` 缺失：旧实现放行、新实现 403），①的注释写明它钉的是新实现的规则；④ **现有的两条独立环境用例补了 `Host: localhost` 请求头**（`originIsComparedWhenFetchSiteAbsent` 同源放行的那三段、`originWithUnknownSchemeAndOmittedPortIsRejected`——让 403 继续来自“wss 没有默认端口”的原意），期望不变；集成侧不用改（真实 HTTP 服务，`java.net.http.HttpClient` 自动带 `Host`）；⑤ **`ErrorResponse` 的四个字段标了必填**：它被 `@ApiResponse` 引用后成了契约里的 schema，`OpenApiContractTest` 既有的“每个属性都在 required 里”规则要求如此；四个字段在真实响应里都出现（`details` 空时是 `[]`，`requestId` 由 `RequestIdFilter` 对每个请求设置）；⑥ **`OpenApiContractTest` 多了一条断言**（响应的媒体类型只有 `application/json`；端点清单不变、63）；⑦ **ACC-I55 的断言随日志降级改了**（`SessionAuthenticationIntegrationTest.malformedTokensGet401Not500`：`anyMatch(WARN)` → `noneMatch(WARN)`）——控制者派前搜测试引用时搜漏了这条间接钉级别的用例；⑧ **前端生成的类型没有重新生成**：分支上它从 Task 2 起就没跟上 `openapi.json`，持续集成的前端检查（`pnpm gen:api:check`）此刻在分支上是红的——计划第 62 行安排 Task 8 统一跑 `pnpm gen:api`，Task 8 收口时必须绿；⑨ `Host` 解析的边界按说明：缺失、空白、夹空白、端口不是数字、方括号不配对按跨站，单标签的主机名合法，不按“是不是注册域名”卡；⑩ `ErrorDetail` 的三个属性在契约里标了必填（走 `OpenApiConfig` 的定制器，领域类不挂接口文档的注解；契约测试的规则扩到它）；⑪ `Host` 的端口只认 ASCII 数字（原来全角和阿拉伯-印度数字也会被当成端口）；⑫ 修复轮给 `OpenApiContractTest` 加了两条防回归的断言（每个操作都有成功的响应、422/429 引用 `ErrorResponse`）
 - **遗留的问题**：F-001 的用例 ACC-I55 原文“日志里有一条 warn”随 F-002 遗留第 15 条的降级过时——列成提案等用户确认；设计第 6 章第二张表“一行改动”的说法随 Task 12 同步；MAN-42 核对镜像时要知道裸跑先看到的是数据库连接失败，缺键的错误要有库才浮出来；`UserService` 既有的两处分支没盖住（不影响 Task 7 的两条规则）
+
+### Task 7
+
+- **执行人**：子代理（实现者一个、评审者一个——没有新主代码和新用例，评审只一路），控制者独立重跑全量一次
+- **时间**：2026-12-30 09:13 到 09:16
+- **提交**：`6b669c2`（整体覆盖率的门槛）
+- **测试的命令和结果**：实现者先红后绿地证明规则真的接上了——把两条 `minimum` 临时改成 0.999 跑 `jacocoTestCoverageVerification`，`BUILD FAILED`、点名 `Rule violated for bundle family-finance-api: lines covered ratio is 0.978, but expected minimum is 0.999`（分支同）；改回 0.90 / 0.80 再跑通过（任务真执行了，不是 `UP-TO-DATE`）。`./gradlew cleanTest spotlessCheck check jacocoTestReport`：实现者 169 个测试类、1828 条、0 失败；控制者独立重跑 169 类 1828 条、0 失败，结果文件的时间戳 09:19 确认测试重新执行过，`jacocoTestCoverageVerification` 在全量里执行并通过。整体行 97.8%、分支 94.0%；领域层有分支的类 28 个、最低 95.8%。两条规则（领域层类级分支 0.90、整体行 0.90 分支 0.80）由 `check` 直接强制，持续集成的接口服务任务跑的就是 `check`
+- **契约清单的核对**：`FEATURE_ENDPOINTS` 63 条、`@DisplayName` 63，九条新路径（发绑定码、绑定、解绑手机号、发起授权、回调、解绑微信、发找回码、提交重置、测试取码）逐条对设计都在；Task 6 修复轮加的两条断言在；`openapi.json` 重导后没有差异；分支起点以来测试里新增的行搜五种取时调用零命中
+- **评审结果**：单路评审通过——规则和说明逐字一致、原有的规则没动，`check` 的依赖核过（持续集成的接口服务任务跑的就是 `./gradlew check jacocoTestReport`），红绿两次和全量的日志逐条对得上，契约清单 63 条和九条新路径逐条数过，可空字段的说法属实、同意不加专项断言，时钟搜索自己跑了一遍零命中；轻微 1（实现者的全量日志开头被截，数字只能溯源到结果文件——以后留完整输出）
+- **和计划不一致的地方及原因**：① **单路评审**——这个任务只有一条构建规则和四项核对，没有“测试对用例”的维度；② 控制者的说明里“可空字段的 anyOf 规则”写得不准（实现者指出）：`UserResponse.phone`、`phoneBoundAt`、`PasswordResetCodeResponse.phoneMasked` 是字符串字段，契约里是 `type: ["string","null"]`，不是 anyOf 改写管的对象引用；不加专项断言（3.1 的类型数组就是可空字符串的写法，前端生成器直接认；加了就是新用例）
+- **遗留的问题**：`UserService` 既有的两处分支没盖住（不影响两条规则）；《测试规范》第 2 章第 3 条那句随 Task 12 同步（设计第 6 章的清单已列）
