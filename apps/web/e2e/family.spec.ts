@@ -139,7 +139,8 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
    * 按角色和名称取（F-004 遗留第 17 条）。
    */
   function memberListRow(page: Page, person: Person): Locator {
-    return listRow(page.getByRole("group", { name: "成员" }), person.nickname);
+    // exact 卡住子串匹配：“成员”是“成员档案”的前缀，不 exact 会两张卡都命中
+    return listRow(page.getByRole("group", { name: "成员", exact: true }), person.nickname);
   }
 
   test("创建家庭、登记档案、生成邀请，成员加入后退出（E2E-18）@smoke", async ({
@@ -239,8 +240,10 @@ test.describe("家庭与成员（E2E-18 到 E2E-20）", () => {
     const guestPage = guest.page;
     await joinByExistingProfile(guestPage);
 
-    // 乙在“记一笔”里记支出 30（成员不改——下拉预选着乙绑定的 小张；
-    // 预选的显示值按可见文本断言，页面上的“小张”只有选择框里这一处）
+    // 乙在“记一笔”里记支出 30（成员不改——下拉预选着乙绑定的 小张）。
+    // 预选的显示值按页面级的可见文本断言：它依赖“这一页上‘小张’只有
+    // 选择框里这一处”这个事实，事实变了断言要跟着改——为它去贴下拉的
+    // 内部结构不值得（控制者的裁决）
     await guestPage.getByRole("link", { name: "记一笔", exact: true }).click();
     await guestPage.getByLabel("金额").fill("30");
     await selectOption(guestPage, "分类", "餐饮", { exact: true });

@@ -79,9 +79,10 @@ function fieldMessages(label: string): string[] {
 
 /**
  * 清空一个日期控件：点控件里的清空按钮（`allowClear` 的图标，可访问名来自
- * picker 缺省 locale 的 "Clear"，按角色取，不贴 antd 的内部结构）。按钮在
- * 控件被聚焦/打开时才放开指针事件（样式上鼠标移入才可见），所以先点一下
- * 控件的输入框再点它。
+ * picker 缺省 locale 的 "Clear"——测试的 ConfigProvider 没配 locale 才是
+ * 这个名字，配了要跟着改；按角色取，不贴 antd 的内部结构）。按钮在控件被
+ * 聚焦/打开时才放开指针事件（样式上鼠标移入才可见），所以先点一下控件的
+ * 输入框再点它。
  */
 async function clearDatePicker(user: UserEvent, label: string): Promise<void> {
   await user.click(screen.getByLabelText(label));
