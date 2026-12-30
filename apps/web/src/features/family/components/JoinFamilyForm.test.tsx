@@ -1,12 +1,12 @@
 import type { ReactElement } from "react";
 import {
-  act,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { flushMacrotask } from "@/lib/test-utils";
 import { App as AntdApp, ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
@@ -287,11 +287,7 @@ describe("加入页的表单（WEB-U24 到 WEB-U28、WEB-U44 的第四个表单�
     expect(formElement).not.toBeNull();
     fireEvent.submit(formElement as HTMLFormElement);
     // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await flushMacrotask();
     expect(acceptInvitation).toHaveBeenCalledTimes(1);
 
     resolveAccept({

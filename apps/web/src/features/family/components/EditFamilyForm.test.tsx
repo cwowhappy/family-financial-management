@@ -1,12 +1,12 @@
 import type { ReactElement } from "react";
 import {
-  act,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { flushMacrotask } from "@/lib/test-utils";
 import { ConfigProvider } from "antd";
 import { ApiError } from "@/lib/api-client";
 import type { UpdateFamilyRequest } from "@/lib/api/types.gen";
@@ -162,11 +162,7 @@ describe("编辑家庭信息的表单（WEB-U15、WEB-U44）", () => {
     expect(formElement).not.toBeNull();
     fireEvent.submit(formElement as HTMLFormElement);
     // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await flushMacrotask();
     expect(updateFamily).toHaveBeenCalledTimes(1);
 
     resolveSubmit(aFamily());

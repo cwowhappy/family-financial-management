@@ -1,6 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchLedgers } from "@/features/ledger/api";
+import { flushMacrotask } from "@/lib/test-utils";
 import type { LedgerListResponse, LedgerResponse } from "@/lib/api/types.gen";
 import { aFamilyLedger, aLedger } from "@/features/app-shell/test-fixtures";
 import { CurrentLedgerProvider } from "./current-ledger";
@@ -46,11 +47,6 @@ function renderSync(ledger: LedgerResponse) {
   );
 }
 
-/** 等可能迟到的比较和刷新做完（取数是异步的，一致时没有任何可等的调用）。 */
-function settle() {
-  return new Promise((resolve) => setTimeout(resolve, 20));
-}
-
 describe("站内导航后的账本核对（F-004 WEB-U46）", () => {
   beforeEach(() => {
     refresh.mockClear();
@@ -74,7 +70,7 @@ describe("站内导航后的账本核对（F-004 WEB-U46）", () => {
       </CurrentLedgerProvider>,
     );
     await waitFor(() => expect(fetchLedgers).toHaveBeenCalledTimes(2));
-    await settle();
+    await flushMacrotask();
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(fetchLedgers).toHaveBeenCalledTimes(2);
     expect(container).toBeEmptyDOMElement();
@@ -86,7 +82,7 @@ describe("站内导航后的账本核对（F-004 WEB-U46）", () => {
 
     await waitFor(() => expect(fetchLedgers).toHaveBeenCalledTimes(1));
     // 等比较做完（一致，什么都不做）：给可能迟到的刷新留一个宏任务周期再断言
-    await settle();
+    await flushMacrotask();
     expect(fetchLedgers).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
   });
@@ -104,7 +100,7 @@ describe("站内导航后的账本核对（F-004 WEB-U46）", () => {
       </CurrentLedgerProvider>,
     );
     await waitFor(() => expect(fetchLedgers).toHaveBeenCalledTimes(2));
-    await settle();
+    await flushMacrotask();
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -112,7 +108,7 @@ describe("站内导航后的账本核对（F-004 WEB-U46）", () => {
     vi.mocked(fetchLedgers).mockResolvedValue(aLedgerList(aLedger().id));
     const { rerender } = renderSync(aLedger());
     await waitFor(() => expect(fetchLedgers).toHaveBeenCalledTimes(1));
-    await settle();
+    await flushMacrotask();
     expect(refresh).not.toHaveBeenCalled();
 
     // 流水页点“查询”：路径还是 /transactions，查询串变了；这时成员被移除，取来的是个人账本
@@ -130,7 +126,7 @@ describe("站内导航后的账本核对（F-004 WEB-U46）", () => {
     vi.mocked(fetchLedgers).mockRejectedValueOnce(new Error("网络不通"));
     renderSync(aLedger());
     await waitFor(() => expect(fetchLedgers).toHaveBeenCalledTimes(1));
-    await settle();
+    await flushMacrotask();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -154,10 +150,10 @@ describe("站内导航后的账本核对（F-004 WEB-U46）", () => {
       </CurrentLedgerProvider>,
     );
     await waitFor(() => expect(fetchLedgers).toHaveBeenCalledTimes(2));
-    await settle();
+    await flushMacrotask();
     // 晚到的旧结果回来：它那一次导航已经过去，不能再触发刷新
     resolveStale(aLedgerList(aLedger().id));
-    await settle();
+    await flushMacrotask();
     expect(refresh).not.toHaveBeenCalled();
   });
 });

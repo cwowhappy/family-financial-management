@@ -1,6 +1,5 @@
 import type { ComponentProps, ReactElement } from "react";
 import {
-  act,
   fireEvent,
   render,
   screen,
@@ -8,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { flushMacrotask } from "@/lib/test-utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
@@ -421,11 +421,7 @@ describe("转账表单（WEB-U09、WEB-U09a、WEB-U19）", () => {
     expect(formElement).not.toBeNull();
     fireEvent.submit(formElement as HTMLFormElement);
     // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await flushMacrotask();
     expect(recordTransaction).toHaveBeenCalledTimes(1);
 
     resolveSubmit(aTransaction());
