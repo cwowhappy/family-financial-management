@@ -190,8 +190,8 @@ jobs:
         run: |
           set -euo pipefail
           INITIAL_PASSWORD=$(openssl rand -base64 18)
-          # 不带 Origin：同源校验放行既没有 Sec-Fetch-Site 也没有 Origin 的请求（curl 这类非浏览器的工具）；
-          # 带 Origin 反而不行——反向代理后面接口服务按转发头还原协议和地址，端口仍是 80，和 8088 比不上（第一次跑时 403）
+          # 不带 Origin 照旧：同源校验改按 Host 请求头比较之后（F-006 决策 11），这一步带不带 Origin 都行（行为恢复浏览器语义）；
+          # curl 这类非浏览器的工具本来就不带 Origin
           curl --fail-with-body -sS -X POST http://127.0.0.1:8088/api/v1/auth/register \
             -H "Content-Type: application/json" \
             -d "{\"inviteCode\":\"ci-only-invite-code-000000\",\"username\":\"e2e_reset\",\"password\":\"${INITIAL_PASSWORD}\"}"

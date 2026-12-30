@@ -95,10 +95,13 @@ class SameOriginRequestFilterTest {
   @Test
   @DisplayName("没有 Sec-Fetch-Site 时比较 Origin：同源放行、跨站拒绝、不带 Origin 放行")
   void originIsComparedWhenFetchSiteAbsent() throws Exception {
-    // 独立环境的 MockMvc 里，请求自己的协议、主机、端口是 http、localhost、80
+    // 比较按 Host 请求头（F-006 决策 11）：独立环境的 MockMvc 不会自动带 Host，
+    // 带 Origin 的请求显式补上 Host: localhost——Origin 省略端口按其协议的默认端口（80）补，
+    // Host 省略端口按还原协议（http→80）补，两边同值
     mockMvc
         .perform(
             request(HttpMethod.POST, PATH)
+                .header("Host", "localhost")
                 .header("Origin", "http://localhost")
                 .contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
@@ -106,6 +109,7 @@ class SameOriginRequestFilterTest {
     mockMvc
         .perform(
             request(HttpMethod.POST, PATH)
+                .header("Host", "localhost")
                 .header("Origin", "https://evil.example")
                 .contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isForbidden())
@@ -114,6 +118,7 @@ class SameOriginRequestFilterTest {
     mockMvc
         .perform(
             request(HttpMethod.POST, PATH)
+                .header("Host", "localhost")
                 .header("Origin", "http://evil.example")
                 .contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isForbidden())
@@ -122,6 +127,46 @@ class SameOriginRequestFilterTest {
         .perform(request(HttpMethod.POST, PATH).contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
         .andExpect(content().string(CONTROLLER_BODY));
+  }
+
+  @ParameterizedTest(name = "Host 是 {0}、Origin 是 {1}：{2}")
+  @CsvSource({
+    // HRD-U01 ① Host 带非默认端口 8088、Origin 同主机同端口：放行——对外端口不是默认端口的同源请求，
+    // 反向代理后面的真实链路里（Tomcat 按还原协议取默认端口）按 getServerPort() 比较的旧实现会误拒；
+    // 独立环境的 MockMvc 里 getServerPort() 跟着 Host 请求头走，这条钉住的是新实现的放行规则
+    "localhost:8088, http://localhost:8088, 放行",
+    // ② Origin 省略端口按其协议的默认端口（80）补，和 Host 的 8088 比不上
+    "localhost:8088, http://localhost, 403",
+    // ③ 主机不同、端口相同：跨站
+    "localhost:8088, http://evil.example:8088, 403",
+    // ④ Host 缺失：浏览器必带，缺失按跨站。Origin 取同源形状的 http://localhost——这条 403 只能来自“Host 缺失”这条规则本身
+    // （旧实现比的是 getServerName()/getServerPort()，此时是 localhost:80，会被它放行）
+    ", http://localhost, 403",
+    // ⑤ Host 畸形（夹着空白字符）：解析不出，按跨站
+    "not a host, http://localhost:8088, 403",
+    // ⑥ Origin 带路径等杂质：既有拒绝照旧
+    "localhost:8088, http://localhost:8088/settings, 403",
+    // ⑦ 现状场景：Host 省略端口按还原协议（http→80）补，与 Origin 同值：放行
+    "localhost, http://localhost, 放行",
+    // IPv6 字面量带方括号：能拆出主机和端口（URI.getHost() 返回带方括号的形式，比较时两边都去掉）
+    "[::1]:8088, http://[::1]:8088, 放行",
+  })
+  @DisplayName("不带 Sec-Fetch-Site 时 Origin 的主机与端口按 Host 请求头比较（HRD-U01）")
+  void originIsComparedAgainstHostHeader(String host, String origin, String expectation)
+      throws Exception {
+    // @CsvSource 里空着的字段是 null：对应不带 Host 请求头的请求（MockMvc 只带显式设置的头）
+    var requestBuilder = request(HttpMethod.POST, PATH).header("Origin", origin);
+    if (host != null) {
+      requestBuilder = requestBuilder.header("Host", host);
+    }
+    var resultActions = mockMvc.perform(requestBuilder.contentType(MediaType.APPLICATION_JSON));
+    if ("放行".equals(expectation)) {
+      resultActions.andExpect(status().isOk()).andExpect(content().string(CONTROLLER_BODY));
+    } else {
+      resultActions
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
   }
 
   @ParameterizedTest(name = "Origin 是 {0}")
@@ -153,6 +198,8 @@ class SameOriginRequestFilterTest {
                   config.setScheme("wss");
                   return config;
                 })
+                // 带上 Host：让 403 来自“wss 没有默认端口、省略的端口补不出来”，不是 Host 缺失
+                .header("Host", "localhost")
                 .header("Origin", "wss://localhost")
                 .contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isForbidden())
