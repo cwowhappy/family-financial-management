@@ -14,6 +14,7 @@ import {
 } from "@/features/accounts/account-icons";
 import { ACCOUNT_TYPE_NAMES } from "@/features/accounts/account-type-names";
 import { ApiError } from "@/lib/api-client";
+import type { Rule } from "antd/es/form";
 import { applyApiErrorToForm } from "@/lib/api-form-error";
 import {
   AMOUNT_PATTERN,
@@ -49,6 +50,25 @@ const FIELDS = [
 /** 期初日期和账单日、还款日的写法。 */
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_PATTERN = /^\d{1,2}$/;
+
+/**
+ * 账单日、还款日共用的校验规则（F-003 遗留第 7 条：两份逐字近似的内联
+ * validator 合一），文案按字段名给。
+ */
+function dayRules(label: "账单日" | "还款日"): Rule[] {
+  return [
+    { required: true, message: `请输入${label}` },
+    {
+      validator: (_rule, value?: string) =>
+        value &&
+        DAY_PATTERN.test(value) &&
+        Number(value) >= 1 &&
+        Number(value) <= 28
+          ? Promise.resolve()
+          : Promise.reject(new Error(`${label}要是 1 到 28 的整数`)),
+    },
+  ];
+}
 
 /** 已有交易的账户锁掉的控件旁边显示的说明（WEB-U14）。 */
 const LOCKED_NOTE = "已有交易，不能修改";
@@ -382,44 +402,10 @@ export function AccountForm({
               <Input />
             </Form.Item>
             <Flex gap={16} align="start">
-              <Form.Item
-                name="statementDay"
-                label="账单日"
-                rules={[
-                  { required: true, message: "请输入账单日" },
-                  {
-                    validator: (_rule, value?: string) =>
-                      value &&
-                      DAY_PATTERN.test(value) &&
-                      Number(value) >= 1 &&
-                      Number(value) <= 28
-                        ? Promise.resolve()
-                        : Promise.reject(
-                            new Error("账单日要是 1 到 28 的整数"),
-                          ),
-                  },
-                ]}
-              >
+              <Form.Item name="statementDay" label="账单日" rules={dayRules("账单日")}>
                 <Input />
               </Form.Item>
-              <Form.Item
-                name="dueDay"
-                label="还款日"
-                rules={[
-                  { required: true, message: "请输入还款日" },
-                  {
-                    validator: (_rule, value?: string) =>
-                      value &&
-                      DAY_PATTERN.test(value) &&
-                      Number(value) >= 1 &&
-                      Number(value) <= 28
-                        ? Promise.resolve()
-                        : Promise.reject(
-                            new Error("还款日要是 1 到 28 的整数"),
-                          ),
-                  },
-                ]}
-              >
+              <Form.Item name="dueDay" label="还款日" rules={dayRules("还款日")}>
                 <Input />
               </Form.Item>
             </Flex>
