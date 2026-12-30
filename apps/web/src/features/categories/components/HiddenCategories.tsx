@@ -37,7 +37,8 @@ export function HiddenCategories({ items }: { items: CategoryResponse[] }) {
               rowKey="id"
               virtual={false}
               itemRender={(category) => (
-                <Flex align="center" justify="space-between" gap={16}>
+                // 行根带 listitem 的语义（F-004 遗留第 17 条，同 MemberList）
+                <Flex align="center" justify="space-between" gap={16} role="listitem">
                   <Flex align="center" gap={8}>
                     {categoryIcon(category.icon)}
                     <span>{category.name}</span>

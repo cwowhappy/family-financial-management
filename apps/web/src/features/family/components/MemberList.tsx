@@ -36,7 +36,9 @@ export function MemberList({
       rowKey="id"
       virtual={false}
       itemRender={(membership) => (
-        <Flex align="center" justify="space-between" gap={16}>
+        // 行根带 listitem 的语义：Listy 的行容器是普通 div，端到端按角色
+        // 找行、读屏把行读成列表项都要这一层（F-004 遗留第 17 条）
+        <Flex align="center" justify="space-between" gap={16} role="listitem">
           <Flex align="center" gap={12}>
             <Typography.Text strong>
               {membership.profile?.name ?? membership.nickname}

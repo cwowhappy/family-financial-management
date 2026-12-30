@@ -56,6 +56,14 @@ describe("成员列表（WEB-U08、WEB-U14）", () => {
     refresh.mockClear();
   });
 
+  it("行根带 listitem 的语义（端到端按角色找行，F-004 遗留第 17 条）", () => {
+    renderList(<MemberList memberships={theMemberships()} canRemove />);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(
+      theMemberships().length,
+    );
+  });
+
   it("每一行是档案的姓名、昵称（用户名）、角色、加入时间；管理员的行没有“移除”，成员的行有", () => {
     renderList(<MemberList memberships={theMemberships()} canRemove />);
 

@@ -85,6 +85,20 @@ describe("分类管理列表", () => {
     refresh.mockClear();
   });
 
+  it("行根带 listitem 的语义（端到端按角色找行，F-004 遗留第 17 条）", async () => {
+    const user = userEvent.setup();
+    renderList(<CategoryManageList categories={theCategories()} />);
+
+    // 正常的四行（工资收入、餐饮、早餐、咖啡）是 listitem；已隐藏的一栏
+    // 折着，那里的行（宠物）还没渲染
+    const items = () => screen.getAllByRole("listitem");
+    expect(items()).toHaveLength(4);
+
+    // 展开已隐藏的一栏：那里的行（宠物）也是 listitem（HiddenCategories）
+    await user.click(screen.getByText(/已隐藏（1）/));
+    await waitFor(() => expect(items()).toHaveLength(5));
+  });
+
   it("WEB-U01：收入组在前、支出组在后，早餐缩进在餐饮下面并带图标，预置的标着预置，每项有该有的动作，已隐藏的折成一栏", async () => {
     renderList(<CategoryManageList categories={theCategories()} />);
     const user = userEvent.setup();

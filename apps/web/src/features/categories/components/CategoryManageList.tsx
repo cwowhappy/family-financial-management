@@ -55,7 +55,8 @@ export function CategoryManageList({
   const renderRow = (entry: { category: CategoryResponse; depth: number }) => {
     const { category, depth } = entry;
     return (
-      <Flex align="center" justify="space-between" gap={16}>
+      // 行根带 listitem 的语义（F-004 遗留第 17 条，同 HiddenCategories）
+      <Flex align="center" justify="space-between" gap={16} role="listitem">
         <Flex align="center" gap={8}>
           {categoryIcon(category.icon)}
           <span>{indentLabel(depth, category.name)}</span>

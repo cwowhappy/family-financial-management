@@ -28,6 +28,12 @@ function renderItem(ui: ReactElement) {
 }
 
 describe("账户行的折算余额（F-005 WEB-U65）", () => {
+  it("行根带 listitem 的语义（端到端按角色找行，F-004 遗留第 17 条）", () => {
+    renderItem(<AccountListItem account={anAccount()} baseCurrency="CNY" />);
+
+    expect(screen.getByRole("listitem")).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.mocked(apiClient.get).mockReset();
     vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
