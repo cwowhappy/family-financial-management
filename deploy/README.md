@@ -67,7 +67,7 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 
 1. 构建两个镜像：`docker build -t ffm-api:local -f services/api/Dockerfile services/api`，前端同理（`ffm-web:local`，`-f apps/web/Dockerfile apps/web`）。
    接口服务的镜像第一次构建要在容器里下载 Gradle 和全部的依赖，网络慢时可能要一个小时；之后再构建会复用缓存，只要几分钟。日常开发不需要构建镜像，直接从源码运行。
-2. 把 [.env.example](.env.example) 复制成 `deploy/.env.local`，填上本机测试用的值：`IMAGE_TAG=local`、`WEB_IMAGE=ffm-web`、`API_IMAGE=ffm-api`，密码随便填一个 20 位以上的，端口用 `HTTP_PORT=8088`，`BACKUP_DIR` 填一个本机的目录。再填上 `REGISTRATION_INVITE_CODE`（本机随便填一个值）：缺了它编排起接口服务的容器时会报“请在 .env 里设置 REGISTRATION_INVITE_CODE”。再设 `APP_EXCHANGE_PROVIDER=fixed`（F-005 的汇率数据源，不设的话整套环境打真实的 Frankfurter 服务，和“自动化的测试不访问真实的外部服务”的口径对不上，见[测试规范](../standards/测试规范.md)第 3 章）。`deploy/.env.local` 不进仓库。
+2. 把 [.env.example](.env.example) 复制成 `deploy/.env.local`，填上本机测试用的值：`IMAGE_TAG=local`、`WEB_IMAGE=ffm-web`、`API_IMAGE=ffm-api`，密码随便填一个 20 位以上的，端口用 `HTTP_PORT=8088`，`BACKUP_DIR` 填一个本机的目录。再填上 `REGISTRATION_INVITE_CODE`（本机随便填一个值）：缺了它编排起接口服务的容器时会报“请在 .env 里设置 REGISTRATION_INVITE_CODE”。再设 `APP_EXCHANGE_PROVIDER=fixed`（F-005 的汇率数据源，不设的话整套环境打真实的 Frankfurter 服务，和“自动化的测试不访问真实的外部服务”的口径对不上，见[测试规范](../standards/测试规范.md)第 3 章）。F-006 起还要三样：`APP_SMS_PROVIDER=fixed`、`APP_WECHAT_PROVIDER=fixed`（与缺省同值，写显式是为了和测试服务器的显式真实值对照）；`FIELD_ENCRYPTION_KEY=Y2ktb25seS1maWVsZC1rZXktMDAwMDAwMDAwMDAwMDA=`——这是公开的假值（解码是 `ci-only-field-key-00000000000000`，32 字节），性质同邀请码的假值，只让服务起得来，真实环境必须换成真实密钥；`FIELD_ENCRYPTION_KEY_VERSION=1`。`deploy/.env.local` 不进仓库。
 3. `docker compose --env-file deploy/.env.local -f deploy/compose.yaml up -d --wait`
 4. 端到端测试：`cd apps/web && E2E_BASE_URL=http://127.0.0.1:8088 pnpm exec playwright test`
 5. 用完停掉：`docker compose --env-file deploy/.env.local -f deploy/compose.yaml down -v`
@@ -128,7 +128,7 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
    vi .env
    ```
 
-   `REGISTRATION_INVITE_CODE` 不配的话接口服务起不来。邀请码是注册用的，只给要注册的家人，不要发到公开的地方。
+   `REGISTRATION_INVITE_CODE` 不配的话接口服务起不来。邀请码是注册用的，只给要注册的家人，不要发到公开的地方。F-006 起的几个键也在 `.env` 里：`APP_SMS_PROVIDER=aliyun`、`APP_WECHAT_PROVIDER=wechat`（真实网关，测试服务器显式设）、`ALIYUN_SMS_ACCESS_KEY_ID`、`ALIYUN_SMS_ACCESS_KEY_SECRET`、`APP_SMS_SIGN_NAME`、`APP_SMS_TEMPLATE_CODE`、`WECHAT_APP_ID`、`WECHAT_APP_SECRET`（真实密钥由产品负责人自己配，不进仓库）、`FIELD_ENCRYPTION_KEY`（Base64 的 32 字节，`test` 配置下没有它接口服务起不来）、`FIELD_ENCRYPTION_KEY_VERSION=1`。
 
 6. **让服务器能拉取镜像**。镜像在 GitHub Container Registry 里，默认是私有的，二选一：
    - 在 GitHub 上把两个镜像的仓库设成 Public（镜像的页面 → Package settings → Change visibility）。仓库是公开的，镜像里只有编译后的代码，没有密钥。

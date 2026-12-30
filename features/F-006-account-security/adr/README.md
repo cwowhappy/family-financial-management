@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
-| 日期 | 2026-12-29 |
-| 状态 | 已通过（2026-12-29，随技术设计） |
+| 版本 | v0.2 |
+| 日期 | 2026-12-30 |
+| 状态 | 已通过（2026-12-29，随技术设计；执行期更正随文档同步记入修订记录） |
 
 记这个 feature 范围内的技术决策：比较过哪些做法、选了哪个、为什么。影响全局的选型记在[技术选型记录](../../../docs/technical/技术选型记录.md)，这里只引用它的编号。写法见 [feature 开发](../../README.md)。决策的正文引用[技术设计](../design/README.md)的小节。
 
@@ -70,7 +70,7 @@
   - 引 `spring-security-crypto` 单独依赖：绕不开列格式与盲索引的缺口，还是要自写大半，却多一个依赖。
   - 盲索引用独立的第二个密钥（新环境变量）：多一个要配、要保、要轮换的秘密，而它的安全强度需求（不可逆、可查）HMAC 派生完全满足。
 - **结论**：`FieldCipher` 接口在 `shared/domain`（纯 JDK 签名），`AesGcmFieldCipher` 在 `shared/infrastructure`（新包；`ArchitectureRules` 的 `INFRASTRUCTURE` 通配自动覆盖它，无需改规则）；AES-256-GCM、12 字节随机初始向量、128 位认证标签（GCM 对“密钥 + 初始向量不得复用”的硬要求由随机初始向量满足）；盲索引键 = HMAC-SHA256(主密钥, 固定标签)，不新增环境变量；密钥与版本号经 application.yml 的占位符进属性、由 `FieldEncryptionProperties` 读（`app.security.field-encryption.key: ${FIELD_ENCRYPTION_KEY:}`、`key-version: ${FIELD_ENCRYPTION_KEY_VERSION:1}`——这两个环境变量名不是属性名的宽松形式，宽松绑定绑不上，设计 5.2 节），`local` 有本机假值、`test` 下缺了启动失败（需求第 35 条，照注册邀请码的先例，设计 1.3、5.2 节）。
-- **影响**：`libphonenumber` 不引（校验只有一条正则）；Spring Security 的 `Argon2PasswordEncoder` 用法不变（口令散列和字段加密是两件事）；轮换的准备在列格式里（版本选密钥），重新加密的任务不做（补充说明第 8 条）；JPA 转换器拿实现的方式：实现任务先试 Spring 的 `BeanContainer`（转换器做成 bean、构造注入），试不通落静态持有者（设计 1.3 节）。
+- **影响**：`libphonenumber` 不引（校验只有一条正则）；Spring Security 的 `Argon2PasswordEncoder` 用法不变（口令散列和字段加密是两件事）；轮换的准备在列格式里（版本选密钥），重新加密的任务不做（补充说明第 8 条）；JPA 转换器拿实现的方式：实现任务先试 Spring 的 `BeanContainer`（转换器做成 bean、构造注入），试不通落静态持有者（设计 1.3 节）。执行结果的注记（Task 1）：`BeanContainer` 这条路试通了——Spring Boot 4.1.4 自动注册 `SpringBeanContainer`，Hibernate 经 `ManagedBean.getBeanInstance()` 取转换器实例，构造注入成立；静态持有者没有建。决策正文不改，这是执行结果的记录。
 
 ### 决策 06：手机号的唯一约束建在盲索引列上，“规范化”就是 E.164；密文列不设约束
 
@@ -78,8 +78,8 @@
 - **备选方案**：
   - 唯一约束建在密文列上：GCM 每次加密的初始向量不同，同一个号码两次加密的列值不同——解绑后再绑同一个号会被误判成“已被其它账号使用”（需求第 14 条明确允许重绑同一个号）。
   - 盲索引按 11 位本地号码算、显示时再补 `+86`：查重口径和展示口径不一致，将来加境外号段时两处都要改。
-- **结论**：规范化 = `PhoneNumber.value()` 的 E.164（`+86` 加 11 位），盲索引按它算，`ux_users_phone_blind_index` 唯一约束建在盲索引列（设计 3.2 节）；查重（`findByPhoneBlindIndex`）与约束用同一个值，并发绑定的兜底就是这条约束（设计 1.6 节——校验只认这个号码最近发出的一条验证码，两个账号各发一次再并发提交时先发码的那个在校验就失败；约束经接口只在很窄的交错窗口里可达，由数据层用例 BND-D01 和仓储替身的单元用例 BND-U08 钉住）。PostgreSQL 的唯一约束不拦 NULL，没绑定的行互不干扰。文档里的“规范化”随第一张表写明。
-- **影响**：`V0021` 的两列一约束；绑定、找回、发码三条路径的查重走同一列；将来支持境外号码 = 扩 `PhoneNumber` 的规范化规则并重新生成盲索引（迁移任务，现在不做）。
+- **结论**：规范化 = `PhoneNumber.value()` 的 E.164（`+86` 加 11 位），盲索引按它算，`ux_users_phone_blind_index` 唯一约束建在盲索引列（设计 3.2 节）；查重（`findByPhoneBlindIndex`）与约束用同一个值，并发绑定的兜底就是这条约束（设计 1.6 节——校验只认这个号码最近发出的一条验证码，两个账号各发一次再并发提交时多数交错里先发码的那个在校验就失败；约束经接口只在很窄的交错窗口里可达，由数据层用例 BND-D01 和 `UserService` 替身的单元用例 BND-U08 钉住——翻译在编排层围着落库事务捕获）。PostgreSQL 的唯一约束不拦 NULL，没绑定的行互不干扰。文档里的“规范化”随第一张表写明。
+- **影响**：`V0021` 的两列一约束；绑定、找回、发码三条路径的查重走同一列；撞约束违例的翻译在编排层围着落库事务捕获，钉它的替身是 `UserService` 的，不是仓储替身（Task 3 的裁决，设计 1.6 节随文档同步更正）；将来支持境外号码 = 扩 `PhoneNumber` 的规范化规则并重新生成盲索引（迁移任务，现在不做）。
 
 ### 决策 07：微信授权 `state` 存库里的一行：散列存储、10 分钟有效、回调时单语句原子消费
 
@@ -88,7 +88,7 @@
   - 签名的 Cookie（HttpOnly，装 `{userId, 随机数, 过期时间}` 的 HMAC）：不用建表，但“一次性”只能靠回调时清 Cookie——重定向链上 Cookie 的删除依赖响应头被浏览器接受，同 state 的重复回调在过期窗口内不可靠地拦住；多标签页同时发起会互相覆盖。
   - state 明文存库：比散列多一次泄露面，仓库的既有纪律是“凭据类只存散列”（`SessionToken` javadoc，SessionToken.java:14-15）。
 - **结论**：`wechat_auth_states` 表：`user_id`、`state_hash`（SHA-256，唯一约束）、10 分钟过期；回调按散列找行、`consumeIfUsable` 单语句原子消费——重复回调第二个拿 0 行按失败重定向（设计 1.2.4、1.6、2.2 节）。目标用户取自 state 行而不是会话：回调是浏览器从微信跳回来的 GET，会话 Cookie 虽然通常在（`SameSite=Lax` 放行顶级导航），绑定不依赖它。
-- **影响**：`V0023` 建表；`WechatAuthState` 聚合与仓储；回调的重定向参数 `wechat=bound|taken|failed`（`taken` 是需求第 20 条专用文案，比任务说明写的两个取值多一个）；过期行随决策 14 的任务清理。
+- **影响**：`V0024` 建表；`WechatAuthState` 聚合与仓储；回调的重定向参数 `wechat=bound|taken|failed`（`taken` 是需求第 20 条专用文案，比任务说明写的两个取值多一个）；过期行随决策 14 的任务清理。
 
 ### 决策 08：短信和微信的替身随配置装配（`fixed`），验证码经只在替身下装配的测试接口交给端到端
 
@@ -156,7 +156,7 @@
   - 消费时顺带删行：写入路径多一次删除，且回调失败重试的场景里“刚用掉的行”还有排查价值。
   - 单独一个新的任务类：account 的清理集中在 `AccountMaintenanceJobs` 一个类里（它管的就是这张域的表）。
 - **结论**：`AccountMaintenanceJobs` 加一个 04:31（上海时间）的任务，照现有两个任务的分工——job 只编排，事务的边界在应用服务的 purge 方法上（`AccountSecurityService` 的两个 purge，`@Transactional`）：两个仓储的 `deleteExpiredBefore` 各删各的（用掉但未过期的行等 `expires_at` 到点一起删），阈值是 `now - app.retention.verification-code-days`（默认 1 天，`@Min(1)` 照现有字段的写法）；行数记 INFO 照现有两个任务的写法（设计 5.8 节）。
-- **影响**：`RetentionProperties` 加一个字段；`V0022`/`V0023` 的 `expires_at` 索引为它服务；《总体架构》第 5 章任务表加一行（第一张表）。
+- **影响**：`RetentionProperties` 加一个字段；`V0022`/`V0024` 的 `expires_at` 索引为它服务；《总体架构》第 5 章任务表加一行（第一张表）。
 
 ### 决策 15：解绑用动作子路径（`POST …/unbind`），不用 `DELETE` 带请求体
 
@@ -174,7 +174,7 @@
   - 自己写一个日期选择控件：重复造轮子，antd 的 picker 件（`@rc-component/picker`）已经在依赖树里（antd 6.7.5 传递引入）。
   - 引另一套日期库（date-fns 之类）配 antd 的 DatePicker：picker 的值类型是 dayjs，再引一个库等于两套日期类型并存，转换成本白付。
   - `dayjs` 只留在传递依赖里不显式声明：pnpm 的隔离下前端代码 import 不到传递依赖（核过 `apps/web/node_modules` 的顶层没有 dayjs），直接用根本编译不过；就算换成可解析的形态，依赖传递依赖的解析结果也不是声明出来的契约，antd 升版随时会动它。
-- **结论**：`TransactionFilters` 的两个日期 `Input` 换成 antd 的 `DatePicker`（值是 dayjs），提交时格式化回 `YYYY-MM-DD` 写进现有的 `TransactionSearch`/`toHref`——地址栏参数和接口查询串不变（仍是 `YYYY-MM-DD`，`lib/query-params.ts` 的读法不动），两个日期都清空又没勾“全部日期”时照 F-003 决策 17 视同全部日期，“本月”的默认范围照旧由服务端页面补（设计 4.5 节）。`dayjs` 提为直接依赖：`apps/web/package.json` 写 `"dayjs": "1.11.23"`，与 antd 6.7.5 传递依赖解析出的版本一致（锁文件现值）。
+- **结论**：`TransactionFilters` 的两个日期 `Input` 换成 antd 的 `DatePicker`（值是 dayjs），提交时格式化回 `YYYY-MM-DD` 写进现有的 `TransactionSearch`/`toHref`——地址栏参数和接口查询串不变（仍是 `YYYY-MM-DD`，`lib/query-params.ts` 的读法不动），两个日期都清空又没勾“全部日期”时照 F-004 决策 17 视同全部日期，“本月”的默认范围照旧由服务端页面补（设计 4.5 节）。`dayjs` 提为直接依赖：`apps/web/package.json` 写 `"dayjs": "1.11.23"`，与 antd 6.7.5 传递依赖解析出的版本一致（锁文件现值）。
 - **影响**：前端多一个直接依赖（`pnpm install` 后 `apps/web/pnpm-lock.yaml` 跟着变）；`DATE_PATTERN` 的两条格式校验随文本框删除，地址栏里格式不对的参数照现有读法处理（`readSearch` 原样透传）；受影响的现有单测步骤与用例的清单见用例表 README 第 3 章（用例编号不变）。另一件随需求评审确认的打磨项（F-004 遗留第 4 条详情 404）不需要新的决策：接口对这两类响应的口径是 F-002 起的既有契约，改的是前端详情页对响应的处理（设计 4.6 节），比较过做法但没有值得立一条的取舍。
 
 ## 修订记录
@@ -182,3 +182,4 @@
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v0.1 | 2026-12-29 | 首次写成，评审通过（16 条决策）；过程和问题清单见[设计评审](../design/评审.md) |
+| v0.2 | 2026-12-30 | 执行期更正随文档同步（F-006 的 Task 12；提案清单 A 组、B 组产品负责人 2026-12-30 答复“全部按建议改”）：决策 07 的“影响”里建表迁移编号改成 `V0024`、决策 14 的“影响”里 `expires_at` 索引的迁移编号改成 `V0022`/`V0024`（审计放宽实为 `V0023`，A10/A11/A16）；决策 16 的结论里“F-003 决策 17”更正为“F-004 决策 17”（视同全部日期的裁决在 F-004 的决策 17，A9）；决策 05 的“影响”补执行结果的注记（`BeanContainer` 试通、静态持有者没有落，决策正文不改，B9）；决策 06 的“影响”补一句撞约束翻译在编排层捕获、钉它的替身是 `UserService` 的（B5） |

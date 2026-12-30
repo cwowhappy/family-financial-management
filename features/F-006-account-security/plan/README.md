@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
-| 日期 | 2026-12-29 |
-| 状态 | 已通过（2026-12-29） |
+| 版本 | v0.2 |
+| 日期 | 2026-12-30 |
+| 状态 | 已通过（2026-12-29；执行期更正随文档同步记入修订记录） |
 | 依据 | 技术设计 v0.1、测试用例 v0.1 |
 
 依据技术设计生成的、任务粒度的编码和测试计划。写法见 [feature 开发](../../README.md)。依据的需求规格（v0.1）、技术设计（v0.1）、决策记录（v0.1）和测试用例（v0.1）都已通过（2026-12-29）：四个产品规则（找回密码的入口、绑定微信在 M1 的范围、绑微信要不要先绑手机号、覆盖率门槛的数值，需求规格第 3 章第 1、3、5、6 条）产品负责人 2026-12-29 已逐个确认、都按推荐项；打磨项里随需求评审问的两件（F-003 遗留第 10 条、F-004 遗留第 4 条，需求第 43 条）也已确认、都按推荐项（决策 16 与设计 4.5、4.6 节），结论记在需求规格第 3 章补充说明，计划和任务照已确认的结论写。评审有变化时计划和任务跟着改。
@@ -181,7 +181,7 @@
   - [ ] 跑同一个命令，确认通过
   - [ ] 提交：`feat(api): 加验证码的聚合、短信网关和取码的测试接口`
 
-### Task 3：审计的五个动作（V0024）；手机号的绑定与解绑
+### Task 3：审计的五个动作（V0023）；手机号的绑定与解绑
 
 - **改哪些文件**：
   - 修改 `account/domain/AuditAction.java`（加 `PHONE_BOUND`、`PHONE_UNBOUND`、`WECHAT_BOUND`、`WECHAT_UNBOUND`、`PASSWORD_RESET_BY_SMS`）、`account/application/AuditLogService.java`（加五个记录方法，签名照设计 5.5 节：手机号的参数是掩码字符串，带结果的带 `AuditResult`）
@@ -209,7 +209,7 @@
   - [ ] 跑全量命令，确认通过
   - [ ] 提交：`feat(api): 加手机号的绑定与解绑接口和审计的五个动作`
 
-### Task 4：微信的绑定与解绑：授权状态（V0023）、网关与回调
+### Task 4：微信的绑定与解绑：授权状态（V0024）、网关与回调
 
 - **改哪些文件**：
   - 新建 `src/main/resources/db/migration/V0023__create_wechat_auth_states.sql`（DDL 照设计 3.2 节：`ux_wechat_auth_states_state_hash`、外键、`ix_wechat_auth_states_expires_at`、**`ix_wechat_auth_states_user_id`**（外键列的索引，数据库规范 6.1））
@@ -328,7 +328,7 @@
 照设计第 6 章第二张表里前端的部分逐条处理；改掉的在 F-002、F-003、F-004 的遗留清单里标注"已处理"（标注随 Task 12 的文档同步一起提交也可以，执行时选一头）。新用例 WEB-U78（日期控件，决策 16）、WEB-U79（详情 404）；受影响的现有用例跑过。
 
 - **改哪些文件**：
-  - F-003 遗留 10（产品负责人 2026-12-29 确认，决策 16；设计 4.5 节）：`TransactionFilters` 的两个日期文本框换成 antd 的 `DatePicker`（值是 dayjs，提交时格式化回 `YYYY-MM-DD` 走现有 `toHref`；"全部日期"勾上时禁用、两个都清空又没勾"全部日期"时照 F-003 决策 17 视同全部日期、`DATE_PATTERN` 的两条表单校验随文本框删除）；`apps/web/package.json` 加 `"dayjs": "1.11.23"`，跑 `pnpm install`（锁文件跟着变，提交带上）；`TransactionFilters.test.tsx` 里"填日期""清空日期"的步骤改"选日期"的写法、断言改控件的显示（WEB-U21、F3-U03 那几条，编号不变；F-003 用例表 WEB-U21 的文本框说法跟着改）
+  - F-003 遗留 10（产品负责人 2026-12-29 确认，决策 16；设计 4.5 节）：`TransactionFilters` 的两个日期文本框换成 antd 的 `DatePicker`（值是 dayjs，提交时格式化回 `YYYY-MM-DD` 走现有 `toHref`；"全部日期"勾上时禁用、两个都清空又没勾"全部日期"时照 F-004 决策 17 视同全部日期、`DATE_PATTERN` 的两条表单校验随文本框删除）；`apps/web/package.json` 加 `"dayjs": "1.11.23"`，跑 `pnpm install`（锁文件跟着变，提交带上）；`TransactionFilters.test.tsx` 里"填日期""清空日期"的步骤改"选日期"的写法、断言改控件的显示（WEB-U21、F3-U03 那几条，编号不变；F-003 用例表 WEB-U21 的文本框说法跟着改）
   - F-004 遗留 4（产品负责人 2026-12-29 确认；设计 4.6 节）：详情页 `app/(app)/transactions/[transactionId]/page.tsx` 把"取这一笔"请求的失败接住——"不在当前账本"与"不存在"两种响应（接口的 status 不动）调 Next 的 `notFound()` 显示 404 页，其余错误照旧落错误边界（接口对这两种响应的 code/status 执行时对着接口的实际响应核）
   - F-002 遗留 11：站内的入口 `a` 包 `button` 换成共享的 `AppLinkButton`（`Button` 带 `href`、走客户端导航；九处，以 grep 为准）
   - F-002 遗留 12 的前端半：`vitest.config.ts` 改 `.mts`；`start` 脚本改用 standalone 产物
@@ -349,9 +349,9 @@
 ### Task 11：端到端一条；持续集成的替身键与注册限流
 
 - **改哪些文件**：
-  - 新建 `apps/web/e2e/account-security.spec.ts`（一个串行分组 `test.describe.serial`、一条用例 E2E-24；**不标 `@smoke`**；`beforeAll` 经接口注册 1 个账号并登录，用 `e2e/support.ts` 的 `registerThroughApi`、`loginThroughUi` 现成辅助；手机号用 `139` 开头拼随机尾数的假号；文件头写本文件的注册预算；步骤照用例表：绑定（取码走 `GET /api/v1/test/sms/latest-code`）→ 退出登录 → 先 `test.slow()` 放大这一条的超时，再显式等待 61 秒（带注释：同一个手机号 60 秒内只能发一次，整套环境没有可拨的时钟；`test.slow()` 本身不是等待）→ 忘记密码三步（不点"重发"）→ 新密码登录成功、旧密码停登录页）
+  - 新建 `apps/web/e2e/account-security.spec.ts`（一个串行分组 `test.describe.serial`、一条用例 E2E-24；**不标 `@smoke`**；`beforeAll` 经接口注册 1 个账号（`registerThroughApi` 会注销注册时自动登录的会话，页面上的登录在用例里做），用 `e2e/support.ts` 的 `registerThroughApi` 等现成辅助；手机号用 `139` 开头拼随机尾数的假号；文件头写本文件的注册预算；步骤照用例表：绑定（取码走 `GET /api/v1/test/sms/latest-code`）→ 退出登录 → 先 `test.slow()`（缺省 30 秒的三倍）、再 `test.setTimeout(150_000)` 置这一条的总超时，然后显式等待 61 秒（带注释：同一个手机号 60 秒内只能发一次，整套环境没有可拨的时钟；`test.slow()` 本身不是等待）→ 忘记密码三步（不点"重发"）→ 新密码登录成功、旧密码停登录页）
   - 修改 `.github/workflows/ci.yml`：`.env.ci` 的 heredoc 加五行——`APP_SMS_PROVIDER=fixed`、`APP_WECHAT_PROVIDER=fixed`、`APP_WECHAT_PUBLIC_BASE_URL=http://localhost:8088`、`FIELD_ENCRYPTION_KEY=<CI 专用假值>`（性质同 `ci-only-invite-code`）、`FIELD_ENCRYPTION_KEY_VERSION=1`；注册限流从 F-005 合并后的 40 调到 45（执行时对着那一行的现值核）；注册预算的注释按 PR 12/21 不变、全量 16/最坏 39 改写，另记一句 61 秒的等待（设计 5.9 节）
-  - 修改 `apps/web/playwright.config.ts`（"每分钟 5 次"的旧说法改 45）、`e2e/auth.spec.ts`、`accounts.spec.ts`、`categories-and-search.spec.ts`、`family.spec.ts`（和 F-005 的 multi-currency spec，若已存在）的文件头预算注释——六处一起改，漏一处下一轮改预算的人就对不上账
+  - 修改 `apps/web/playwright.config.ts`（"每分钟 5 次"的旧说法改 45）、`e2e/auth.spec.ts`、`accounts.spec.ts`、`categories-and-search.spec.ts`、`family.spec.ts`（和 F-005 的 multi-currency spec，若已存在）的文件头预算注释——上面这六处之外，`e2e/support.ts`、`e2e/global-setup.ts` 的文件头也写着限流值（Task 11 实改八处），漏一处下一轮改预算的人就对不上账
 - **用到的接口**：`GET /api/v1/test/sms/latest-code`（Task 2）、`logoutThroughApi`（`e2e/support.ts`）。
 - **产出的接口**：无。
 - **要写的测试**：E2E-24。
@@ -427,3 +427,4 @@
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v0.1 | 2026-12-29 | 首次写成，评审通过（13 个任务）；过程和问题清单见[计划评审](评审.md) |
+| v0.2 | 2026-12-30 | 执行期更正随文档同步（F-006 的 Task 12；提案清单 A 组、B 组产品负责人 2026-12-30 答复“全部按建议改”）：Task 3、Task 4 标题里的迁移编号改成对调后的（审计放宽实为 `V0023`、微信建表实为 `V0024`，与设计的 A10 同批）；Task 10 里“照 F-003 决策 17 视同全部日期”更正为 F-004 的决策 17（A9）；Task 11 的预算注释文件清单按实现更正（`e2e/support.ts`、`e2e/global-setup.ts` 的文件头也写着限流值，实改八处，B14）、`beforeAll` 的登录说法与 ③ 的超时口径按实现更正（B15）。Task 10 的链接按钮实为 13 个代码位置——计划正文里的“9 处”不改数字，以此为准（A22） |

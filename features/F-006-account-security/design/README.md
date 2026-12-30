@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
-| 日期 | 2026-12-29 |
-| 状态 | 已通过（2026-12-29） |
+| 版本 | v0.2 |
+| 日期 | 2026-12-30 |
+| 状态 | 已通过（2026-12-29；执行期更正随文档同步记入修订记录） |
 
 只写这个 feature 范围内的设计，全局的设计引用技术文档。做法比较过的取舍记在[技术决策记录](../adr/README.md)里，正文只写做法并引用决策编号（D01 到 D16）。
 
@@ -78,7 +78,8 @@
 | `VerificationCode save(VerificationCode code)` | 插入 |
 | `Optional<VerificationCode> findLatestUsable(String phoneBlindIndex, VerificationCodePurpose purpose, Instant now)` | 校验时取“这个手机号、这个用途”最近一条没用掉没过期的 |
 | `int consumeIfUsable(UUID id, Instant now)` | 一条 `UPDATE` 把 `consumed_at` 置为 `now`，条件是没用掉且没过期；返回受影响行数（并发校验见 1.6 节） |
-| `int recordFailedAttempt(UUID id)` | 一条 `UPDATE` 把次数加 1，条件是没用掉 |
+| `Optional<VerificationCode> findLatest(String phoneBlindIndex, VerificationCodePurpose purpose)` | 取“这个手机号、这个用途”最近一条，不看可用性：`findLatestUsable` 为空时区分“输错作废”（`attemptCount >= MAX_ATTEMPTS` → REVOKED）与“过期、重放、从没发过”（→ INVALID）（1.5 节第 3 步） |
+| `int recordFailedAttempt(UUID id, Instant now)` | 一条 `UPDATE` 把次数加 1，加到 5 次（阈值取聚合的常量 `MAX_ATTEMPTS`）时同一语句把 `consumed_at` 置为 `now`——作废；`updated_at` 跟着刷新，条件是没用掉 |
 | `int countSentByPhoneSince(String phoneBlindIndex, Instant since)` | 60 秒规则和每天 10 条按手机号数 |
 | `int countSentByUserSince(UUID userId, Instant since)` | 每个用户每天 10 条 |
 | `void deleteById(UUID id)` | 短信发送失败的补偿：删掉刚插入的验证码行（1.5 节第 4 步） |
@@ -119,9 +120,9 @@ public interface FieldCipher {
 
 属性转换器（新增，`account/infrastructure/persistence`）：
 
-- `PhoneNumberCipherConverter implements AttributeConverter<PhoneNumber, String>`：写库 `cipher.encrypt(phone.value())`，读库 `PhoneNumber.ofE164(cipher.decrypt(列值))`（两个工厂各管一种形式：`of` 只收 11 位、`ofE164` 只收恰好 `+86` 加 11 位，互相不放宽）。`User.phone` 上 `@Convert` 挂它——业务代码只见值对象，加解密只发生在转换器里（安全设计 6 章第 5 条；需求第 40 条）。
+- `PhoneNumberCipherConverter implements AttributeConverter<PhoneNumber, String>`：写库 `cipher.encrypt(phone.value())`，读库 `PhoneNumber.ofE164(cipher.decrypt(列值))`（两个工厂各管一种形式：`of` 只收 11 位、`ofE164` 只收恰好 `+86` 加 11 位，互相不放宽）。转换器标 `@Converter(autoApply = true)`、实体上不写 `@Convert`——注解里引用基础设施层的类违反架构规则对领域层的约束（连注解成员也查），全库只有 `User.phone` 一个 `PhoneNumber` 属性，autoApply 等价且合规；业务代码只见值对象，加解密只发生在转换器里（安全设计 6 章第 5 条；需求第 40 条）。
 - 盲索引列没有转换器：`User.phoneBlindIndex` 是普通 `String` 属性，值由应用服务算好经 `bindPhone` 传入（1.2.2 节）——它不是“密文”，是查找键，没有“对业务代码透明”的需求。
-- JPA 的 `AttributeConverter` 由 Hibernate 实例化，不走 Spring 的构造注入。实现任务先试 Spring 的 `BeanContainer`：转换器做成 bean、构造注入 `FieldCipher`（仓库里没有 `hibernate.resource.beans.container` 的显式配置，Spring Boot 4.1.4 会不会自动注册 `SpringBeanContainer` 仓库内核不了，实现时先试，验证方法是启动后让转换器实际执行一次读写）；试不通落包私有的静态持有者——`PhoneColumnConverters.configure(FieldCipher)` 由装配处（5.2 节的 `FieldEncryptionConfig`）在创建 bean 时调用一次，转换器用时取，取不到抛 `IllegalStateException`（说明装配漏了，启动后的第一次读写就炸）。这是仓库里第一个 JPA 转换器，没有先例可照；先试 Spring 的 `BeanContainer`，试不通落静态持有者（决策 05）。
+- JPA 的 `AttributeConverter` 由 Hibernate 实例化。已核实的落地（Task 1，决策 05）：Spring Boot 4.1.4 自动注册 `SpringBeanContainer`，Hibernate 7.4 的 `AttributeConverterBean` 经 `ManagedBean.getBeanInstance()` 取转换器实例，构造注入成立——转换器只留 `(FieldCipher)` 一个构造器、由容器注入；静态持有者 `PhoneColumnConverters` 没有建，装配里也没有 `configure` 调用（决策 05 的“备选”里它是试不通时的落点，没有用上）。这是仓库里第一个 JPA 转换器；验证方法是启动后让转换器实际执行一次读写（加解密往返的集成断言）。
 
 ### 1.4 网关和替身
 
@@ -150,7 +151,7 @@ public interface WechatGateway {
 
 | 类 | 做法 |
 |---|---|
-| `AliyunSmsGateway` | 用阿里云短信的 Java SDK `com.aliyun:dysmsapi20170525`（版本 5.1.0，SDK 文档）：`SendSms` 请求带 `PhoneNumbers`（E.164 兼容，SDK 文档写明允许 +/+86/0086/86 或无任何前缀）、`SignName`、`TemplateCode`、`TemplateParam`（`{"code":"123456"}`）；响应 `Code = "OK"` 算成功，其它值和超时、异常都翻成 `SmsDeliveryException`（`isv.BUSINESS_LIMIT_CONTROL` 等错误码见阿里云的错误码表）。SDK 客户端的 `endpoint` 从配置读（`app.sms.endpoint`，缺省 `https://dysmsapi.aliyuncs.com`，官方示例就是 `config.endpoint = …`）——替身不需要它，它是“真网关也可指到别处”的口子，不为此引 WireMock（D09） |
+| `AliyunSmsGateway` | 用阿里云短信的 Java SDK `com.aliyun:dysmsapi20170525`（版本 5.1.0，SDK 文档）：`SendSms` 请求带 `PhoneNumbers`（E.164 兼容，SDK 文档写明允许 +/+86/0086/86 或无任何前缀）、`SignName`、`TemplateCode`、`TemplateParam`（`{"code":"123456"}`）；响应 `Code = "OK"` 算成功，其它值和超时、异常都翻成 `SmsDeliveryException`（`isv.BUSINESS_LIMIT_CONTROL` 等错误码见阿里云的错误码表）。SDK 客户端的 `endpoint` 从配置读（`app.sms.endpoint`，缺省 `https://dysmsapi.aliyuncs.com`，官方示例就是 `config.endpoint = …`）——替身不需要它，它是“真网关也可指到别处”的口子，不为此引 WireMock（D09）。SDK 的 `Config` 与 `Client` 收在 `AliyunSdkSmsSender`（实现）里，窄接口 `AliyunSmsSender` 是公开接口（测试替换的点），网关类只剩参数映射、`Code = "OK"` 判定与异常翻译 |
 | `FixedSmsGateway` | 把最近发出的验证码按手机号的 E.164 存在进程内的 `ConcurrentHashMap` 里（最多 1000 个号码，满了淘汰最早的——照 `InProcessRateLimiter` 的上限思路，InProcessRateLimiter.java:21），同一个号码再发覆盖旧值。另实现一个应用层的小接口 `SentSmsCodes`（新增，`account/application`：`Optional<String> latest(String e164)`），测试专用接口（2.4 节）经它取码——接口层不依赖基础设施层（ArchitectureRules 的 `apiDoesNotDependOnInfrastructureOrConfig`），所以测试控制器只认这个接口。另带一个只给测试用的开关 `failNextSend()`：下一次 `send` 抛 `SmsDeliveryException`——集成测试经 `@Autowired` 拿到这个 bean 打开它，在接口上钉 `ACC_SMS_SEND_FAILED` 和“失败删掉刚插的验证码行”（VC-I07），不另开测试接口 |
 | `WechatOpenPlatformGateway` | 不引微信的 SDK（D09 的影响），两个 HTTP 调用用 Spring 自带的 `RestClient`（`spring-boot-starter-webmvc` 已带 spring-web，build.gradle.kts:36，和 F-005 用它调汇率是同一条路）。`authorizationUrl(state)` 拼 `https://open.weixin.qq.com/connect/qrconnect?appid=…&redirect_uri=<编码后的回调地址>&response_type=code&scope=snsapi_login&state=<state>#wechat_redirect`（参数与形状照微信开放平台的官方文档）；`exchangeOpenid(code)` 调 `https://api.weixin.qq.com/sns/oauth2/access_token?appid=…&secret=…&code=…&grant_type=authorization_code`，取响应 JSON 的 `openid` 字段；`errcode` 非 0（40029 无效 code、40163 已用过，微信的错误码表）或超时返回 empty 并记 WARN。回调地址和 AppID、AppSecret 从配置读（5.2 节） |
 | `FixedWechatGateway` | `authorizationUrl(state)` 返回回到本站回调的地址：`<回调地址>?code=<按 state 派生的固定测试授权码>&state=<state>`——测试授权码取 `"test-" + state`，于是每次发起授权得到不同的 code、不同的 openid（`exchangeOpenid` 对 `"test-"` 开头的 code 返回 `"wechat-test-" + code` 的 SHA-256 前 16 位十六进制，同一个 code 恒返回同一个 openid）：两个账号各发起各的授权就各绑各的微信（需求第 22 条）。集成测试里造“微信已被其它账号使用”（需求第 20 条）用账号 B 的 `state` 配账号 A 用过的 `code`——同一个 code 换两次经回调接口走不通，第二次回调时 `state` 已消费、落 `wechat=failed`；“同一个 code 换两次得到同一个 openid”的派生规则由网关的单元测试钉住。它不访问任何外部地址 |
@@ -175,13 +176,13 @@ public interface WechatGateway {
 
 1. 新密码先过 `PasswordPolicyDomainService.validate`（PasswordPolicyDomainService.java:46-61，规则与注册一致：8 到 64 个码点、不是弱口令、不等于用户名——“不能和用户名相同”那条用请求里的 `username`）——不合规则抛现有的 `PasswordWeakException`/`PasswordEqualsUsernameException`，此时验证码未消费、不作废（需求第 30 条）。口令规则放在用户查询之前：存在与不存在的用户名对弱口令返回同一个 `ACC_PASSWORD_WEAK`，不给未登录的人留下枚举用户名的通道（需求第 27 条的精神，决策 02）。
 2. `Username.of` 规范化 + `users.findByUsername` 查用户；用户不存在或没绑定：不在这里提前返回，照常走到验证码校验这一步，最后与验证码错误统一抛 `ACC_VERIFICATION_CODE_INVALID`（同一句提示，不暴露用户名是否存在、是否绑定）。
-3. 用户存在且已绑定的：找验证码行（`findLatestUsable`，盲索引取自绑定手机号的盲索引——用户聚合里就有；用户不存在就没有可查的行），`matches` 判散列；不对走“失败一次”：`recordFailedAttempt`，第 5 次时行已作废，之后抛 `VerificationCodeRevokedException`；没到 5 次抛 `VerificationCodeInvalidException`（需求第 6 条“验证码错误或过期时提示后可以重新获取”）。失败记审计（5.5 节）。集成测试钉住两条：不存在的用户名 + 弱口令也返回 `ACC_PASSWORD_WEAK`；不存在的用户名 + 合规口令返回 `ACC_VERIFICATION_CODE_INVALID`。
+3. 用户存在且已绑定的：找验证码行（`findLatestUsable`，盲索引取自绑定手机号的盲索引——用户聚合里就有；用户不存在就没有可查的行）。没有可用的行时再查 `findLatest`：次数到上限是输错作废，抛 `ACC_VERIFICATION_CODE_REVOKED`；过期、重放、从没发过统一抛 `ACC_VERIFICATION_CODE_INVALID`（RST-I07 ②、RST-I08 ②③④ 的口径）。行可用则 `matches` 判散列；不对走“失败一次”：`recordFailedAttempt`，第 5 次时行已作废，之后抛 `VerificationCodeRevokedException`；没到 5 次抛 `VerificationCodeInvalidException`（需求第 6 条“验证码错误或过期时提示后可以重新获取”）。失败记审计（5.5 节）。集成测试钉住两条：不存在的用户名 + 弱口令也返回 `ACC_PASSWORD_WEAK`；不存在的用户名 + 合规口令返回 `ACC_VERIFICATION_CODE_INVALID`。
 4. Argon2 散列新密码（`PasswordHashGateway.hash`，事务外）。
 5. 单个事务里（`UserService.applySmsPasswordReset`，新增）：`consumeIfUsable` 原子消费（返回 0 行说明验证码刚被别人用掉或过期，抛 `VerificationCodeInvalidException` 整体回滚）、`user.changePassword(newHash, now)`（清 `mustChangePassword`，User.java:138-143）、`sessionService.revokeAll(userId, now)`（所有会话失效，补充说明第 9 条）、审计 `PASSWORD_RESET_BY_SMS` 成功。不自动登录、不发 Cookie（需求第 31 条）。
 
 ### 1.6 并发和事务
 
-- **两个账号同时绑同一个手机号**：`findLatestUsable` 只取“这个号码、这个用途”最近一条可用的行（1.2.3 节）——两个账号给同一个号码各发一次码，后发的那条遮住先发的，先发码的账号在校验这一步就失败（`ACC_VERIFICATION_CODE_INVALID`），走不到落库；集成用例 BND-C01 钉的是这个结果加“库里没有两行绑着同一个号码”。`phone_blind_index` 的唯一约束（3.2 节）是最后一道兜底：约束在接口上可达的窗口只有“校验已通过、落库之前，另一个账号给同一个号码发了码并先绑定成功”，黑盒测试不造这个窗口——约束本身由 BND-D01 在数据库层钉住，撞了约束之后应用服务翻译成 `PhoneTakenException` 的那一笔（照注册并发同一用户名的既有做法：AuthService.java:95-111 捕获后抛 `UsernameTakenException`，注释写明“不在应用层按约束名甄别”的理由，原样沿用）由仓储替身在应用服务的单元用例里钉（BND-U08）。需求第 38 条的“任何时候不会出现两个账号绑着同一个手机号”由约束兜底。
+- **两个账号同时绑同一个手机号**：`findLatestUsable` 只取“这个号码、这个用途”最近一条可用的行（1.2.3 节）——两个账号给同一个号码各发一次码，后发的那条遮住先发的，多数交错里先发码的账号在校验这一步就失败（`ACC_VERIFICATION_CODE_INVALID`），走不到落库；乙已经提交时，甲取不到可用的行或落库撞唯一约束，后者翻成 `ACC_PHONE_TAKEN`——失败方的错误码由交错决定（BND-C01 的预期按可达分支放宽）。`phone_blind_index` 的唯一约束（3.2 节）是最后一道兜底：约束在接口上可达的窗口只有“校验已通过、落库之前，另一个账号给同一个号码发了码并先绑定成功”，黑盒测试不造这个窗口——约束本身由 BND-D01 在数据库层钉住，撞了约束之后应用服务翻译成 `PhoneTakenException` 的那一笔捕获在编排层围着落库事务（照注册并发同一用户名的既有做法：`AuthService.register` 围着事务方法捕获提交时冒出来的违例，注释写明“不在应用层按约束名甄别”的理由，原样沿用；不给共享的 `save` 加提前写出的契约），由 `UserService` 的替身（从 `applyPhoneBinding` 抛违例）在应用服务的单元用例里钉（BND-U08）。需求第 38 条的“任何时候不会出现两个账号绑着同一个手机号”由约束兜底。
 - **两个账号同时绑同一个微信**：同理，`wechat_openid` 的唯一约束兜底，翻译成 `WechatTakenException`（需求第 22 条）。
 - **验证码的并发校验**：同一个验证码行被两个请求同时校验（比如重复提交），`findLatestUsable` 都查得到，但消费是单条 `UPDATE … SET consumed_at = :now WHERE id = :id AND consumed_at IS NULL AND expires_at > :now`——受影响行数只有先到的那个请求是 1，后到的拿 0 行、整体回滚并提示验证码无效。计数加一同理是单条 `UPDATE`，并发下不会把次数丢掉。两次状态变更都不靠“读出来改回去”，照 `JpaSessions` 的 `@Modifying` 批量语句先例（SessionRepository.java:34-42 的注释写明了这条纪律）。
 - **绑定的写路径**：`bindPhone` 的落库是 `User` 聚合的保存，单行更新，没有跨聚合的锁需求（账户、账本、家庭都不参与），不加锁。`wechat_auth_states` 的消费是单语句原子操作（1.2.4 节），回调重复到达（用户刷新）时第二次消费拿 0 行，按“没有完成绑定”重定向。
@@ -210,11 +211,11 @@ public interface WechatGateway {
 
 接口服务新增（都在 `io.github.cwowhappy.familyfinance` 下）：
 
-- `account/domain/`：`PhoneNumber`、`VerificationCode`、`VerificationCodePurpose`、`WechatAuthState`、`SmsGateway`、`WechatGateway`、`VerificationCodeRepository`、`WechatAuthStateRepository`；`exception/` 加 `VerificationCodeInvalidException`、`VerificationCodeRevokedException`、`PhoneAlreadyBoundException`、`PhoneNotBoundException`、`WechatAlreadyBoundException`、`WechatNotBoundException`、`PhoneTakenException`、`WechatTakenException`、`SmsTooFrequentException`、`SmsDailyLimitReachedException`、`SmsDeliveryException`（与错误码一一对应，照现有七个异常类的先例，`account/domain/exception/` 的文件树）。
-- `account/application/`：`AccountSecurityService`（绑定、解绑、发绑定验证码、微信授权的编排，新增；两个清理的 purge 方法也在这里，`@Transactional`，5.8 节）、`SentSmsCodes`（测试取码的端口，新增）、`dto/` 加七个请求/响应对象（第 2 章）；`PasswordResetService` 加两个方法；`UserService` 加 `applySmsPasswordReset`、`applyPhoneBinding`（绑定的落库事务，1.6 节）、`deleteVerificationCode`（短信发送失败的补偿删行，1.5 节第 4 步）；`AccountMaintenanceJobs` 加一个清理方法（D14，只编排，5.8 节）；`AuditLogService` 加五个记录方法（5.5 节）。
+- `account/domain/`：`PhoneNumber`、`VerificationCode`、`VerificationCodePurpose`、`WechatAuthState`、`SmsGateway`、`WechatGateway`、`VerificationCodeRepository`、`WechatAuthStateRepository`；`exception/` 加 `VerificationCodeInvalidException`、`VerificationCodeRevokedException`、`PhoneAlreadyBoundException`、`PhoneNotBoundException`、`WechatAlreadyBoundException`、`WechatNotBoundException`、`PhoneTakenException`、`WechatTakenException`、`SmsTooFrequentException`、`SmsDailyLimitReachedException`、`SmsSendFailedException`（挂 `ACC_SMS_SEND_FAILED`）、`SmsDeliveryException`（网关异常，不挂错误码——应用服务捕获后抛上一个；照现有的先例，`account/domain/exception/` 的文件树）。
+- `account/application/`：`AccountSecurityService`（绑定、解绑、发绑定验证码、微信授权的编排，新增；两个清理的 purge 方法也在这里，`@Transactional`，5.8 节）、`SentSmsCodes`（测试取码的端口，新增）、`WechatProperties`（编排层拼回跳地址要读 `publicBaseUrl`，应用层不依赖基础设施；两个配置 record 的 `toString` 都是掩码）、`dto/` 加七个请求/响应对象（第 2 章）；`PasswordResetService` 加两个方法；`UserService` 加 `applySmsPasswordReset`、`applyPhoneBinding`（绑定的落库事务，1.6 节）、`deleteVerificationCode`（短信发送失败的补偿删行，1.5 节第 4 步）；`AccountMaintenanceJobs` 加一个清理方法（D14，只编排，5.8 节）；`AuditLogService` 加五个记录方法（5.5 节）。
 - `account/api/`：`PasswordResetController`、`AccountSecurityController`、`TestSmsController`（新增）；`AuthController` 不动。
-- `account/infrastructure/persistence/`：`PhoneNumberCipherConverter`、`PhoneColumnConverters`（静态持有者，`BeanContainer` 试不通时的落点，1.3 节）、`VerificationCodeRepositoryImpl`、`JpaVerificationCodes`、`WechatAuthStateRepositoryImpl`、`JpaWechatAuthStates`；`JpaUsers` 加 `findByPhoneBlindIndex`、`findByWechatOpenid`（方法名派生，JpaUsers.java:1-12 的写法）。
-- `account/infrastructure/client/`：`AliyunSmsGateway`、`FixedSmsGateway`、`WechatOpenPlatformGateway`、`FixedWechatGateway`、`SmsProperties`、`WechatProperties`。
+- `account/infrastructure/persistence/`：`PhoneNumberCipherConverter`（构造注入 `FieldCipher`，1.3 节）、`VerificationCodeRepositoryImpl`、`JpaVerificationCodes`、`WechatAuthStateRepositoryImpl`、`JpaWechatAuthStates`；`JpaUsers` 加 `findByPhoneBlindIndex`、`findByWechatOpenid`（方法名派生，JpaUsers.java:1-12 的写法）。
+- `account/infrastructure/client/`：`AliyunSmsGateway`、`AliyunSmsSender`（SDK 调用的窄接口）、`AliyunSdkSmsSender`（收拢 SDK 的构造）、`FixedSmsGateway`、`WechatOpenPlatformGateway`、`FixedWechatGateway`、`SmsProperties`。
 - `account/infrastructure/ratelimit/`：`AccountActionRateLimitFilter`（按用户，5.6 节）；`RateLimitProperties` 加三个字段；`RateLimitFilter` 加两条路径。
 - `shared/domain/`：`FieldCipher`。
 - `shared/infrastructure/`（新包）：`AesGcmFieldCipher`、`logging/MaskingMessageConverter`。
@@ -325,8 +326,8 @@ public interface WechatGateway {
 |---|---|
 | `V0021__add_phone_and_wechat_to_users.sql` | `users` 加 5 列和 2 个唯一约束（3.2 节） |
 | `V0022__create_verification_codes.sql` | 建 `verification_codes`（3.2 节） |
-| `V0023__create_wechat_auth_states.sql` | 建 `wechat_auth_states`（3.2 节） |
-| `V0024__widen_audit_actions_for_account_security.sql` | 放宽 `ck_audit_logs_action`：删掉旧约束、按 F-005 合并后的 11 个取值（它的 `V0020` 加了 `LEDGER_SETTINGS_CHANGED`）加本 feature 的 5 个重建同名约束，共 16 个（照 `V0015` 的写法，V0015__widen_audit_actions.sql:1-7） |
+| `V0023__widen_audit_actions_for_account_security.sql` | 放宽 `ck_audit_logs_action`：删掉旧约束、按 F-005 合并后的 11 个取值（它的 `V0020` 加了 `LEDGER_SETTINGS_CHANGED`）加本 feature 的 5 个重建同名约束，共 16 个（照 `V0015` 的写法，V0015__widen_audit_actions.sql:1-7） |
+| `V0024__create_wechat_auth_states.sql` | 建 `wechat_auth_states`（3.2 节） |
 
 ### 3.2 各表
 
@@ -378,7 +379,7 @@ CREATE INDEX ix_verification_codes_expires_at ON verification_codes (expires_at)
 - 不存验证码的明文、不存手机号本身（只有盲索引）：这张表丢了也推不出任何号码（安全与隐私规范第 2 章第 5 条、D01）。
 - `attempt_count` 不加“不大于 5”的上限 `CHECK`：第 5 次失败由聚合把行作废，超过 5 的值只会出现在并发加一竞争的瞬间，约束拦不住也拦不对（并发语义靠 1.6 节的单语句更新）。
 
-**`wechat_auth_states`**（`V0023`）：
+**`wechat_auth_states`**（`V0024`）：
 
 ```sql
 CREATE TABLE wechat_auth_states (
@@ -458,7 +459,7 @@ CREATE INDEX ix_wechat_auth_states_user_id ON wechat_auth_states (user_id);
 
 ### 4.6 流水详情页对“不在当前账本或不存在”走 404（F-004 遗留第 4 条）
 
-现状核过：详情页是服务端组件（`app/(app)/transactions/[transactionId]/page.tsx` 的 `TransactionDetailPage`），取这一笔走 `serverRequest`（lib/server-request.ts）→ `sendRequest`（lib/api-client.ts，状态码不在 200 到 299 抛 `ApiError`）；页面不接这个错误，落到 `src/app/error.tsx` 的根级错误边界（“页面没有加载出来”），仓库里还没有 `not-found.tsx`。改成：页面把“取这一笔”这一个请求的失败接住——“编号不存在”和“不在当前账本”两种响应（接口照 F-002 起的口径返回，status 不动；判定按 `ApiError` 的 code 或状态，实现时对着接口的实际响应核）都调 Next 的 `notFound()`，渲染 Next 缺省的 404 页，不再落进错误边界；不另建自定义 `not-found.tsx`。并行的账户、分类、成员档案请求和其余错误（网络、超时、别的状态码）照旧交给错误边界。
+现状核过：详情页是服务端组件（`app/(app)/transactions/[transactionId]/page.tsx` 的 `TransactionDetailPage`），取这一笔走 `serverRequest`（lib/server-request.ts）→ `sendRequest`（lib/api-client.ts，状态码不在 200 到 299 抛 `ApiError`）；页面不接这个错误，落到 `src/app/error.tsx` 的根级错误边界（“页面没有加载出来”），仓库里还没有 `not-found.tsx`。改成：页面把“取这一笔”这一个请求的失败接住——“不在当前账本”与“不存在”（含已删除的流水）两种响应接口返回的是同一份 404 + `NOT_FOUND`（F-002 起的口径，status 不动），前端按 `ApiError` 的 `code` 判——都调 Next 的 `notFound()`，渲染 Next 缺省的 404 页，不再落进错误边界；不另建自定义 `not-found.tsx`。并行的账户、分类、成员档案请求和其余错误（网络、超时、别的状态码）照旧交给错误边界。
 
 ## 5. 横切的技术事项
 
@@ -489,7 +490,7 @@ CREATE INDEX ix_wechat_auth_states_user_id ON wechat_auth_states (user_id);
 
 三个新限流阈值同样显式写进 application.yml，默认都是 10：`app.security.rate-limit.password-reset-code-per-minute`、`app.security.rate-limit.password-reset-submit-per-minute`、`app.security.rate-limit.account-action-per-minute`（键名照现有三个键的写法，application.yml:94-99；环境变量 `APP_SECURITY_RATE_LIMIT_PASSWORD_RESET_CODE_PER_MINUTE` 等与属性全名对应，走宽松绑定，不用占位符）。
 
-装配（`config/` 新增三个配置类，都 `@ConditionalOnProperty` 选实现，D08）：`FieldEncryptionConfig` 建 `AesGcmFieldCipher` bean 并调 `PhoneColumnConverters.configure(...)`（1.3 节）；`SmsConfig` 按 `app.sms.provider` 建 `AliyunSmsGateway` 或 `FixedSmsGateway`（后者同时是 `SentSmsCodes` 的 bean）；`WechatConfig` 按 `app.wechat.provider` 建两个微信网关之一和 `RestClient.Builder`。`deploy/compose.yaml` 的 api 段加透传行（照限流那三行的写法，compose.yaml:68-74）：`FIELD_ENCRYPTION_KEY`、`FIELD_ENCRYPTION_KEY_VERSION`、`APP_SMS_PROVIDER`、`APP_WECHAT_PROVIDER`、`APP_WECHAT_PUBLIC_BASE_URL`、`ALIYUN_SMS_ACCESS_KEY_ID`、`ALIYUN_SMS_ACCESS_KEY_SECRET`、`APP_SMS_SIGN_NAME`、`APP_SMS_TEMPLATE_CODE`、`WECHAT_APP_ID`、`WECHAT_APP_SECRET`。透传的缺省语法：两个 provider 用 `${APP_SMS_PROVIDER:-fixed}`、`${APP_WECHAT_PROVIDER:-fixed}`；`FIELD_ENCRYPTION_KEY` 用必填写法 `${FIELD_ENCRYPTION_KEY:?请在 .env 里设置 FIELD_ENCRYPTION_KEY}`（照 `REGISTRATION_INVITE_CODE` 那一行，compose.yaml:67——缺了在编排起环境时就报错，不晚到容器里才炸）；其余的键裸 `${VAR}` 透传，未设时传空串（替身模式下真实网关不装配，无影响；真实网关忘了配 AccessKey 会在第一次发码时收到明确的 WARN，而不是启动失败拦住整个环境）。`deploy/.env.example` 的键名清单补这些键（只加键名和注释，不含值）。
+装配（`config/` 新增三个配置类，都 `@ConditionalOnProperty` 选实现，D08）：`FieldEncryptionConfig` 建 `AesGcmFieldCipher` bean（1.3 节；转换器由 Spring 的 `BeanContainer` 注入，没有 `configure` 调用）；`SmsConfig` 按 `app.sms.provider` 建 `AliyunSmsGateway` 或 `FixedSmsGateway`（后者同时是 `SentSmsCodes` 的 bean）；`WechatConfig` 按 `app.wechat.provider` 建两个微信网关之一和 `RestClient.Builder`。`deploy/compose.yaml` 的 api 段加透传行（照限流那三行的写法，compose.yaml:68-74）：`FIELD_ENCRYPTION_KEY`、`FIELD_ENCRYPTION_KEY_VERSION`、`APP_SMS_PROVIDER`、`APP_WECHAT_PROVIDER`、`APP_WECHAT_PUBLIC_BASE_URL`、`ALIYUN_SMS_ACCESS_KEY_ID`、`ALIYUN_SMS_ACCESS_KEY_SECRET`、`APP_SMS_SIGN_NAME`、`APP_SMS_TEMPLATE_CODE`、`WECHAT_APP_ID`、`WECHAT_APP_SECRET`。透传的缺省语法：两个 provider 用 `${APP_SMS_PROVIDER:-fixed}`、`${APP_WECHAT_PROVIDER:-fixed}`；`FIELD_ENCRYPTION_KEY` 用必填写法 `${FIELD_ENCRYPTION_KEY:?请在 .env 里设置 FIELD_ENCRYPTION_KEY}`（照 `REGISTRATION_INVITE_CODE` 那一行，compose.yaml:67——缺了在编排起环境时就报错，不晚到容器里才炸）；其余的键裸 `${VAR}` 透传只对“application.yml 里缺省是空”的键成立（AccessKey 两个、签名、模板、`WECHAT_APP_ID/SECRET`——替身模式下真实网关不装配，无影响；真实网关忘了配 AccessKey 会在第一次发码时收到明确的 WARN，而不是启动失败拦住整个环境）；`APP_WECHAT_PUBLIC_BASE_URL` 在 application.yml 有缺省值，裸透传会在未设时传空串、经宽松绑定盖掉 yml 的缺省，回跳地址成了相对路径——compose 实际写 `${APP_WECHAT_PUBLIC_BASE_URL:-http://localhost:3000}`。`deploy/.env.example` 的键名清单补这些键（只加键名和注释，不含值）。
 
 ### 5.3 替身
 
@@ -506,9 +507,9 @@ CREATE INDEX ix_wechat_auth_states_user_id ON wechat_auth_states (user_id);
 
 ### 5.5 审计
 
-- `AuditAction`（现有 11 个取值，`account/domain/AuditAction.java`）加五个（新增，命名照现有的“动作完成时”风格）：`PHONE_BOUND`、`PHONE_UNBOUND`、`WECHAT_BOUND`、`WECHAT_UNBOUND`、`PASSWORD_RESET_BY_SMS`（运维重置的既有名字是 `PASSWORD_RESET_BY_OPERATOR`，短信的对应记法）；`V0024` 重建后的约束共 16 个取值（3.1 节）。
-- `AuditLogService` 加五个记录方法（照 F-004 五个方法的写法，AuditLogService.java:71-127）：`recordPhoneBound(userId, maskedPhone, client, now)`、`recordPhoneUnbound(userId, maskedPhone, result, client, now)`、`recordWechatBound(userId, username, client, now)`、`recordWechatUnbound(userId, username, result, client, now)`、`recordPasswordResetBySms(userId, username, result, client, now)`。手机号一律掩码（需求第 11、36 条）；微信动作的对象是用户名（微信标识不进审计，需求第 21 条不显示标识的口径延伸）；找回密码失败也记（补充说明第 7 条“成功和失败各记一条”，失败的 `target` 是输入的用户名）。
-- 迁移 `V0024` 放宽 `ck_audit_logs_action`（3.1 节）；`AuditActionsMigrationTest.LEGAL_ACTIONS` 跟着改（3.3 节）。正文的掩码口径与 `AuditLog.record` 的 64 码点截断（AuditLog.java:121-127）不冲突。
+- `AuditAction`（现有 11 个取值，`account/domain/AuditAction.java`）加五个（新增，命名照现有的“动作完成时”风格）：`PHONE_BOUND`、`PHONE_UNBOUND`、`WECHAT_BOUND`、`WECHAT_UNBOUND`、`PASSWORD_RESET_BY_SMS`（运维重置的既有名字是 `PASSWORD_RESET_BY_OPERATOR`，短信的对应记法）；`V0023` 重建后的约束共 16 个取值（3.1 节）。
+- `AuditLogService` 加五个记录方法（照 F-004 五个方法的写法，AuditLogService.java:71-127）：`recordPhoneBound(userId, maskedPhone, client, now)`、`recordPhoneUnbound(userId, maskedPhone, result, client, now)`、`recordWechatBound(userId, username, client, now)`、`recordWechatUnbound(userId, username, result, client, now)`、`recordPasswordResetBySms(userId, username, result, client, now)`。手机号一律掩码（需求第 11、36 条）；微信动作的对象是用户名（微信标识不进审计，需求第 21 条不显示标识的口径延伸）；找回密码失败也记（补充说明第 7 条“成功和失败各记一条”）：验证码校验失败的所有情形都记 `PASSWORD_RESET_BY_SMS`/`FAILURE`——用户不存在或没绑定时 `userId` 为 null、`target` 是输入的用户名，行存在时的失败也各记一条；口令规则的错误不记——没走到验证码。
+- 迁移 `V0023` 放宽 `ck_audit_logs_action`（3.1 节）；`AuditActionsMigrationTest.LEGAL_ACTIONS` 跟着改（3.3 节）。正文的掩码口径与 `AuditLog.record` 的 64 码点截断（AuditLog.java:121-127）不冲突。
 - 审计与落库同事务（安全设计第 10 章第 2 条的既有口径）：绑定、解绑、找回成功都在各自的落库事务里调用；找回失败、解绑密码错误在对应异常抛出前单独调（照 `PasswordService.change` 当前口令错误先记审计再抛的写法，PasswordService.java:73-77）。
 
 ### 5.6 限流
@@ -535,7 +536,7 @@ CREATE INDEX ix_wechat_auth_states_user_id ON wechat_auth_states (user_id);
 - `SecurityRulesIntegrationTest.originIsCheckedWhenFetchSiteIsAbsent`（SecurityRulesIntegrationTest.java:139-183）不变：`ownOrigin` 与 `Host` 同值。
 - 带文档的位置：安全设计 3.2 节的“这个限制计划在 F-006 消除”（安全设计.md:55）改成已实现的新说法（第 6 章第一张表）。
 
-**镜像缺省的配置**（F-001 遗留第 4 条，D12）。现状：`application.yml:7` 的 `spring.profiles.default: local`，镜像里没有任何 profile 相关的设置（services/api/Dockerfile:24-37 的运行段只有用户、拷贝、入口点），不指定配置直接 `docker run` 镜像就带着 `local` 起来（接口文档公开、邀请码是公开默认值，F-001 遗留第 4 条）。改成：运行段加一行 `ENV SPRING_PROFILES_ACTIVE=test`（放在 `COPY` 之后、`ENTRYPOINT` 之前）——环境变量存在时 `spring.profiles.default` 不再生效；编排不受影响（compose 的 `SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-test}` 显式设置，compose.yaml:65，镜像的 ENV 被它覆盖，且取值相同）；本机 `bootRun` 不经镜像，不受影响。效果：裸跑镜像按 `test` 配置启动，`REGISTRATION_INVITE_CODE` 没有默认值（application-test.yml:11-12），启动即报缺配置的错误——不再“带着本机开发的那套起来”，而是起不来并给出明确原因（fail closed）。验证：本机构建镜像后不带环境变量 `docker run`，预期启动失败且错误指向 `FIELD_ENCRYPTION_KEY` 或 `REGISTRATION_INVITE_CODE` 缺失（新配置也遵循同一原则，5.2 节的表里 `test` 下必填的键）；编排起的环境照常健康。
+**镜像缺省的配置**（F-001 遗留第 4 条，D12）。现状：`application.yml:7` 的 `spring.profiles.default: local`，镜像里没有任何 profile 相关的设置（services/api/Dockerfile:24-37 的运行段只有用户、拷贝、入口点），不指定配置直接 `docker run` 镜像就带着 `local` 起来（接口文档公开、邀请码是公开默认值，F-001 遗留第 4 条）。改成：运行段加一行 `ENV SPRING_PROFILES_ACTIVE=test`（放在 `COPY` 之后、`ENTRYPOINT` 之前）——环境变量存在时 `spring.profiles.default` 不再生效；编排不受影响（compose 的 `SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-test}` 显式设置，compose.yaml:65，镜像的 ENV 被它覆盖，且取值相同）；本机 `bootRun` 不经镜像，不受影响。效果：裸跑镜像按 `test` 配置启动，`REGISTRATION_INVITE_CODE` 没有默认值（application-test.yml:11-12），启动即报缺配置的错误——不再“带着本机开发的那套起来”，而是起不来并给出明确原因（fail closed）。验证：本机构建镜像后不带环境变量 `docker run`，预期启动失败——裸跑先倒在数据库连接（`DB_URL` 有缺省值、指向不可达的库）；配一个可达的一次性替身库再裸跑，服务倒在 `FIELD_ENCRYPTION_KEY` 的 Base64 校验、错误消息点名这个环境变量（新配置遵循同一原则，5.2 节的表里 `test` 下必填的键；`REGISTRATION_INVITE_CODE` 在 `test` 配置下同样必须提供——F-001 起的行为，本次没有单独验证）；编排起的环境照常健康。
 
 **昵称按码点计数**（F-001 遗留第 10 条，需求第 44 条）。现状：昵称长度只有请求对象上的 `@Size(max = 20)`（RegisterRequest.java:26，数 UTF-16 单元），聚合和数据库列都不查——含增补平面字符（如 emoji，一个占 2 个 UTF-16 单元）的昵称会被 `@Size` 多拒，而 `nickname varchar(20)` 列按码点算装得下（AuditLog.java:123 的码点口径是仓库的既有先例）。改成：`User.register`（User.java:75-93）加校验——昵称非空时 `codePointCount(0, length) > 20` 抛 `DomainException(GlobalErrorCode.VALIDATION_FAILED, "昵称最多 20 个字", List.of(new ErrorDetail("nickname", "SIZE", "昵称最多 20 个字")))`（照 `PasswordPolicyDomainService` 对口令长度的写法，PasswordPolicyDomainService.java:46-54）；请求对象的 `@Size(max = 20)` 放宽成宽松上限 `@Size(max = 200)`（照口令字段“`@Size(max = 200)` 只挡超长输入、规则交给领域层”的既有写法，RegisterRequest.java:25 的注释）——20 个码点最多 40 个 UTF-16 单元，200 的宽松上限不再多拒，权威的按码点校验在聚合里。写一条用例：20 个 emoji 的昵称注册成功、21 个码点被 422 拒（挂进 `RegistrationIntegrationTest`）。
 
@@ -546,7 +547,7 @@ CREATE INDEX ix_wechat_auth_states_user_id ON wechat_auth_states (user_id);
 ```java
 /** 清过期的验证码和授权状态：expires_at 早于阈值的删掉，阈值是 now - app.retention.verification-code-days，每天 04:31（上海时间）。 */
 @Scheduled(cron = "0 31 4 * * *", zone = "Asia/Shanghai")
-public void purgeExpiredVerificationCodes() { … }
+public void purgeExpiredVerificationCodesAndAuthStates() { … }   // 两次删除合并一条 INFO
 ```
 
 purge 方法放 `AccountSecurityService`（验证码和授权状态都是账号安全域的聚合，两个 purge 都加在这里，`@Transactional` 照代码规范 3.8 第 1 条只写在 application 层）：`purgeExpiredVerificationCodes(now)` 调 `VerificationCodeRepository.deleteExpiredBefore`，`purgeExpiredWechatAuthStates(now)` 调 `WechatAuthStateRepository.deleteExpiredBefore`。javadoc 和仓储方法名对齐：方法名承诺“按 `expires_at` 删”，用掉但未过期的行（验证码已消费、授权状态已消费）等 `expires_at` 到点随下一批一起删，不按消费时间单独删。
@@ -555,8 +556,8 @@ purge 方法放 `AccountSecurityService`（验证码和授权状态都是账号�
 
 ### 5.9 端到端和持续集成
 
-- 新的 spec：`apps/web/e2e/account-security.spec.ts`，一个串行分组（`test.describe.serial`）、一条用例：`beforeAll` 经接口注册一个账号并登录（`registerThroughUi`/`registerThroughApi` 的现成辅助，support.ts:41-62、138-164），用例步骤：①在账号安全页绑定手机号（填号 → 发码 → 经 `GET /api/v1/test/sms/latest-code` 取码 → 提交，看到“已绑定”和完整号码）；②退出登录；③进找回密码之前等 61 秒——先 `test.slow()` 把这一条的超时放大三倍，再显式等待 61 秒（`page.waitForTimeout(61_000)`，带注释；`test.slow()` 本身不是等待）：绑定发码（第①步）和找回发码（第③步提交用户名触发）是同一个手机号，60 秒内只能发一次是规格定的（需求第 7 条），整套环境里没有可以拨的时钟，只能等窗口过去（`retries: 1` 重跑时等待照旧生效）；④忘记密码页输入用户名 → 看到掩码号码（提交已发第二条码）→ 经测试接口取码 → 设新密码 → 看到成功提示——不点“重发”：重发会撞上提交触发那条码的 60 秒窗口，第二次 422 是正确行为；⑤用新密码登录成功、旧密码失败（需求第 31 条“用新密码能登录，旧密码不能再登录”）。手机号用 `139` 开头的假号段拼随机尾数（安全与隐私规范第 12 章第 1 条：测试不用真实手机号；替身不发真短信）。
-- 注册预算（照 [F-005 技术设计](../../F-005-multi-currency/design/README.md) 5.7 节的算法，基线是 F-005 合并后的现值：PR 冒烟 12、最坏 21；全量 15、最坏 37；注册限流 40）：新 spec 不标 `@smoke`（找回密码不在里程碑完成标志的流程清单里，那是 F-18 的分支而非 F-01/F-16 一级的走通项），PR 不受影响（12/21）；61 秒的等待不增注册次数，只影响全量那一次的时长；全量正常 1 遍 → 15 + 1 = 16 次；全量最坏“1 + 用例数”遍 = 2 遍 → 37 + 2 × 1 = 39 次，对限流 40 只留 1 的余量——**阈值从 40 调到 45**（留 6）。`ci.yml` 的注册预算注释按 16/39 改写，限流那一行的 40 改 45。按 F-004 Task 17 的先例，实现时先用一次故意失败的运行数一遍再定稿注释。
+- 新的 spec：`apps/web/e2e/account-security.spec.ts`，一个串行分组（`test.describe.serial`）、一条用例：`beforeAll` 经接口注册一个账号（`registerThroughApi` 会注销注册时自动登录的会话），页面上的登录在用例里做（`registerThroughApi`/`loginThroughUi` 的现成辅助，support.ts:41-62、138-164），用例步骤：①在账号安全页绑定手机号（填号 → 发码 → 经 `GET /api/v1/test/sms/latest-code` 取码 → 提交，看到“已绑定”和完整号码）；②退出登录；③进找回密码之前等 61 秒——先 `test.slow()`（给缺省 30 秒的三倍），再 `test.setTimeout(150_000)` 显式置这一条的总超时（扣掉 61 秒的等待剩 29 秒给页面交互；对着 Playwright 1.66.1 的实现核过：`slow()` 只乘三一次、`setTimeout` 置绝对值），再显式等待 61 秒（`page.waitForTimeout(61_000)`，带注释；`test.slow()` 本身不是等待）：绑定发码（第①步）和找回发码（第③步提交用户名触发）是同一个手机号，60 秒内只能发一次是规格定的（需求第 7 条），整套环境里没有可以拨的时钟，只能等窗口过去（`retries: 1` 重跑时等待照旧生效）；④忘记密码页输入用户名 → 看到掩码号码（提交已发第二条码）→ 经测试接口取码 → 设新密码 → 看到成功提示——不点“重发”：重发会撞上提交触发那条码的 60 秒窗口，第二次 422 是正确行为；⑤用新密码登录成功、旧密码失败（需求第 31 条“用新密码能登录，旧密码不能再登录”）。手机号用 `139` 开头的假号段拼随机尾数（安全与隐私规范第 12 章第 1 条：测试不用真实手机号；替身不发真短信）。
+- 注册预算（照 [F-005 技术设计](../../F-005-multi-currency/design/README.md) 5.7 节的算法，基线是 F-005 合并后的现值：PR 冒烟 12、最坏 21；全量 15、最坏 37；注册限流 40）：新 spec 不标 `@smoke`（找回密码不在里程碑完成标志的流程清单里，那是 F-18 的分支而非 F-01/F-16 一级的走通项），PR 不受影响（12/21）；61 秒的等待不增注册次数，只影响全量那一次的时长；全量正常 1 遍 → 15 + 1 = 16 次；全量最坏“1 + 用例数”遍 = 2 遍 → 37 + 2 × 1 = 39 次，对限流 40 只留 1 的余量——**阈值从 40 调到 45**（留 6）。`ci.yml` 的注册预算注释按 16/39 改写，限流那一行的 40 改 45。预算注释落在八个文件（`ci.yml` 之外还有 `playwright.config.ts` 和各 spec 文件头，`e2e/support.ts`、`e2e/global-setup.ts` 的文件头也写着限流值——漏一处下一轮改预算的人就对不上账）。E2E-24 一轮的登录是 5 次（页面登录 2 次、取码接口经接口登录 2 次、旧密码失败 1 次），登录限流按它重估（持续集成里调到 80）。按 F-004 Task 17 的先例，实现时先用一次故意失败的运行数一遍再定稿注释。
 - 新限流的预算：一轮端到端对 `password-reset/code`、`password-reset`、账号操作限流器各最多 2 次请求（正常 1 次加最坏重跑 1 次），默认阈值 10 够，不调（5.6 节）。每用户每天 10 条验证码：一条用例最多发 2 条（绑定一条、找回一条），最坏两遍 4 条，够。
 - 微信绑定不进端到端：替身下的跳转和回调在集成测试里覆盖（`FixedWechatGateway` 的 URL 派生、回调的消费与重定向），端到端留给域名备案后的手工验收（需求补充说明第 4 条的遗留登记）。
 - `ci.yml` 的 e2e 步骤本身不改（起环境的命令照旧）；改动只在 `.env.ci` 的 heredoc（5.6 节的五行）。
@@ -622,10 +623,11 @@ M1 的收尾在本 feature 里完成（需求第 45-49 条），设计上只定�
 | F-004 遗留第 4 条（跨账本的流水详情 500 不是 404） | **已确认改**（产品负责人 2026-12-29 确认，需求补充说明第 14 条）：改的是前端详情页——`app/(app)/transactions/[transactionId]/page.tsx` 接住取这一笔的失败，“不在当前账本”和“不存在”两种响应都走 Next 的 `notFound()` 显示 404 页；接口的行为不变（做法见 4.6 节）；标注“已处理” |
 | F-004 遗留第 6 条（档案表单开着时行上的归档、删除仍可点） | 表单开着时禁用行上的动作 |
 | F-004 遗留第 7 条（时间显示服务端/客户端时区闪变） | 时间统一在客户端水合后格式化，服务端渲染只出统一的原始串（沿用 `formatDateTime` 的单一实现） |
-| F-004 遗留第 16 条（本机 IPv6 来源地址的展开记法） | 记录来源地址前规范化为压缩记法（`InetAddress` 的规范化，一行改动）；E2E-10 的正则核对 |
+| F-004 遗留第 16 条（本机 IPv6 来源地址的展开记法） | 记录来源地址前规范化为压缩记法（一个小工具加测试——`InetAddress.getHostAddress()` 不压缩零，要按 RFC 5952 自己压；输入不含冒号不进 `InetAddress.getByName`、不做 DNS 解析）；E2E-10 的正则核对 |
 
 ## 修订记录
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v0.1 | 2026-12-29 | 首次写成，评审通过；过程和问题清单见[设计评审](评审.md) |
+| v0.2 | 2026-12-30 | 执行期更正随文档同步（F-006 的 Task 12；提案清单 A 组、B 组产品负责人 2026-12-30 答复“全部按建议改”）：迁移编号对调——审计放宽是 `V0023`（Task 3 落地）、微信建表是 `V0024`（Task 4 落地），3.1、3.2、5.5 节跟着改（A10）；1.2.3 节 `recordFailedAttempt` 的签名加时刻、到阈值同一语句作废，仓储补 `findLatest`，1.5 节第 3 步写明 REVOKED 与 INVALID 的区分（A12、B1）；1.3 节转换器改 `@Converter(autoApply = true)`、`BeanContainer` 试通（Spring Boot 4.1.4 自动注册 `SpringBeanContainer`），静态持有者没有落（A13、B9）；1.4、1.8 节补 `AliyunSmsSender`/`AliyunSdkSmsSender`、`SmsSendFailedException`，`WechatProperties` 挪到 `account/application`（B2、B3、B4）；1.6 节撞约束的翻译在编排层围着落库事务捕获、由 `UserService` 的替身钉，“先发码的账号在校验就失败”的口气放宽为多数分支（B5）；5.2 节 compose 的裸透传口径只对 application.yml 缺省是空的键成立、`APP_WECHAT_PUBLIC_BASE_URL` 带缺省（B6）；5.5 节写清找回失败审计的口径（B7）；5.7 节镜像裸跑的预期改成核实过的次序、`REGISTRATION_INVITE_CODE` 单独一句（A15）；5.8 节清理任务改名 `purgeExpiredVerificationCodesAndAuthStates`（B8）；5.9 节预算注释八个文件、E2E-24 的登录 5 次、③ 的超时口径（先 `test.slow()` 再 `test.setTimeout(150_000)`）、`beforeAll` 的说法按实现更正（B14、B15）；4.6 节详情 404 按接口实际（“不在当前账本”与“不存在”是同一份 404 + `NOT_FOUND`，前端按 `code` 判，B13）；第 6 章第二张表 IPv6 的“一行改动”改成小工具加测试（A14） |
