@@ -40,8 +40,9 @@ import {
  * 的运行里，重跑那一遍的 E2E-20 就被这个限流挡过一次），跑端到端的环境把
  * 它调到 30（APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE）。登录的限流（默认
  * 每分钟 20 次）在同一类场景下也没余量——全套一轮约 33 次登录（F-005 的
- * Task 14 实测约 28 次；F-006 加了 account-security.spec.ts 的一轮 5 次，
- * 带重试最坏约 60 次，数字的来源见 ci.yml 的注释）——跑端到端的环境调到 80
+ * Task 14 实测约 28 次，F-006 加了 account-security.spec.ts 的一轮 5 次；
+ * 那个文件自己带重试最坏 10 次，全套带重试最坏约 60 次，数字的来源见
+ * ci.yml 的注释）——跑端到端的环境调到 80
  * （APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE；原值 60 对最坏情形没有余量）。
  * 两处的设置见 .github/workflows/ci.yml 和 deploy/compose.yaml 的注释。
  */

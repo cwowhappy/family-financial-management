@@ -38,8 +38,9 @@ const apiBaseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 
 /**
  * 绑定和找回用的假手机号：139 开头（假号段）拼 8 位尾数。尾数取毫秒
- * 时间戳的后 8 位——每轮运行都不同，撞上别的账号绑过的号（手机号的盲
- * 索引唯一）只在恰好 1e8 毫秒（约 27.8 小时）之后再跑同一环境才可能。
+ * 时间戳对 1e8 取模——每轮运行都不同；撞上别的账号绑过的号（手机号的盲
+ * 索引唯一）要求两次运行的时刻对 1e8 取模相同（最小间隔 1e8 毫秒，约
+ * 27.8 小时）且那个号还绑在同一个库里，实际不会发生。
  */
 function fakePhone(): string {
   return `139${String(Date.now() % 100000000).padStart(8, "0")}`;
@@ -74,7 +75,7 @@ async function latestSmsCode(
 
 /** 在用户菜单里退出登录，回到登录页（菜单项渲染在 portal 里）。 */
 async function logoutThroughMenu(page: Page, nickname: string): Promise<void> {
-  await page.getByRole("button", { name: nickname }).click();
+  await page.getByRole("button", { name: nickname, exact: true }).click();
   await page.getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login/);
 }
@@ -135,8 +136,11 @@ test.describe.serial("账号安全（E2E-24）", () => {
 
     // ③ test.slow() 放大这一条的超时，再显式等待 61 秒：同一个手机号 60 秒
     // 内只能发一次——绑定和找回共用这个窗口；整套环境没有可以拨的时钟，
-    // 只能等窗口过去（test.slow() 本身不是等待）
+    // 只能等窗口过去（test.slow() 本身不是等待）。slow() 给的是缺省 30 秒的
+    // 三倍、从用例开始一共 90 秒，扣掉等待只剩 29 秒给二十多次页面交互，
+    // 慢的机器上不够——这一条显式设成 150 秒（从用例开始算）
     test.slow();
+    test.setTimeout(150_000);
     await page.waitForTimeout(61_000);
 
     // ④ 忘记密码的三步。不点“发送验证码”：重发会撞上第一步刚发的那条码的

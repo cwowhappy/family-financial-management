@@ -21,10 +21,10 @@ import {
  * 这个文件每条用例自己注册一个账号，共 4 次，互不共用，也不在用例里
  * 为了取数据反复注册。注册次数的预算（口径见 playwright.config.ts、
  * global-setup.ts、auth.spec.ts 和 .github/workflows/ci.yml）：
- * - 本机一整套 13 次（auth.spec.ts 的 4 次 + 这里的 4 次 +
+ * - 本机一整套 14 次（auth.spec.ts 的 4 次 + 这里的 4 次 +
  *   categories-and-search.spec.ts 的 1 次 + family.spec.ts 的 2 次 +
- *   multi-currency.spec.ts 的 2 次；globalSetup 的 1 次算在 auth 的
- *   4 次里），本机不重试；
+ *   multi-currency.spec.ts 的 2 次 + account-security.spec.ts 的 1 次；
+ *   globalSetup 的 1 次算在 auth 的 4 次里），本机不重试；
  * - 持续集成设了 E2E_BASE_URL，globalSetup 注册两个账号（共用、接口用
  *   各 1 次），另有 e2e_reset 的 1 次：PR 只跑 @smoke 是 12 次，带重试
  *   最坏 21 次；合并后的全量是 16 次，带重试最坏 39 次，都在 45 以内
