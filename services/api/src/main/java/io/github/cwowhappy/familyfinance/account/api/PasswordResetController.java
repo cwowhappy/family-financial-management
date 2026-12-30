@@ -6,6 +6,11 @@ import io.github.cwowhappy.familyfinance.account.application.dto.PasswordResetCo
 import io.github.cwowhappy.familyfinance.account.application.dto.PasswordResetCodeResponse;
 import io.github.cwowhappy.familyfinance.account.application.dto.PasswordResetSubmitRequest;
 import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
+import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -46,6 +51,17 @@ public class PasswordResetController {
    * @param servletRequest 客户端的信息从这里读
    * @return 掩码号码（可空，null 是正常分支）
    */
+  // 错误响应的声明照设计 2.1 节的错误列（F-003 遗留 6 的另一半）
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "422",
+        description = "ACC_SMS_TOO_FREQUENT、ACC_SMS_DAILY_LIMIT_REACHED、ACC_SMS_SEND_FAILED",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(responseCode = "429", description = "按客户端地址每分钟限流（设计 5.6 节）")
+  })
   @PostMapping(value = PATH_CODE, consumes = MediaType.APPLICATION_JSON_VALUE)
   public PasswordResetCodeResponse sendCode(
       @Valid @RequestBody PasswordResetCodeRequest request, HttpServletRequest servletRequest) {
@@ -60,6 +76,19 @@ public class PasswordResetController {
    * @param servletRequest 客户端的信息从这里读
    * @return 空对象
    */
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（username、code 的 NOT_BLANK，code 的格式，newPassword 的 NOT_BLANK 与宽松上限）、"
+                + "ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME、ACC_VERIFICATION_CODE_INVALID、"
+                + "ACC_VERIFICATION_CODE_REVOKED",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(responseCode = "429", description = "按客户端地址每分钟限流（设计 5.6 节）")
+  })
   @PostMapping(value = PATH_RESET, consumes = MediaType.APPLICATION_JSON_VALUE)
   public EmptyResponse submit(
       @Valid @RequestBody PasswordResetSubmitRequest request, HttpServletRequest servletRequest) {

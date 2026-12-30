@@ -4,6 +4,9 @@ import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneAlreadyBo
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneNotBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBoundException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,6 +18,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -36,6 +40,9 @@ public class User {
 
   /** 默认昵称的前缀，后面接标识字符串的后四位（Q-36 默认处理第 5 条）。 */
   private static final String DEFAULT_NICKNAME_PREFIX = "用户";
+
+  /** 昵称的最长长度，按码点数算（需求第 44 条；设计 5.7 节第三件）。Bean Validation 的 @Size 数的是 UTF-16 单元，这里不靠它。 */
+  private static final int NICKNAME_MAX_CODE_POINTS = 20;
 
   @Id private UUID id;
 
@@ -98,7 +105,8 @@ public class User {
   /**
    * 注册：保存已经校验过的用户名、口令的散列值和昵称，状态正常（FS-ACC-01 注册第 3 步）。
    *
-   * <p>昵称传 {@code null} 时取“用户”加标识字符串的后四位（Q-36 默认处理第 5 条）。标识和创建时间在构造时就定下来（决策 13）。
+   * <p>昵称传 {@code null} 时取“用户”加标识字符串的后四位（Q-36 默认处理第 5 条）；传了昵称的按码点计数， 超过 20 个字抛 {@code
+   * VALIDATION_FAILED}、明细 {@code nickname}/{@code SIZE}（需求第 44 条）。标识和创建时间在构造时就定下来（决策 13）。
    */
   public static User register(
       UUID id, Username username, String passwordHash, String nickname, Instant now) {
@@ -106,6 +114,16 @@ public class User {
     Objects.requireNonNull(username, "用户名不能为空");
     Objects.requireNonNull(passwordHash, "口令的散列值不能为空");
     Objects.requireNonNull(now, "当前时间不能为空");
+    // 昵称按码点计数（需求第 44 条；设计 5.7 节第三件）：请求对象上的宽松上限只挡超长输入，
+    // 权威的校验在这里——增补平面的字符（如 emoji）一个占两个 UTF-16 单元，按单元数会多拒；
+    // 写法照 PasswordPolicyDomainService 对口令长度的校验
+    if (nickname != null
+        && nickname.codePointCount(0, nickname.length()) > NICKNAME_MAX_CODE_POINTS) {
+      throw new DomainException(
+          GlobalErrorCode.VALIDATION_FAILED,
+          "昵称最多 20 个字",
+          List.of(new ErrorDetail("nickname", "SIZE", "昵称最多 20 个字")));
+    }
     User user = new User();
     user.id = id;
     user.username = username.value();

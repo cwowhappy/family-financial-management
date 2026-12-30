@@ -9,8 +9,12 @@ import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.account.application.dto.WechatAuthorizationResponse;
 import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -68,6 +72,19 @@ public class AccountSecurityController {
    * @param request 要绑定的手机号
    * @param servletRequest 客户端的信息从这里读
    */
+  // 错误响应的声明照设计 2.2 节的错误列（F-003 遗留 6 的另一半：每个接口都声明错误响应）
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（phone 的 NOT_BLANK、INVALID_FORMAT）、ACC_PHONE_ALREADY_BOUND、"
+                + "ACC_PHONE_TAKEN、ACC_SMS_TOO_FREQUENT、ACC_SMS_DAILY_LIMIT_REACHED、ACC_SMS_SEND_FAILED",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+  })
   @PostMapping(value = PATH_PHONE_CODE, consumes = MediaType.APPLICATION_JSON_VALUE)
   public EmptyResponse sendPhoneCode(
       CurrentUser current,
@@ -86,6 +103,18 @@ public class AccountSecurityController {
    * @param servletRequest 客户端的信息从这里读
    * @return 绑定之后的用户
    */
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（phone、code 的 NOT_BLANK、INVALID_FORMAT）、ACC_VERIFICATION_CODE_INVALID、"
+                + "ACC_VERIFICATION_CODE_REVOKED、ACC_PHONE_ALREADY_BOUND、ACC_PHONE_TAKEN",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+  })
   @PostMapping(value = PATH_PHONE, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse bindPhone(
       CurrentUser current,
@@ -103,6 +132,18 @@ public class AccountSecurityController {
    * @param servletRequest 客户端的信息从这里读
    * @return 解绑之后的用户
    */
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、"
+                + "ACC_PHONE_NOT_BOUND",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+  })
   @PostMapping(value = PATH_PHONE_UNBIND, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse unbindPhone(
       CurrentUser current,
@@ -119,6 +160,16 @@ public class AccountSecurityController {
    * @param servletRequest 客户端的信息从这里读
    * @return 带授权地址
    */
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "422",
+        description = "ACC_WECHAT_ALREADY_BOUND（已绑定微信的账号再发起授权）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+  })
   @PostMapping(PATH_WECHAT_AUTHORIZATIONS)
   public WechatAuthorizationResponse startWechatBinding(
       CurrentUser current, HttpServletRequest servletRequest) {
@@ -134,6 +185,18 @@ public class AccountSecurityController {
    * @param servletRequest 客户端的信息从这里读
    * @return 解绑之后的用户
    */
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、"
+                + "ACC_WECHAT_NOT_BOUND",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+  })
   @PostMapping(value = PATH_WECHAT_UNBIND, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse unbindWechat(
       CurrentUser current,

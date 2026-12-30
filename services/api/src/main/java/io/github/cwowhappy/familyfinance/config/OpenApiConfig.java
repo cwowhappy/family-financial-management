@@ -3,7 +3,10 @@ package io.github.cwowhappy.familyfinance.config;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.api.NullableRefSchemas;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.servers.Server;
 import java.math.BigDecimal;
@@ -44,5 +47,36 @@ public class OpenApiConfig {
     // 可空的对象引用 springdoc 生成的是 $ref 旁边挂 type: null（3.1 下那是交集语义，生成前端类型的工具也不认），
     // 交给 NullableRefSchemas 统一改写成 anyOf 两支（Task 12a）
     return NullableRefSchemas::rewrite;
+  }
+
+  @Bean
+  OpenApiCustomizer jsonResponseMediaTypesCustomizer() {
+    // 接口全收发 JSON，springdoc 对没标 content 的响应生成的媒体类型是 */*：
+    // 统一声明成 application/json，生成的文档和类型不出现没人会发的媒体类型（F-002 遗留 12）
+    return OpenApiConfig::rewriteResponseMediaTypes;
+  }
+
+  /** 把整份文档的响应内容里的通配媒体类型（{@code &#42;/&#42;}）换成 application/json，内容对象原样保留。 */
+  static void rewriteResponseMediaTypes(OpenAPI openApi) {
+    if (openApi.getPaths() == null) {
+      return;
+    }
+    for (PathItem pathItem : openApi.getPaths().values()) {
+      for (Operation operation : pathItem.readOperations()) {
+        if (operation.getResponses() == null) {
+          continue;
+        }
+        for (io.swagger.v3.oas.models.responses.ApiResponse response :
+            operation.getResponses().values()) {
+          if (response.getContent() == null) {
+            continue;
+          }
+          MediaType wildcard = response.getContent().remove("*/*");
+          if (wildcard != null) {
+            response.getContent().put("application/json", wildcard);
+          }
+        }
+      }
+    }
   }
 }

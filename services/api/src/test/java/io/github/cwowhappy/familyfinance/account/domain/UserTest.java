@@ -8,6 +8,8 @@ import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneAlreadyBo
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneNotBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBoundException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -64,6 +66,40 @@ class UserTest {
 
     assertThat(user.getNickname()).isEqualTo("小明");
     assertThat(user.getPasswordHash()).isEqualTo("散列值");
+  }
+
+  @Test
+  @DisplayName("昵称按码点计数：20 个 emoji（40 个 UTF-16 单元、20 个码点）注册成功（HRD-U02）")
+  void nicknameOfTwentyEmojiRegisters() {
+    // HRD-U02（需求第 44 条；设计 5.7 节第三件）：按 UTF-16 计数时会被多拒的昵称现在能保存
+    String nickname = "🙂".repeat(20);
+    User user = User.register(UUID.randomUUID(), Username.of("zhangsan"), "散列值", nickname, T0);
+
+    assertThat(user.getNickname()).isEqualTo(nickname);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("nicknamesBeyondTwentyCodePoints")
+  @DisplayName("昵称超过 20 个码点：VALIDATION_FAILED，明细恰好一条 nickname/SIZE（HRD-U02）")
+  void nicknameBeyondTwentyCodePointsIsRejected(String description, String nickname) {
+    // HRD-U02（需求第 44 条；设计 5.7 节第三件）：按码点算超长的由聚合拦，写法照口令长度（PasswordPolicyDomainService）
+    assertThatThrownBy(
+            () -> User.register(UUID.randomUUID(), Username.of("zhangsan"), "散列值", nickname, T0))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> {
+              assertThat(e.getErrorCode()).isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+              assertThat(e.getMessage()).isEqualTo("昵称最多 20 个字");
+              assertThat(e.getDetails()).hasSize(1);
+              assertThat(e.getDetails().get(0).field()).isEqualTo("nickname");
+              assertThat(e.getDetails().get(0).code()).isEqualTo("SIZE");
+            });
+  }
+
+  static Stream<Arguments> nicknamesBeyondTwentyCodePoints() {
+    return Stream.of(
+        arguments("21 个 emoji（增补平面，42 个 UTF-16 单元）", "🙂".repeat(21)),
+        arguments("21 个“二”（BMP 内，21 个 UTF-16 单元）", "二".repeat(21)));
   }
 
   @Test

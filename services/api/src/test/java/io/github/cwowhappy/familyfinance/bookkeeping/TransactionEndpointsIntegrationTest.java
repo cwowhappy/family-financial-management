@@ -255,7 +255,8 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("page 和 pageSize 的约束不满足时 422 VALIDATION_FAILED，field 是参数名（TXN-I08）")
+  @DisplayName(
+      "page 和 pageSize 的约束不满足时 422 VALIDATION_FAILED，field 是参数名；page 超出上限 10000 也是 422（TXN-I08；F-003 遗留 6）")
   void invalidPaginationIsValidationFailed() throws Exception {
     TestClock.set(DECEMBER_26_EVENING);
     TestAccounts.TestAccount account = testAccounts.create("txni" + suffix());
@@ -266,6 +267,9 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
         http.get(txPath(account.ledgerId()) + "?pageSize=101", account.token());
     HttpResponse<String> pageNotANumber =
         http.get(txPath(account.ledgerId()) + "?page=abc", account.token());
+    // F-003 遗留 6 的服务端半：page 的服务端上限 10000（防超大页码的无意义扫库），明细码是 MAX
+    HttpResponse<String> pageBeyondMax =
+        http.get(txPath(account.ledgerId()) + "?page=10001", account.token());
 
     ErrorResponse zero = http.assertError(pageZero, 422, "VALIDATION_FAILED");
     assertThat(zero.details()).extracting(ErrorDetail::field).containsExactly("page");
@@ -273,6 +277,10 @@ class TransactionEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(tooBig.details()).extracting(ErrorDetail::field).containsExactly("pageSize");
     ErrorResponse notANumber = http.assertError(pageNotANumber, 422, "VALIDATION_FAILED");
     assertThat(notANumber.details()).extracting(ErrorDetail::field).containsExactly("page");
+    ErrorResponse beyondMax = http.assertError(pageBeyondMax, 422, "VALIDATION_FAILED");
+    assertThat(beyondMax.details()).hasSize(1);
+    assertThat(beyondMax.details().get(0).field()).isEqualTo("page");
+    assertThat(beyondMax.details().get(0).code()).isEqualTo("MAX");
   }
 
   @Test

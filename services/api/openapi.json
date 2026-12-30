@@ -396,6 +396,41 @@
       },
       "DissolveFamilyResponse" : { },
       "EmptyResponse" : { },
+      "ErrorDetail" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ErrorResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "details" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ErrorDetail"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "requestId" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "details", "message", "requestId" ],
+        "type" : "object"
+      },
       "ExchangeRateResponse" : {
         "properties" : {
           "basis" : {
@@ -580,15 +615,6 @@
           }
         },
         "required" : [ "code", "createdAt", "expiresAt", "id", "status" ],
-        "type" : "object"
-      },
-      "LatestCodeResponse" : {
-        "properties" : {
-          "code" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "code" ],
         "type" : "object"
       },
       "LedgerListResponse" : {
@@ -953,7 +979,7 @@
             "type" : "string"
           },
           "nickname" : {
-            "maxLength" : 20,
+            "maxLength" : 200,
             "minLength" : 0,
             "type" : "string"
           },
@@ -1440,15 +1466,15 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/UserResponse"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "VALIDATION_FAILED（username、password 的 NOT_BLANK）、ACC_INVALID_CREDENTIALS、ACC_ACCOUNT_LOCKED"
           }
         },
         "tags" : [ "auth-controller" ]
@@ -1460,7 +1486,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/EmptyResponse"
                 }
@@ -1486,15 +1512,25 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED（username、code 的 NOT_BLANK，code 的格式，newPassword 的 NOT_BLANK 与宽松上限）、ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME、ACC_VERIFICATION_CODE_INVALID、ACC_VERIFICATION_CODE_REVOKED"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/EmptyResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "按客户端地址每分钟限流（设计 5.6 节）"
           }
         },
         "tags" : [ "password-reset-controller" ]
@@ -1514,15 +1550,25 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "ACC_SMS_TOO_FREQUENT、ACC_SMS_DAILY_LIMIT_REACHED、ACC_SMS_SEND_FAILED"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PasswordResetCodeResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "按客户端地址每分钟限流（设计 5.6 节）"
           }
         },
         "tags" : [ "password-reset-controller" ]
@@ -1544,13 +1590,23 @@
         "responses" : {
           "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserResponse"
                 }
               }
             },
             "description" : "注册成功，返回新建的用户"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED（各字段的必填、格式与宽松上限）、ACC_INVITE_CODE_INVALID、ACC_USERNAME_TAKEN、ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME"
           }
         },
         "tags" : [ "auth-controller" ]
@@ -1562,7 +1618,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/SessionListResponse"
                 }
@@ -1626,7 +1682,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CurrencyListResponse"
                 }
@@ -1654,7 +1710,7 @@
         "responses" : {
           "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/FamilyResponse"
                 }
@@ -1672,7 +1728,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/FamilyResponse"
                 }
@@ -1698,7 +1754,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/FamilyResponse"
                 }
@@ -1726,7 +1782,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/FamilyResponse"
                 }
@@ -1754,7 +1810,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DissolveFamilyResponse"
                 }
@@ -1772,7 +1828,7 @@
         "responses" : {
           "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/InvitationResponse"
                 }
@@ -1790,7 +1846,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/InvitationResponse"
                 }
@@ -1817,7 +1873,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MemberProfileListResponse"
                 }
@@ -1843,7 +1899,7 @@
         "responses" : {
           "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MemberProfileResponse"
                 }
@@ -1898,7 +1954,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MemberProfileResponse"
                 }
@@ -1925,7 +1981,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MemberProfileResponse"
                 }
@@ -1952,7 +2008,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MemberProfileResponse"
                 }
@@ -1970,7 +2026,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MembershipListResponse"
                 }
@@ -2019,7 +2075,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/HealthResponse"
                 }
@@ -2047,7 +2103,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/InvitationAcceptResponse"
                 }
@@ -2075,7 +2131,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/InvitationCheckResponse"
                 }
@@ -2093,7 +2149,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/LedgerListResponse"
                 }
@@ -2120,7 +2176,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/LedgerResponse"
                 }
@@ -2155,7 +2211,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountListResponse"
                 }
@@ -2190,7 +2246,7 @@
         "responses" : {
           "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountResponse"
                 }
@@ -2225,7 +2281,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountResponse"
                 }
@@ -2268,7 +2324,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountResponse"
                 }
@@ -2359,7 +2415,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryListResponse"
                 }
@@ -2394,7 +2450,7 @@
         "responses" : {
           "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryResponse"
                 }
@@ -2465,7 +2521,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryResponse"
                 }
@@ -2500,7 +2556,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryResponse"
                 }
@@ -2545,7 +2601,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryResponse"
                 }
@@ -2580,7 +2636,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryResponse"
                 }
@@ -2631,7 +2687,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ExchangeRateResponse"
                 }
@@ -2668,7 +2724,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/LedgerResponse"
                 }
@@ -2695,7 +2751,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TagListResponse"
                 }
@@ -2730,7 +2786,7 @@
         "responses" : {
           "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TagResponse"
                 }
@@ -2801,7 +2857,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TagResponse"
                 }
@@ -2828,7 +2884,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionDefaultsResponse"
                 }
@@ -2948,6 +3004,7 @@
           "schema" : {
             "default" : 1,
             "format" : "int32",
+            "maximum" : 10000,
             "minimum" : 1,
             "type" : "integer"
           }
@@ -2966,7 +3023,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionListResponse"
                 }
@@ -3070,7 +3127,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionResponse"
                 }
@@ -3113,7 +3170,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionResponse"
                 }
@@ -3139,15 +3196,15 @@
           }
         } ],
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/LatestCodeResponse"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "VALIDATION_FAILED（phone 的 NOT_BLANK、INVALID_FORMAT）"
           }
         },
         "tags" : [ "test-sms-controller" ]
@@ -3159,7 +3216,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserResponse"
                 }
@@ -3187,7 +3244,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CurrentLedgerResponse"
                 }
@@ -3213,15 +3270,15 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/UserResponse"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "VALIDATION_FAILED（currentPassword、newPassword 的 NOT_BLANK 与宽松上限）、ACC_WRONG_CURRENT_PASSWORD、ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME"
           }
         },
         "tags" : [ "user-controller" ]
@@ -3241,15 +3298,25 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED（phone、code 的 NOT_BLANK、INVALID_FORMAT）、ACC_VERIFICATION_CODE_INVALID、ACC_VERIFICATION_CODE_REVOKED、ACC_PHONE_ALREADY_BOUND、ACC_PHONE_TAKEN"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "按用户每分钟限流（设计 5.6 节）"
           }
         },
         "tags" : [ "account-security-controller" ]
@@ -3269,15 +3336,25 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED（phone 的 NOT_BLANK、INVALID_FORMAT）、ACC_PHONE_ALREADY_BOUND、ACC_PHONE_TAKEN、ACC_SMS_TOO_FREQUENT、ACC_SMS_DAILY_LIMIT_REACHED、ACC_SMS_SEND_FAILED"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/EmptyResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "按用户每分钟限流（设计 5.6 节）"
           }
         },
         "tags" : [ "account-security-controller" ]
@@ -3297,15 +3374,25 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、ACC_PHONE_NOT_BOUND"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "按用户每分钟限流（设计 5.6 节）"
           }
         },
         "tags" : [ "account-security-controller" ]
@@ -3315,15 +3402,25 @@
       "post" : {
         "operationId" : "startWechatBinding",
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "ACC_WECHAT_ALREADY_BOUND（已绑定微信的账号再发起授权）"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/WechatAuthorizationResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "按用户每分钟限流（设计 5.6 节）"
           }
         },
         "tags" : [ "account-security-controller" ]
@@ -3343,15 +3440,25 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "422" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、ACC_WECHAT_NOT_BOUND"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserResponse"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "按用户每分钟限流（设计 5.6 节）"
           }
         },
         "tags" : [ "account-security-controller" ]

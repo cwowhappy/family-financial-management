@@ -220,6 +220,55 @@ class OpenApiContractTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("响应内容的媒体类型统一声明 application/json，没有 */*（F-002 遗留 12）")
+  void responseContentMediaTypesAreJson() throws Exception {
+    Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
+    @SuppressWarnings("unchecked")
+    Map<String, Object> paths = (Map<String, Object>) docs.get("paths");
+
+    List<String> unexpectedMediaTypes = new ArrayList<>();
+    for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> item = (Map<String, Object>) pathEntry.getValue();
+      for (String method : METHODS) {
+        if (!(item.get(method) instanceof Map)) {
+          continue;
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> responses =
+            (Map<String, Object>) ((Map<?, ?>) item.get(method)).get("responses");
+        if (responses == null) {
+          continue;
+        }
+        for (Map.Entry<String, Object> responseEntry : responses.entrySet()) {
+          @SuppressWarnings("unchecked")
+          Map<String, Object> content =
+              (Map<String, Object>) ((Map<?, ?>) responseEntry.getValue()).get("content");
+          if (content == null) {
+            continue;
+          }
+          for (String mediaType : content.keySet()) {
+            if (!mediaType.equals("application/json")) {
+              unexpectedMediaTypes.add(
+                  pathEntry.getKey()
+                      + " "
+                      + method
+                      + " "
+                      + responseEntry.getKey()
+                      + ": "
+                      + mediaType);
+            }
+          }
+        }
+      }
+    }
+    assertThat(unexpectedMediaTypes)
+        .as(
+            "springdoc 对没标 content 的响应生成 */*；接口全收发 JSON，要统一声明 application/json（F-002 遗留 12，OpenApiConfig 里统一改）")
+        .isEmpty();
+  }
+
+  @Test
   @DisplayName("文档里可空的对象引用写成 anyOf 两支，且没有 $ref 和 type null 并存的属性（FAM-I46）")
   void nullableObjectRefsUseAnyOf() throws Exception {
     Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});

@@ -310,8 +310,30 @@ class RegistrationIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("昵称超过 20 个字符是 422、VALIDATION_FAILED，明细的字段是 nickname（ACC-I09）")
+  @DisplayName("昵称是 20 个 emoji（40 个 UTF-16 单元、20 个码点）注册成功，读回的昵称相同（HRD-I01）")
+  void nicknameOfTwentyEmojiRegisters() throws Exception {
+    // HRD-I01（需求第 44 条；设计 5.7 节第三件）：宽松的 @Size(max = 200) 不再多拒增补平面的字符，
+    // 20 个码点的规则在聚合里
+    address = TestClients.clientIp();
+    String nickname = "🙂".repeat(20);
+
+    HttpResponse<String> response =
+        requests.postJson(
+            address,
+            "/api/v1/auth/register",
+            requests.registerBody(
+                INVITE_CODE, "emo" + TestNames.randomSuffix(), PASSWORD, nickname));
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    UserResponse user = objectMapper.readValue(response.body(), UserResponse.class);
+    // 字符串相等就是逐码点相同
+    assertThat(user.nickname()).isEqualTo(nickname);
+  }
+
+  @Test
+  @DisplayName("昵称超过 20 个字（按码点）是 422、VALIDATION_FAILED，明细的字段是 nickname（ACC-I09、HRD-I01）")
   void tooLongNicknameFailsValidation() throws Exception {
+    // 21 个“二”（21 个码点、21 个 UTF-16 单元）：拦的位置从请求对象的 @Size 挪到了聚合，响应形状一致
     address = TestClients.clientIp();
 
     HttpResponse<String> response =
