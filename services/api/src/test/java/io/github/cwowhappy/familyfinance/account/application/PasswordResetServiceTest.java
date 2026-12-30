@@ -31,6 +31,7 @@ import io.github.cwowhappy.familyfinance.account.infrastructure.JacksonAuditDeta
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.DomainException;
+import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -289,7 +290,8 @@ class PasswordResetServiceTest {
   @DisplayName("提交重置：弱口令、与用户名同名、太短都在查用户之前抛，验证码不动、不记审计（RST-U02）")
   void resetPasswordRejectsBadPasswordsBeforeUserLookup() {
     // RST-U02（需求第 30 条；决策 02；设计 1.5 节第 1 步）：存在与不存在的用户名对弱口令一视同仁。
-    // 如果实现错了会红：先查用户再验口令的话，不存在的用户名那一行的次序表里会出现 findByUsername
+    // 如果实现错了会红：先查用户再验口令的话，case 抛完之后紧跟着的次序表断言里会出现 findByUsername——
+    // 每个 case 的证据都留在这个 case 里（修复轮 B 路重要 1：断言挪进循环）
     record Case(String username, String password, Class<? extends Exception> expected) {}
     List<Case> cases =
         List.of(
@@ -300,19 +302,36 @@ class PasswordResetServiceTest {
             new Case("yiyi", "1234567", DomainException.class));
     for (Case c : cases) {
       sequence.clear();
+      auditLogs.saved.clear();
 
       assertThatThrownBy(() ->
               service.resetPassword(
                   new PasswordResetSubmitRequest(c.username(), "000001", c.password()), CLIENT))
           .as("用户名「%s」口令长度 %s", c.username(), c.password().length())
           .isInstanceOf(c.expected());
+
+      // 口令规则在查用户之前抛：这个 case 的次序表是空的、也没有审计——
+      // （口令规则的错误发生在任何账号相关信息之前，控制者裁决：不记审计）
+      assertThat(sequence).as("用户名「%s」的次序表", c.username()).isEmpty();
+      assertThat(auditLogs.saved).as("用户名「%s」的审计", c.username()).isEmpty();
     }
 
-    // 三种错误都在查用户之前抛：次序表是空的（口令规则的错误发生在任何账号相关信息之前，控制者裁决：不记审计）
-    assertThat(sequence).isEmpty();
-    assertThat(auditLogs.saved).isEmpty();
     assertThat(codes.rows).as("验证码没有被动过").isEmpty();
     assertThat(hashGateway.hashCalls).isZero();
+
+    // “7 个字符”那一行的精度（A 路轻微 1）：不满足长度规则的是 VALIDATION_FAILED，明细恰好一条 password/SIZE——
+    // 明细字段是 PasswordPolicyDomainService 里写死的 password、不是请求字段 newPassword，把“8 到 64 个码点”在找回路径钉住
+    Throwable tooShort =
+        assertThatThrownBy(() ->
+                service.resetPassword(
+                    new PasswordResetSubmitRequest("yiyi", "000001", "1234567"), CLIENT))
+            .isInstanceOf(DomainException.class)
+            .actual();
+    assertThat(((DomainException) tooShort).getErrorCode())
+        .isEqualTo(GlobalErrorCode.VALIDATION_FAILED);
+    assertThat(((DomainException) tooShort).getDetails()).as("明细恰好一条 password/SIZE").hasSize(1);
+    assertThat(((DomainException) tooShort).getDetails().get(0).field()).isEqualTo("password");
+    assertThat(((DomainException) tooShort).getDetails().get(0).code()).isEqualTo("SIZE");
   }
 
   @Test

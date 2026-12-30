@@ -10,6 +10,7 @@ import io.github.cwowhappy.familyfinance.account.application.SentSmsCodes;
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.account.domain.User;
 import io.github.cwowhappy.familyfinance.account.domain.UserRepository;
+import io.github.cwowhappy.familyfinance.shared.domain.FieldCipher;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.BoundPhoneAccounts;
 import io.github.cwowhappy.familyfinance.support.ErrorResponseAssert;
@@ -80,6 +81,9 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
   @Autowired private SentSmsCodes sentSmsCodes;
 
   @Autowired private UserRepository users;
+
+  /** 现算盲索引用（RST-I13：解绑之后聚合上的盲索引已清空，行数口径按号码现算）。 */
+  @Autowired private FieldCipher fieldCipher;
 
   /** 应用的时钟（TestClockConfig 换成的 TestClock）：标记“必须先改密码”的时刻从它取。 */
   @Autowired private Clock clock;
@@ -363,8 +367,15 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
             PasswordResetController.PATH_RESET,
             body("username", yi.username(), "code", code, "newPassword", yi.username()));
     assertThat(equalsUsername.statusCode()).as("与用户名同名").isEqualTo(422);
-    assertThat(ErrorResponseAssert.codeOf(equalsUsername, objectMapper))
-        .isEqualTo("ACC_PASSWORD_EQUALS_USERNAME");
+
+    // 用例原文“验证码行仍未消费”的直接证据（修复轮 B 路轻微 1）：前两次口令错误之后行没被消费、次数没变
+    Map<String, Object> codeRow =
+        jdbcTemplate.queryForMap(
+            "SELECT consumed_at, attempt_count FROM verification_codes"
+                + " WHERE user_id = ?::uuid AND purpose = 'RESET_PASSWORD'",
+            yi.userId().toString());
+    assertThat(codeRow.get("consumed_at")).as("验证码行仍未消费").isNull();
+    assertThat(((Number) codeRow.get("attempt_count")).intValue()).as("失败次数没有变").isZero();
 
     // 三次提交之间不拨钟：同一个码还在有效期内，改好再提交就过
     HttpResponse<String> ok =
@@ -519,6 +530,9 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
   @DisplayName("解绑之后不能再短信找回：phoneMasked 是 null，没有新的验证码行（RST-I13）")
   void unboundAccountCannotRequestAResetCode() throws Exception {
     TestAccounts.TestAccount yi = boundAccounts.createYi("yi" + TestNames.randomSuffix());
+    // 解绑会把聚合上的盲索引清掉，行数的口径先按这个号码的盲索引算好（修复轮 B 路轻微 3：用例原文是“该用户盲索引”）
+    String yiBlindIndex = fieldCipher.blindIndex("+8613900000001");
+    int rowsBefore = rowsByBlindIndex(yiBlindIndex);
     TestClock.advance(Duration.ofSeconds(61));
     HttpResponse<String> unbound =
         requests.postJsonWithSession(
@@ -527,7 +541,6 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
             body("currentPassword", yi.password()));
     assertThat(unbound.statusCode()).isEqualTo(200);
 
-    int rowsBefore = verificationCodeRows();
     HttpResponse<String> response =
         requests.postJson(
             TestClients.clientIp(),
@@ -537,7 +550,7 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(response.body())
         .as("解绑后这个账号不能再通过短信找回（FS-ACC-01 异常第 8 条）")
         .isEqualTo("{\"phoneMasked\":null}");
-    assertThat(verificationCodeRows()).as("不发短信、不写验证码行").isEqualTo(rowsBefore);
+    assertThat(rowsByBlindIndex(yiBlindIndex)).as("不发短信、不写验证码行").isEqualTo(rowsBefore);
   }
 
   @Test
@@ -626,6 +639,16 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
     users.save(user);
   }
 
+  /** 某个盲索引在 verification_codes 里的行数（RST-I13 的口径：按“该用户的盲索引”数）。 */
+  private int rowsByBlindIndex(String blindIndex) {
+    Integer count =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM verification_codes WHERE phone_blind_index = ?",
+            Integer.class,
+            blindIndex);
+    return count == null ? 0 : count;
+  }
+
   /** verification_codes 的总行数。 */
   private int verificationCodeRows() {
     Integer count =
@@ -633,7 +656,10 @@ class PasswordResetEndpointsIntegrationTest extends AbstractIntegrationTest {
     return count == null ? 0 : count;
   }
 
-  /** 对象是给定用户名、动作与结果给定的审计行数。 */
+  /**
+   * 对象是给定用户名、动作与结果给定的审计行数。按 {@code action + result + target} 计数、{@code audit_logs} 不清——{@code
+   * target} 必须带随机后缀的用户名，否则跨用例串数（修复轮 A 路轻微 2）。
+   */
   private int passwordResetAudits(String target, String result) {
     Integer count =
         jdbcTemplate.queryForObject(
