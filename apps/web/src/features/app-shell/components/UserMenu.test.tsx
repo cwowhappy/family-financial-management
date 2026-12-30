@@ -41,6 +41,9 @@ function aUser(): UserResponse {
     nickname: "爱丽丝",
     mustChangePassword: false,
     createdAt: "2026-12-27T08:00:00Z",
+    phone: null,
+    phoneBoundAt: null,
+    wechatBound: false,
   };
 }
 
@@ -49,6 +52,28 @@ describe("用户菜单", () => {
     vi.mocked(logout).mockReset();
     replace.mockClear();
     refresh.mockClear();
+  });
+
+  it("菜单里有账号安全（指向不变）和退出登录（WEB-U68）", async () => {
+    renderMenu(<UserMenu user={aUser()} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "爱丽丝" }));
+
+    const menuItem = await screen.findByRole("menuitem", {
+      name: "账号安全",
+    });
+    // 菜单项里是指向账号安全页的链接，地址不变（顶部导航的“设置”项在 AppShell 那边）
+    expect(menuItem).toContainElement(
+      screen.getByRole("link", { name: "账号安全" }),
+    );
+    expect(screen.getByRole("link", { name: "账号安全" })).toHaveAttribute(
+      "href",
+      "/settings/account",
+    );
+    expect(
+      screen.getByRole("menuitem", { name: "退出登录" }),
+    ).toBeInTheDocument();
   });
 
   it("点退出登录会调接口并回到登录页", async () => {

@@ -7,7 +7,7 @@ import { logout } from "@/features/auth/api";
 import { ApiError } from "@/lib/api-client";
 import type { UserResponse } from "@/lib/api/types.gen";
 
-/** 用户菜单（设计 4.2）：里面是“设置”和“退出登录”，触发器显示用户的名字。 */
+/** 用户菜单（设计 4.2）：里面是“账号安全”和“退出登录”，触发器显示用户的名字。 */
 export function UserMenu({ user }: { user: UserResponse }) {
   const router = useRouter();
   const { message } = App.useApp();
@@ -36,7 +36,7 @@ export function UserMenu({ user }: { user: UserResponse }) {
         items: [
           {
             key: "settings",
-            label: <Link href="/settings/account">设置</Link>,
+            label: <Link href="/settings/account">账号安全</Link>,
           },
           { key: "logout", label: "退出登录" },
         ],

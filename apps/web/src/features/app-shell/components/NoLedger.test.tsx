@@ -41,6 +41,9 @@ function aUser(): UserResponse {
     nickname: "爱丽丝",
     mustChangePassword: false,
     createdAt: "2026-12-27T08:00:00Z",
+    phone: null,
+    phoneBoundAt: null,
+    wechatBound: false,
   };
 }
 
