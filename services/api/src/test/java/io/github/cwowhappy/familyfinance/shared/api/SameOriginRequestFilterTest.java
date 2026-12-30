@@ -169,6 +169,12 @@ class SameOriginRequestFilterTest {
     ":8088, http://localhost:8088, 403",
     // 端口不是 ASCII 数字（阿拉伯-印度数字，isDigits 收窄后不认）：整体当裸主机名，和 Origin 比不上
     "localhost:٨٠٨٨, http://localhost:8088, 403",
+    // 整条分支评审 B 路补的边界：Host 的主机大写——主机的比较不区分大小写（hostsEqual 的 equalsIgnoreCase）
+    "LOCALHOST:8088, http://localhost:8088, 放行",
+    // 整条分支评审 B 路补的边界：Origin 的主机大写——同上
+    "localhost:8088, http://LOCALHOST:8088, 放行",
+    // 整条分支评审 B 路补的边界：Origin 的协议大写（URI 原样返回“HTTP”）——协议的比较也不区分大小写
+    "localhost:8088, HTTP://localhost:8088, 放行",
   })
   @DisplayName("不带 Sec-Fetch-Site 时 Origin 的主机与端口按 Host 请求头比较（HRD-U01）")
   void originIsComparedAgainstHostHeader(String host, String origin, String expectation)
