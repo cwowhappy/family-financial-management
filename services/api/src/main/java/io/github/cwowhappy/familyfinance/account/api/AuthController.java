@@ -55,9 +55,17 @@ public class AuthController {
    * @return 新注册的用户
    */
   // springdoc 从 ResponseEntity.status(CREATED) 推断不出状态码，默认写成 200，这里显式声明（API-C01）。
-  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 异常第 1 到 3 条
+  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 异常第 1 到 3 条。
+  // 成功响应的 schema 也显式写：加了 @ApiResponses 之后 springdoc 不再推断 200，只把返回类型的 schema 挂到最后一个没写 content 的声明上——
+  // 201 不写 content 时现在恰好对，但后面再加一条没写 content 的声明就会被挪走（Task 6 修复轮的复审指出）
   @ApiResponses({
-    @ApiResponse(responseCode = "201", description = "注册成功，返回新建的用户"),
+    @ApiResponse(
+        responseCode = "201",
+        description = "注册成功，返回新建的用户",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
     @ApiResponse(
         responseCode = "422",
         description =
