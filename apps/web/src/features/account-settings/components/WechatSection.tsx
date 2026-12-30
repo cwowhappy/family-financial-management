@@ -1,7 +1,8 @@
 "use client";
 
-import { App, Button, Card, Flex, Tag, Typography } from "antd";
+import { Alert, Button, Card, Flex, Tag, Typography } from "antd";
 import { useState } from "react";
+import styles from "@/components/form.module.css";
 import { ApiError } from "@/lib/api-client";
 import type { UserResponse } from "@/lib/api/types.gen";
 import { startWechatAuthorization, unbindWechat } from "../api";
@@ -16,17 +17,19 @@ import { UnbindPasswordModal } from "./UnbindPasswordModal";
  * 刷新由共用的对话框负责（`UnbindPasswordModal`）。
  */
 export function WechatSection({ user }: { user: UserResponse }) {
-  const { message } = App.useApp();
   const [starting, setStarting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [unbindOpen, setUnbindOpen] = useState(false);
 
   const startAuthorization = async () => {
     setStarting(true);
+    // 上一次的提示不挂着陪用户重试（照 PhoneSection）
+    setFormError(null);
     try {
       const { authorizationUrl } = await startWechatAuthorization();
       window.location.assign(authorizationUrl);
     } catch (error) {
-      message.error(
+      setFormError(
         error instanceof ApiError
           ? error.message
           : "没有发起微信授权，请稍后再试",
@@ -57,6 +60,14 @@ export function WechatSection({ user }: { user: UserResponse }) {
           </Button>
         )}
       </Flex>
+      {formError && (
+        <Alert
+          type="error"
+          showIcon
+          title={formError}
+          className={styles.hint}
+        />
+      )}
       {user.wechatBound && (
         <UnbindPasswordModal
           open={unbindOpen}

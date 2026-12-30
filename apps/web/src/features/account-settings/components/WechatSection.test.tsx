@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { App as AntdApp, ConfigProvider } from "antd";
+import { ConfigProvider } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import type { UserResponse } from "@/lib/api/types.gen";
@@ -24,8 +24,8 @@ vi.mock("../api", () => ({
 const assign = vi.fn();
 
 /**
- * 测试用的渲染：提示从 antd 的 App 上下文取，包上真正的提供者；
- * 关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。
+ * 测试用的渲染：关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮
+ * 自动加的空格。
  */
 function renderSection(ui: React.ReactElement) {
   return render(
@@ -33,7 +33,7 @@ function renderSection(ui: React.ReactElement) {
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
-      <AntdApp>{ui}</AntdApp>
+      {ui}
     </ConfigProvider>,
   );
 }
@@ -82,6 +82,10 @@ describe("微信一项（WEB-U73）", () => {
     expect(
       await screen.findByText("已绑定微信，不能重复绑定"),
     ).toBeInTheDocument();
+    // 提示是行内的 Alert（账号安全页的错误面），不是转瞬即逝的轻提示
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "已绑定微信，不能重复绑定",
+    );
     expect(startWechatAuthorization).toHaveBeenCalledTimes(1);
     // 发起失败就停在原地，不跳转
     expect(assign).not.toHaveBeenCalled();
