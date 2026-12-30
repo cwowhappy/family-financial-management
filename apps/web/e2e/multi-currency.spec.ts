@@ -31,7 +31,7 @@ import {
  * 最坏 39）见 .github/workflows/ci.yml 的注释和 auth.spec.ts、
  * accounts.spec.ts 的文件头。
  *
- * 登录的次数（跑端到端的环境调到 60）：beforeAll 经接口 2 次，页面上
+ * 登录的次数（跑端到端的环境调到 80）：beforeAll 经接口 2 次，页面上
  * E2E-21、E2E-22 各 1 次、E2E-23 甲乙各 1 次，一轮 6 次，带重试最坏四遍
  * 24 次。查看和接受邀请共用每分钟 10 次的限流：这个文件一轮只调 1 次
  * accept（不调 check，少一次是一次）。
