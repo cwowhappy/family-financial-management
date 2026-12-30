@@ -123,7 +123,7 @@ class SchemaMatchesDesignMigrationTest extends AbstractIntegrationTest {
     // ACC-D12（数据模型 3.7 第 1 条；设计 3.2 节）；对 tags 表的核对是 CAT-D01（F-003 设计 3.2 节）；
     // 对家庭相关的四张表的核对是 FAM-D01（F-004 设计 3.2 节）；对汇率表的核对是 CUR-D01（F-005 设计 3.2 节）；
     // 对验证码表的核对是 VC-D01（F-006 设计 3.2 节）
-    // 业务表恰好是这十九张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
+    // 业务表恰好是这二十张：flyway_schema_history 不是业务表；sample_items 只在测试里用（db/migration/test 的 V9001）
     List<String> tables =
         jdbcTemplate.queryForList(
             "SELECT table_name FROM information_schema.tables"

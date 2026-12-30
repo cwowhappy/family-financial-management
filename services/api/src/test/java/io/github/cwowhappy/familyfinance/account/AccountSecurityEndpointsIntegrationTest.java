@@ -55,8 +55,7 @@ import tools.jackson.databind.ObjectMapper;
  * VC-I07、ENC-D01、ENC-D02、ENC-I01，见 test-cases/绑定与解绑.md、手机号与验证码.md、加密与盲索引.md。
  *
  * <p>乙（已绑定手机号的夹具）经 {@link BoundPhoneAccounts} 造：发码、取码、绑定三步都走接口。 时间从 T0 起算、由 {@link TestClock}
- * 拨动（用例之间 reset）；涉及 60 秒窗口和每日配额的用例之间拨过一个窗口。客户端的地址用 TestClients 每条用例分配，
- * 按地址的限流计数不会在用例之间串；账号操作限流按用户计，每条用例的账号都是新造的。
+ * 拨动（用例之间 reset）；涉及 60 秒窗口和每日配额的用例之间拨过一个窗口。账号操作的限流按用户计，每条用例的账号都是新造的，不会在用例之间串。
  */
 @IntegrationTest
 @Import(TestClockConfig.class)

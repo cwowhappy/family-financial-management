@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.cwowhappy.familyfinance.account.application.AccountMaintenanceJobs;
 import io.github.cwowhappy.familyfinance.account.application.AccountSecurityService;
 import io.github.cwowhappy.familyfinance.account.application.AuditLogService;
+import io.github.cwowhappy.familyfinance.account.domain.VerificationCode;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
@@ -108,10 +109,21 @@ class MaintenanceIntegrationTest extends AbstractIntegrationTest {
     // 三条用 JDBC 直插（expires_at 依次是 now−2 天、now−12 小时、now+5 分钟）
     Instant now = Instant.now(clock);
     TestAccounts.TestAccount account = testAccounts.create("mvc" + TestNames.randomSuffix());
-    UUID beyondRetention = insertVerificationCode(account.userId(), now.minus(Duration.ofDays(2)));
+    UUID beyondRetention =
+        insertVerificationCode(
+            account.userId(),
+            now.minus(Duration.ofDays(2)),
+            now.minus(Duration.ofDays(2)).minus(VerificationCode.VALIDITY));
     UUID withinRetention =
-        insertVerificationCode(account.userId(), now.minus(Duration.ofHours(12)));
-    UUID notExpired = insertVerificationCode(account.userId(), now.plus(Duration.ofMinutes(5)));
+        insertVerificationCode(
+            account.userId(),
+            now.minus(Duration.ofHours(12)),
+            now.minus(Duration.ofHours(12)).minus(VerificationCode.VALIDITY));
+    UUID notExpired =
+        insertVerificationCode(
+            account.userId(),
+            now.plus(Duration.ofMinutes(5)),
+            now.plus(Duration.ofMinutes(5)).minus(VerificationCode.VALIDITY));
 
     int deleted = accountSecurityService.purgeExpiredVerificationCodes(now);
 
@@ -122,8 +134,11 @@ class MaintenanceIntegrationTest extends AbstractIntegrationTest {
     assertThat(verificationCodeExists(notExpired)).isTrue();
   }
 
-  /** 直插一行验证码（expires_at 由用例给，其余字段照迁移的约束给合法值）。 */
-  private UUID insertVerificationCode(UUID userId, Instant expiresAt) {
+  /**
+   * 直插一行验证码（expires_at、created_at 由用例给，其余字段照迁移的约束给合法值）。创建先于过期—— created_at、updated_at 不跟随
+   * expires_at，否则“now+5 分钟”那条的创建时间落在未来。
+   */
+  private UUID insertVerificationCode(UUID userId, Instant expiresAt, Instant createdAt) {
     UUID id = UUID.randomUUID();
     jdbcTemplate.update(
         """
@@ -137,8 +152,8 @@ class MaintenanceIntegrationTest extends AbstractIntegrationTest {
         new byte[] {1},
         new byte[] {2},
         OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC),
-        OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC),
-        OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC));
+        OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC),
+        OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC));
     return id;
   }
 
