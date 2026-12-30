@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.2 |
+| 版本 | v0.3 |
 | 日期 | 2026-12-30 |
-| 状态 | 已通过（2026-12-29；执行期更正随文档同步记入修订记录） |
+| 状态 | 已通过（2026-12-29；执行期更正随文档同步和整条分支评审的修复记入修订记录） |
 
 只写这个 feature 范围内的设计，全局的设计引用技术文档。做法比较过的取舍记在[技术决策记录](../adr/README.md)里，正文只写做法并引用决策编号（D01 到 D16）。
 
@@ -212,7 +212,7 @@ public interface WechatGateway {
 接口服务新增（都在 `io.github.cwowhappy.familyfinance` 下）：
 
 - `account/domain/`：`PhoneNumber`、`VerificationCode`、`VerificationCodePurpose`、`WechatAuthState`、`SmsGateway`、`WechatGateway`、`VerificationCodeRepository`、`WechatAuthStateRepository`；`exception/` 加 `VerificationCodeInvalidException`、`VerificationCodeRevokedException`、`PhoneAlreadyBoundException`、`PhoneNotBoundException`、`WechatAlreadyBoundException`、`WechatNotBoundException`、`PhoneTakenException`、`WechatTakenException`、`SmsTooFrequentException`、`SmsDailyLimitReachedException`、`SmsSendFailedException`（挂 `ACC_SMS_SEND_FAILED`）、`SmsDeliveryException`（网关异常，不挂错误码——应用服务捕获后抛上一个；照现有的先例，`account/domain/exception/` 的文件树）。
-- `account/application/`：`AccountSecurityService`（绑定、解绑、发绑定验证码、微信授权的编排，新增；两个清理的 purge 方法也在这里，`@Transactional`，5.8 节）、`SentSmsCodes`（测试取码的端口，新增）、`WechatProperties`（编排层拼回跳地址要读 `publicBaseUrl`，应用层不依赖基础设施；两个配置 record 的 `toString` 都是掩码）、`dto/` 加七个请求/响应对象（第 2 章）；`PasswordResetService` 加两个方法；`UserService` 加 `applySmsPasswordReset`、`applyPhoneBinding`（绑定的落库事务，1.6 节）、`deleteVerificationCode`（短信发送失败的补偿删行，1.5 节第 4 步）；`AccountMaintenanceJobs` 加一个清理方法（D14，只编排，5.8 节）；`AuditLogService` 加五个记录方法（5.5 节）。
+- `account/application/`：`VerificationCodeRules`（发码前的三道配额核对和验证码的散列，包内类、不是 bean——绑定手机号和找回密码两条流程共用同一套规则和同一张表的计数；整条分支评审查出两个服务里逐字重复的两份之后抽出来的，两个服务在构造器里各建一个，构造器的签名不变；新增）；`AccountSecurityService`（绑定、解绑、发绑定验证码、微信授权的编排，新增；两个清理的 purge 方法也在这里，`@Transactional`，5.8 节）、`SentSmsCodes`（测试取码的端口，新增）、`WechatProperties`（编排层拼回跳地址要读 `publicBaseUrl`，应用层不依赖基础设施；两个配置 record 的 `toString` 都是掩码）、`dto/` 加七个请求/响应对象（第 2 章）；`PasswordResetService` 加两个方法；`UserService` 加 `applySmsPasswordReset`、`applyPhoneBinding`（绑定的落库事务，1.6 节）、`deleteVerificationCode`（短信发送失败的补偿删行，1.5 节第 4 步）；`AccountMaintenanceJobs` 加一个清理方法（D14，只编排，5.8 节）；`AuditLogService` 加五个记录方法（5.5 节）。
 - `account/api/`：`PasswordResetController`、`AccountSecurityController`、`TestSmsController`（新增）；`AuthController` 不动。
 - `account/infrastructure/persistence/`：`PhoneNumberCipherConverter`（构造注入 `FieldCipher`，1.3 节）、`VerificationCodeRepositoryImpl`、`JpaVerificationCodes`、`WechatAuthStateRepositoryImpl`、`JpaWechatAuthStates`；`JpaUsers` 加 `findByPhoneBlindIndex`、`findByWechatOpenid`（方法名派生，JpaUsers.java:1-12 的写法）。
 - `account/infrastructure/client/`：`AliyunSmsGateway`、`AliyunSmsSender`（SDK 调用的窄接口）、`AliyunSdkSmsSender`（收拢 SDK 的构造）、`FixedSmsGateway`、`WechatOpenPlatformGateway`、`FixedWechatGateway`、`SmsProperties`。
@@ -631,3 +631,4 @@ M1 的收尾在本 feature 里完成（需求第 45-49 条），设计上只定�
 |---|---|---|
 | v0.1 | 2026-12-29 | 首次写成，评审通过；过程和问题清单见[设计评审](评审.md) |
 | v0.2 | 2026-12-30 | 执行期更正随文档同步（F-006 的 Task 12；提案清单 A 组、B 组产品负责人 2026-12-30 答复“全部按建议改”）：迁移编号对调——审计放宽是 `V0023`（Task 3 落地）、微信建表是 `V0024`（Task 4 落地），3.1、3.2、5.5 节跟着改（A10）；1.2.3 节 `recordFailedAttempt` 的签名加时刻、到阈值同一语句作废，仓储补 `findLatest`，1.5 节第 3 步写明 REVOKED 与 INVALID 的区分（A12、B1）；1.3 节转换器改 `@Converter(autoApply = true)`、`BeanContainer` 试通（Spring Boot 4.1.4 自动注册 `SpringBeanContainer`），静态持有者没有落（A13、B9）；1.4、1.8 节补 `AliyunSmsSender`/`AliyunSdkSmsSender`、`SmsSendFailedException`，`WechatProperties` 挪到 `account/application`（B2、B3、B4）；1.6 节撞约束的翻译在编排层围着落库事务捕获、由 `UserService` 的替身钉，“先发码的账号在校验就失败”的口气放宽为多数分支（B5）；5.2 节 compose 的裸透传口径只对 application.yml 缺省是空的键成立、`APP_WECHAT_PUBLIC_BASE_URL` 带缺省（B6）；5.5 节写清找回失败审计的口径（B7）；5.7 节镜像裸跑的预期改成核实过的次序、`REGISTRATION_INVITE_CODE` 单独一句（A15）；5.8 节清理任务改名 `purgeExpiredVerificationCodesAndAuthStates`（B8）；5.9 节预算注释八个文件、E2E-24 的登录 5 次、③ 的超时口径（先 `test.slow()` 再 `test.setTimeout(150_000)`）、`beforeAll` 的说法按实现更正（B14、B15）；4.6 节详情 404 按接口实际（“不在当前账本”与“不存在”是同一份 404 + `NOT_FOUND`，前端按 `code` 判，B13）；第 6 章第二张表 IPv6 的“一行改动”改成小工具加测试（A14）；第 6 章代码规范那一行的目标文本补上字段加密的配置 `FieldEncryptionProperties`（A23，文档同步的评审查出原句与代码不符） |
+| v0.3 | 2026-12-30 | 整条分支评审后的修复轮（执行记录的整体评审）：1.8 节 `account/application` 加包内类 `VerificationCodeRules`——评审 A 路的重要一条，`checkQuotas` 和 `hmac` 在 `AccountSecurityService`、`PasswordResetService` 里逐字重复两份，抽成一个类（两个服务在构造器里各建一个，构造器签名不变，不是 bean）；其余章节不动 |
