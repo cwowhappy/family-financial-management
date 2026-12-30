@@ -5,6 +5,7 @@ import {
   Button,
   Checkbox,
   Col,
+  DatePicker,
   Flex,
   Form,
   Input,
@@ -12,6 +13,8 @@ import {
   Select,
   type SelectProps,
 } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
+import customParseFormat from "dayjs/plugin/customParseFormat";
 import { useRouter } from "next/navigation";
 import {
   buildCategoryTree,
@@ -32,12 +35,16 @@ import { TRANSACTION_TYPE_NAMES } from "../transaction-type-names";
 type TransactionType = TransactionResponse["type"];
 type SelectOption = NonNullable<SelectProps["options"]>[number];
 
-/** 表单里的字段：值和 `TransactionSearch` 的字段一一对应。 */
+// 地址栏的字符串按 `YYYY-MM-DD` 严格解析成控件的值要用这个插件（格式不
+// 合的参数如 from=abc 解析不出，按空处理，设计 4.5）
+dayjs.extend(customParseFormat);
+
+/** 表单里的字段：日期是控件的 dayjs 值，其余和 `TransactionSearch` 一一对应。 */
 interface FilterValues {
   keyword?: string;
   allDates: boolean;
-  from?: string;
-  to?: string;
+  from?: Dayjs | null;
+  to?: Dayjs | null;
   types?: TransactionType[];
   min?: string;
   max?: string;
@@ -45,6 +52,15 @@ interface FilterValues {
   accountIds?: string[];
   memberProfileIds?: string[];
   principal?: "true" | "false";
+}
+
+/** 地址栏的日期（`YYYY-MM-DD`）转成控件的 dayjs 值；解析不出按没选。 */
+function toControlValue(value: string | undefined): Dayjs | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const parsed = dayjs(value, "YYYY-MM-DD", true);
+  return parsed.isValid() ? parsed : undefined;
 }
 
 /** 交易类型的选项：收入、支出、转账。 */
@@ -57,8 +73,6 @@ const PRINCIPAL_OPTIONS: SelectOption[] = [
   { value: "true", label: "是" },
   { value: "false", label: "否" },
 ];
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * 分类的选项（设计 4.2、WEB-U23）：收入在前、支出在后，各自按层级缩进
@@ -150,8 +164,8 @@ export function TransactionFilters({
   const initialValues: FilterValues = {
     keyword: search.keyword ?? "",
     allDates: search.allDates,
-    from: search.allDates ? undefined : search.from,
-    to: search.allDates ? undefined : search.to,
+    from: search.allDates ? undefined : toControlValue(search.from),
+    to: search.allDates ? undefined : toControlValue(search.to),
     types: search.types,
     min: search.min,
     max: search.max,
@@ -179,8 +193,17 @@ export function TransactionFilters({
             ...search,
             keyword: values.keyword?.trim() || undefined,
             allDates,
-            from: allDates ? undefined : values.from || undefined,
-            to: allDates ? undefined : values.to || undefined,
+            // 控件的 dayjs 值格式化回 `YYYY-MM-DD` 写进地址；清空（null）按没选
+            from: allDates
+              ? undefined
+              : values.from
+                ? values.from.format("YYYY-MM-DD")
+                : undefined,
+            to: allDates
+              ? undefined
+              : values.to
+                ? values.to.format("YYYY-MM-DD")
+                : undefined,
             types: values.types ?? [],
             min: values.min || undefined,
             max: values.max || undefined,
@@ -202,37 +225,20 @@ export function TransactionFilters({
           </Form.Item>
         </Col>
         <Col xs={24} sm={24} xl={8}>
-          {/* “全部日期”和两个并排的日期输入在同一格；复选框和输入框底部对齐，
-              标签仍在控件上方 */}
+          {/* “全部日期”和两个并排的日期控件在同一格；复选框和控件底部对齐，
+              标签仍在控件上方。日期用 antd 的 DatePicker（决策 16、设计 4.5）：
+              控件值是 dayjs，提交时格式化回 YYYY-MM-DD 写进地址——地址栏参数
+              和接口查询串的形状不变；解析不出格式（如 from=abc）按空处理，
+              提交按没选，控件选不出格式不对的值，不需要格式校验 */}
           <Flex gap={16} align="flex-end">
             <Form.Item name="allDates" valuePropName="checked">
               <Checkbox>全部日期</Checkbox>
             </Form.Item>
-            <Form.Item
-              name="from"
-              label="开始日期"
-              style={{ flex: 1 }}
-              rules={[
-                {
-                  pattern: DATE_PATTERN,
-                  message: "开始日期的格式是 YYYY-MM-DD",
-                },
-              ]}
-            >
-              <Input placeholder="YYYY-MM-DD" disabled={allDates} />
+            <Form.Item name="from" label="开始日期" style={{ flex: 1 }}>
+              <DatePicker format="YYYY-MM-DD" disabled={allDates} />
             </Form.Item>
-            <Form.Item
-              name="to"
-              label="结束日期"
-              style={{ flex: 1 }}
-              rules={[
-                {
-                  pattern: DATE_PATTERN,
-                  message: "结束日期的格式是 YYYY-MM-DD",
-                },
-              ]}
-            >
-              <Input placeholder="YYYY-MM-DD" disabled={allDates} />
+            <Form.Item name="to" label="结束日期" style={{ flex: 1 }}>
+              <DatePicker format="YYYY-MM-DD" disabled={allDates} />
             </Form.Item>
           </Flex>
         </Col>
