@@ -20,10 +20,8 @@ import io.github.cwowhappy.familyfinance.account.domain.WechatGateway;
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneAlreadyBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneNotBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
-import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDailyLimitReachedException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsSendFailedException;
-import io.github.cwowhappy.familyfinance.account.domain.exception.SmsTooFrequentException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeInvalidException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeRevokedException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
@@ -31,10 +29,8 @@ import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBound
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WrongCurrentPasswordException;
 import io.github.cwowhappy.familyfinance.shared.application.ClientInfo;
-import io.github.cwowhappy.familyfinance.shared.domain.BusinessDates;
 import io.github.cwowhappy.familyfinance.shared.domain.FieldCipher;
 import io.github.cwowhappy.familyfinance.shared.domain.UuidV7Generator;
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -42,8 +38,6 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -100,6 +94,8 @@ public class AccountSecurityService {
 
   private final Clock clock;
 
+  private final VerificationCodeRules codeRules;
+
   public AccountSecurityService(
       VerificationCodeRepository verificationCodes,
       RetentionProperties retention,
@@ -127,6 +123,7 @@ public class AccountSecurityService {
     this.wechatGateway = wechatGateway;
     this.wechatProperties = wechatProperties;
     this.clock = clock;
+    this.codeRules = new VerificationCodeRules(verificationCodes, clock);
   }
 
   /**
@@ -158,7 +155,7 @@ public class AccountSecurityService {
       // 号码已被其它账号绑定（BND-I06）：发送入口就拦，不发短信、不写验证码行
       throw new PhoneTakenException();
     }
-    checkQuotas(userId, blindIndex, now);
+    codeRules.checkQuotas(userId, blindIndex, now);
     String code = String.format("%06d", random.nextInt(1_000_000));
     byte[] salt = new byte[16];
     random.nextBytes(salt);
@@ -169,7 +166,7 @@ public class AccountSecurityService {
             VerificationCodePurpose.BIND_PHONE,
             blindIndex,
             salt,
-            hmac(salt, code),
+            VerificationCodeRules.hmac(salt, code),
             now);
     userService.issueVerificationCode(issued);
     try {
@@ -215,7 +212,7 @@ public class AccountSecurityService {
         verificationCodes
             .findLatestUsable(blindIndex, VerificationCodePurpose.BIND_PHONE, now)
             .orElseThrow(VerificationCodeRevokedException::new);
-    if (!issued.matches(hmac(issued.getCodeSalt(), request.code()))) {
+    if (!issued.matches(VerificationCodeRules.hmac(issued.getCodeSalt(), request.code()))) {
       // 失败计数独立提交（设计 1.6 节）：输错的计数不随落库事务回滚；第 5 次也是 INVALID——作废发生在这次计数里
       verificationCodes.recordFailedAttempt(issued.getId(), now);
       throw new VerificationCodeInvalidException();
@@ -412,37 +409,5 @@ public class AccountSecurityService {
   public int purgeExpiredWechatAuthStates(Instant now) {
     return wechatAuthStates.deleteExpiredBefore(
         now.minus(Duration.ofDays(retention.verificationCodeDays())));
-  }
-
-  /** 配额的三道核对（FS-ACC-01 异常第 7 条、需求第 7 条；设计 1.5 节第 2 步）：60 秒 → 每号每天 → 每用户每天。 */
-  private void checkQuotas(UUID userId, String blindIndex, Instant now) {
-    // 60 秒的窗口左闭右开（VC-I02）：计数查询按“含”的边界，起点挪后一微秒让恰好 60 秒前发的那条不再计入
-    Instant windowStart = now.minus(VerificationCode.SEND_INTERVAL).plusNanos(1_000);
-    if (verificationCodes.countSentByPhoneSince(blindIndex, windowStart) > 0) {
-      throw new SmsTooFrequentException();
-    }
-    Instant dayStart = BusinessDates.today(clock).atStartOfDay(BusinessDates.ZONE).toInstant();
-    if (verificationCodes.countSentByPhoneSince(blindIndex, dayStart)
-        >= VerificationCode.MAX_PER_PHONE_PER_DAY) {
-      throw new SmsDailyLimitReachedException();
-    }
-    if (verificationCodes.countSentByUserSince(userId, dayStart)
-        >= VerificationCode.MAX_PER_USER_PER_DAY) {
-      throw new SmsDailyLimitReachedException();
-    }
-  }
-
-  /**
-   * 验证码的散列：HMAC-SHA256(盐, 码)（决策 01）。散列在事务之外算好（照口令散列的先例，聚合只接收结果）； 校验用它重算提交的码的散列，比较由聚合的 {@code
-   * matches} 恒定时间完成。
-   */
-  private static byte[] hmac(byte[] salt, String code) {
-    try {
-      Mac mac = Mac.getInstance("HmacSHA256");
-      mac.init(new SecretKeySpec(salt, "HmacSHA256"));
-      return mac.doFinal(code.getBytes(StandardCharsets.UTF_8));
-    } catch (Exception e) {
-      throw new IllegalStateException("验证码的散列算不出来", e);
-    }
   }
 }
