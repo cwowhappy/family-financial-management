@@ -108,7 +108,8 @@ tasks.jacocoTestReport {
     }
 }
 
-// 覆盖率的底线：领域层里计算类的分支覆盖率不低于 90%，其余部分暂不设门槛（测试规范第 2 章）。
+// 覆盖率的底线（决策 13、需求第 46 条）：整体行覆盖率不低于 90%、分支覆盖率不低于 80%，
+// 领域层里计算类的分支覆盖率不低于 90% 照旧（测试规范第 2 章）。
 // 没有分支的类（例如异常、错误码）不受影响。
 tasks.jacocoTestCoverageVerification {
     classDirectories.setFrom(sourceSets.main.get().output)
@@ -121,6 +122,20 @@ tasks.jacocoTestCoverageVerification {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
                 minimum = "0.90".toBigDecimal()
+            }
+        }
+        rule {
+            // 整体的底线（决策 13、需求第 46 条）：行 90%、分支 80%。领域层类级的分支 0.90 是上一条规则
+            element = "BUNDLE"
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = "0.90".toBigDecimal()
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = "0.80".toBigDecimal()
             }
         }
     }
