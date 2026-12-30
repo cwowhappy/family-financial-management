@@ -2,6 +2,7 @@ package io.github.cwowhappy.familyfinance.shared.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.cwowhappy.familyfinance.account.api.AccountSecurityController;
 import io.github.cwowhappy.familyfinance.account.api.TestSmsController;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
@@ -194,14 +195,17 @@ class OpenApiContractTest extends AbstractIntegrationTest {
       }
     }
     // 响应的每个属性都必须在 required 里：字段实际一定出现，不标的话前端生成的类型全是可选的
-    // （SessionResponse 的 ipAddress 和 userAgent 键必填、值可空，见 SessionResponse 的注解）
+    // （SessionResponse 的 ipAddress 和 userAgent 键必填、值可空，见 SessionResponse 的注解；
+    // ErrorDetail 是领域层的 record、不挂接口文档的注解，required 由 OpenApiConfig 的定制器写）
     @SuppressWarnings("unchecked")
     Map<String, Object> schemas =
         (Map<String, Object>)
             ((Map<String, Object>) docs.getOrDefault("components", Map.of()))
                 .getOrDefault("schemas", Map.of());
     for (Map.Entry<String, Object> schemaEntry : schemas.entrySet()) {
-      if (!schemaEntry.getKey().endsWith("Response") || !(schemaEntry.getValue() instanceof Map)) {
+      boolean covered =
+          schemaEntry.getKey().endsWith("Response") || schemaEntry.getKey().equals("ErrorDetail");
+      if (!covered || !(schemaEntry.getValue() instanceof Map)) {
         continue;
       }
       @SuppressWarnings("unchecked")
@@ -266,6 +270,89 @@ class OpenApiContractTest extends AbstractIntegrationTest {
         .as(
             "springdoc 对没标 content 的响应生成 */*；接口全收发 JSON，要统一声明 application/json（F-002 遗留 12，OpenApiConfig 里统一改）")
         .isEmpty();
+  }
+
+  @Test
+  @DisplayName("每个操作都声明了至少一个 2xx 的成功响应，微信回调例外（它只有 302）")
+  void everyOperationDeclaresASuccessResponse() throws Exception {
+    Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
+    @SuppressWarnings("unchecked")
+    Map<String, Object> paths = (Map<String, Object>) docs.get("paths");
+
+    // springdoc 一旦见到 @ApiResponses 就不再输出推断的 200：漏写显式的 2xx 声明，
+    // 成功的契约就从文档里消失（Task 6 修复轮修掉的回归，这里钉住）
+    List<String> missing = new ArrayList<>();
+    for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+      if (AccountSecurityController.PATH_WECHAT_CALLBACK.equals(pathEntry.getKey())) {
+        continue; // 回调只有 302：失败也是重定向，不落成 JSON（设计 2.2 节）
+      }
+      @SuppressWarnings("unchecked")
+      Map<String, Object> item = (Map<String, Object>) pathEntry.getValue();
+      for (String method : METHODS) {
+        if (!(item.get(method) instanceof Map)) {
+          continue;
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> responses =
+            (Map<String, Object>) ((Map<?, ?>) item.get(method)).get("responses");
+        boolean hasSuccess =
+            (responses == null ? Map.<String, Object>of() : responses)
+                .keySet().stream().anyMatch(code -> code.length() == 3 && code.charAt(0) == '2');
+        if (!hasSuccess) {
+          missing.add(pathEntry.getKey() + " " + method);
+        }
+      }
+    }
+    assertThat(missing).as("这些操作没有 2xx 的成功响应").isEmpty();
+  }
+
+  @Test
+  @DisplayName("422 和 429 的响应内容都引用 ErrorResponse 的 schema")
+  void errorResponsesReferenceErrorResponseSchema() throws Exception {
+    Map<String, Object> docs = objectMapper.readValue(fetchDocs(), new TypeReference<>() {});
+    @SuppressWarnings("unchecked")
+    Map<String, Object> paths = (Map<String, Object>) docs.get("paths");
+
+    // 422/429 的正文都是统一的错误 JSON（RestApiErrorWriter 写出）：声明里引用了别的 schema
+    // 说明成功响应的声明写错了位置（Task 6 修复轮修掉的回归，这里钉住）
+    List<String> violations = new ArrayList<>();
+    for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> item = (Map<String, Object>) pathEntry.getValue();
+      for (String method : METHODS) {
+        if (!(item.get(method) instanceof Map)) {
+          continue;
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> responses =
+            (Map<String, Object>) ((Map<?, ?>) item.get(method)).get("responses");
+        if (responses == null) {
+          continue;
+        }
+        for (String code : List.of("422", "429")) {
+          Object response = responses.get(code);
+          if (response == null) {
+            continue; // 这条接口没有声明这个状态码（有的接口不设 422 或 429）
+          }
+          @SuppressWarnings("unchecked")
+          Map<String, Object> content = (Map<String, Object>) ((Map<?, ?>) response).get("content");
+          if (content == null) {
+            violations.add(pathEntry.getKey() + " " + method + " " + code + " 没有 content");
+            continue;
+          }
+          @SuppressWarnings("unchecked")
+          Map<String, Object> json = (Map<String, Object>) content.get("application/json");
+          String ref =
+              json != null && json.get("schema") instanceof Map
+                  ? String.valueOf(((Map<?, ?>) json.get("schema")).get("$ref"))
+                  : null;
+          if (!"#/components/schemas/ErrorResponse".equals(ref)) {
+            violations.add(pathEntry.getKey() + " " + method + " " + code + " 引用的是 " + ref);
+          }
+        }
+      }
+    }
+    assertThat(violations).as("这些 422/429 声明没有引用 ErrorResponse").isEmpty();
   }
 
   @Test

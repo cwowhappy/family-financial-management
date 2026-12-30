@@ -72,8 +72,16 @@ public class AccountSecurityController {
    * @param request 要绑定的手机号
    * @param servletRequest 客户端的信息从这里读
    */
-  // 错误响应的声明照设计 2.2 节的错误列（F-003 遗留 6 的另一半：每个接口都声明错误响应）
+  // 错误响应的声明照设计 2.2 节的错误列（F-003 遗留 6 的另一半：每个接口都声明错误响应）。
+  // 成功的 2xx 也要显式声明：springdoc 一旦见到 @ApiResponses 就不再输出推断的 200，不写它成功响应就从契约里消失
   @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = EmptyResponse.class))),
     @ApiResponse(
         responseCode = "422",
         description =
@@ -83,7 +91,14 @@ public class AccountSecurityController {
             @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class))),
-    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+    // 429 的正文也是统一的错误 JSON（RestApiErrorWriter 写出）
+    @ApiResponse(
+        responseCode = "429",
+        description = "按用户每分钟限流（设计 5.6 节）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
   })
   @PostMapping(value = PATH_PHONE_CODE, consumes = MediaType.APPLICATION_JSON_VALUE)
   public EmptyResponse sendPhoneCode(
@@ -105,6 +120,13 @@ public class AccountSecurityController {
    */
   @ApiResponses({
     @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
+    @ApiResponse(
         responseCode = "422",
         description =
             "VALIDATION_FAILED（phone、code 的 NOT_BLANK、INVALID_FORMAT）、ACC_VERIFICATION_CODE_INVALID、"
@@ -113,7 +135,13 @@ public class AccountSecurityController {
             @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class))),
-    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+    @ApiResponse(
+        responseCode = "429",
+        description = "按用户每分钟限流（设计 5.6 节）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
   })
   @PostMapping(value = PATH_PHONE, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse bindPhone(
@@ -134,6 +162,13 @@ public class AccountSecurityController {
    */
   @ApiResponses({
     @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
+    @ApiResponse(
         responseCode = "422",
         description =
             "VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、"
@@ -142,7 +177,13 @@ public class AccountSecurityController {
             @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class))),
-    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+    @ApiResponse(
+        responseCode = "429",
+        description = "按用户每分钟限流（设计 5.6 节）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
   })
   @PostMapping(value = PATH_PHONE_UNBIND, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse unbindPhone(
@@ -162,13 +203,26 @@ public class AccountSecurityController {
    */
   @ApiResponses({
     @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = WechatAuthorizationResponse.class))),
+    @ApiResponse(
         responseCode = "422",
         description = "ACC_WECHAT_ALREADY_BOUND（已绑定微信的账号再发起授权）",
         content =
             @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class))),
-    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+    @ApiResponse(
+        responseCode = "429",
+        description = "按用户每分钟限流（设计 5.6 节）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
   })
   @PostMapping(PATH_WECHAT_AUTHORIZATIONS)
   public WechatAuthorizationResponse startWechatBinding(
@@ -187,6 +241,13 @@ public class AccountSecurityController {
    */
   @ApiResponses({
     @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
+    @ApiResponse(
         responseCode = "422",
         description =
             "VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、"
@@ -195,7 +256,13 @@ public class AccountSecurityController {
             @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class))),
-    @ApiResponse(responseCode = "429", description = "按用户每分钟限流（设计 5.6 节）")
+    @ApiResponse(
+        responseCode = "429",
+        description = "按用户每分钟限流（设计 5.6 节）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
   })
   @PostMapping(value = PATH_WECHAT_UNBIND, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse unbindWechat(

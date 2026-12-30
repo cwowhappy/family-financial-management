@@ -84,15 +84,25 @@ public class AuthController {
    * @param request 登录的内容（用户名、口令）
    * @return 登录的用户
    */
-  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 异常第 4、5 条
-  @ApiResponse(
-      responseCode = "422",
-      description =
-          "VALIDATION_FAILED（username、password 的 NOT_BLANK）、ACC_INVALID_CREDENTIALS、ACC_ACCOUNT_LOCKED",
-      content =
-          @Content(
-              mediaType = "application/json",
-              schema = @Schema(implementation = ErrorResponse.class)))
+  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 异常第 4、5 条。
+  // 成功的 200 也要显式声明：springdoc 一旦见到 @ApiResponses 就不再输出推断的 200，不写它成功响应就从契约里消失
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（username、password 的 NOT_BLANK）、ACC_INVALID_CREDENTIALS、ACC_ACCOUNT_LOCKED",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   @PostMapping(value = PATH_LOGIN, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse login(
       @Valid @RequestBody LoginRequest request,

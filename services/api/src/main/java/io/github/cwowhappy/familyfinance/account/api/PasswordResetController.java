@@ -51,8 +51,16 @@ public class PasswordResetController {
    * @param servletRequest 客户端的信息从这里读
    * @return 掩码号码（可空，null 是正常分支）
    */
-  // 错误响应的声明照设计 2.1 节的错误列（F-003 遗留 6 的另一半）
+  // 错误响应的声明照设计 2.1 节的错误列（F-003 遗留 6 的另一半）。
+  // 成功的 2xx 也要显式声明：springdoc 一旦见到 @ApiResponses 就不再输出推断的 200，不写它成功响应就从契约里消失
   @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = PasswordResetCodeResponse.class))),
     @ApiResponse(
         responseCode = "422",
         description = "ACC_SMS_TOO_FREQUENT、ACC_SMS_DAILY_LIMIT_REACHED、ACC_SMS_SEND_FAILED",
@@ -60,7 +68,14 @@ public class PasswordResetController {
             @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class))),
-    @ApiResponse(responseCode = "429", description = "按客户端地址每分钟限流（设计 5.6 节）")
+    // 429 的正文也是统一的错误 JSON（RestApiErrorWriter 写出）
+    @ApiResponse(
+        responseCode = "429",
+        description = "按客户端地址每分钟限流（设计 5.6 节）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
   })
   @PostMapping(value = PATH_CODE, consumes = MediaType.APPLICATION_JSON_VALUE)
   public PasswordResetCodeResponse sendCode(
@@ -78,6 +93,13 @@ public class PasswordResetController {
    */
   @ApiResponses({
     @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = EmptyResponse.class))),
+    @ApiResponse(
         responseCode = "422",
         description =
             "VALIDATION_FAILED（username、code 的 NOT_BLANK，code 的格式，newPassword 的 NOT_BLANK 与宽松上限）、"
@@ -87,7 +109,13 @@ public class PasswordResetController {
             @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class))),
-    @ApiResponse(responseCode = "429", description = "按客户端地址每分钟限流（设计 5.6 节）")
+    @ApiResponse(
+        responseCode = "429",
+        description = "按客户端地址每分钟限流（设计 5.6 节）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
   })
   @PostMapping(value = PATH_RESET, consumes = MediaType.APPLICATION_JSON_VALUE)
   public EmptyResponse submit(

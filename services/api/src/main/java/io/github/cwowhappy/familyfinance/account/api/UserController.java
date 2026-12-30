@@ -12,6 +12,7 @@ import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -79,16 +80,26 @@ public class UserController {
    * @param servletRequest 客户端的信息从这里读
    * @return 改完之后的用户
    */
-  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 账号安全第 6 步和异常第 3 条
-  @ApiResponse(
-      responseCode = "422",
-      description =
-          "VALIDATION_FAILED（currentPassword、newPassword 的 NOT_BLANK 与宽松上限）、ACC_WRONG_CURRENT_PASSWORD、"
-              + "ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME",
-      content =
-          @Content(
-              mediaType = "application/json",
-              schema = @Schema(implementation = ErrorResponse.class)))
+  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 账号安全第 6 步和异常第 3 条。
+  // 成功的 200 也要显式声明：springdoc 一旦见到 @ApiResponses 就不再输出推断的 200，不写它成功响应就从契约里消失
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（currentPassword、newPassword 的 NOT_BLANK 与宽松上限）、ACC_WRONG_CURRENT_PASSWORD、"
+                + "ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   @PutMapping(value = PATH_PASSWORD, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse changePassword(
       CurrentUser current,

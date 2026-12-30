@@ -212,8 +212,11 @@ public class SameOriginRequestFilter extends OncePerRequestFilter {
     return value.chars().anyMatch(Character::isWhitespace);
   }
 
+  /**
+   * 只认 ASCII 的数字（{@code '0'} 到 {@code '9'}）：{@code Character.isDigit} 连全角和阿拉伯-印度数字都算真，端口的接受面不该那么宽。
+   */
   private static boolean isDigits(String value) {
-    return !value.isEmpty() && value.chars().allMatch(Character::isDigit);
+    return !value.isEmpty() && value.chars().allMatch(ch -> ch >= '0' && ch <= '9');
   }
 
   private static int defaultPortOf(String scheme) {

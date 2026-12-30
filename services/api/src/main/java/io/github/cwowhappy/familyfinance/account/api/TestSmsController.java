@@ -7,6 +7,7 @@ import io.github.cwowhappy.familyfinance.shared.domain.exception.GlobalErrorCode
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -42,14 +43,24 @@ public class TestSmsController {
    * 位按国内号码、+86 形式按 E.164，服务端规范化成 E.164 再查——{@code @Pattern} 已保证只有这两种形式， 补上国家码就是规范形式。这里用字符串拼、不经
    * {@code PhoneNumber}：接口层不碰领域模型 （{@code ArchitectureRules} 的放行名单上没有值对象）， 值对象只在应用层之内用。
    */
-  // 错误响应的声明收口到这一条（F-003 遗留 6 的另一半；F-006 的九条新接口至此口径一致）
-  @ApiResponse(
-      responseCode = "422",
-      description = "VALIDATION_FAILED（phone 的 NOT_BLANK、INVALID_FORMAT）",
-      content =
-          @Content(
-              mediaType = "application/json",
-              schema = @Schema(implementation = ErrorResponse.class)))
+  // 错误响应的声明收口到这一条（F-003 遗留 6 的另一半；F-006 的九条新接口至此口径一致）。
+  // 成功的 200 也要显式声明：springdoc 一旦见到 @ApiResponses 就不再输出推断的 200，不写它成功响应就从契约里消失
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = LatestCodeResponse.class))),
+    @ApiResponse(
+        responseCode = "422",
+        description = "VALIDATION_FAILED（phone 的 NOT_BLANK、INVALID_FORMAT）",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   @GetMapping(PATH)
   public LatestCodeResponse latestCode(
       @RequestParam("phone")

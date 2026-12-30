@@ -150,6 +150,25 @@ class SameOriginRequestFilterTest {
     "localhost, http://localhost, 放行",
     // IPv6 字面量带方括号：能拆出主机和端口（URI.getHost() 返回带方括号的形式，比较时两边都去掉）
     "[::1]:8088, http://[::1]:8088, 放行",
+    // ── 修复轮补的解析边界（每行都带同源形状的 Origin，钉住 fail-closed 的拒绝分支）──
+    // Host 全空白：缺失之外的另一种“没有可核对的 Host”
+    "' ', http://localhost:8088, 403",
+    // 夹着空白字符（带端口的形状）：解析不出
+    "local host:8088, http://localhost:8088, 403",
+    // 方括号不配对：解析不出
+    "[::1, http://[::1]:8088, 403",
+    // ] 后面跟的不是端口：解析不出
+    "[::1]x, http://[::1]:8088, 403",
+    // 方括号形式不带端口：Host 一侧去方括号、端口按还原协议（http→80）补，和 Origin 同值放行
+    "[::1], http://[::1], 放行",
+    // 端口是空串：不算端口，整体当裸主机名（“localhost:”），和 Origin 比不上
+    "localhost:, http://localhost:8088, 403",
+    // 端口超出 int（Integer.parseInt 抛）：解析不出
+    "localhost:99999999999, http://localhost:8088, 403",
+    // 空主机：解析不出
+    ":8088, http://localhost:8088, 403",
+    // 端口不是 ASCII 数字（阿拉伯-印度数字，isDigits 收窄后不认）：整体当裸主机名，和 Origin 比不上
+    "localhost:٨٠٨٨, http://localhost:8088, 403",
   })
   @DisplayName("不带 Sec-Fetch-Site 时 Origin 的主机与端口按 Host 请求头比较（HRD-U01）")
   void originIsComparedAgainstHostHeader(String host, String origin, String expectation)
