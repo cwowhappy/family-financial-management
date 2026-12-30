@@ -24,6 +24,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { decimalsOf } from "../../currency/api";
 import { NO_RATE_MESSAGE } from "./FxRateFields";
 import { recordTransaction } from "../api";
+import { IDEMPOTENCY_REUSE_NOTE } from "../idempotency-key";
 import { aTransaction } from "../test-fixtures";
 import { TransferForm } from "./TransferForm";
 
@@ -319,6 +320,38 @@ describe("转账表单（WEB-U09、WEB-U09a、WEB-U19）", () => {
     expect(idempotencyKey).toMatch(UUID_PATTERN);
     expect(push).toHaveBeenCalledWith("/");
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("接口返回 409（幂等键重用）时提示条给出说明并生成新键，直接重交能成功（F-002 遗留第 13 条）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction)
+      .mockRejectedValueOnce(
+        new ApiError("IDEMPOTENCY_KEY_REUSED", "这个请求之前提交过，内容不一样"),
+      )
+      .mockResolvedValueOnce(aTransaction());
+    renderForm(theForm());
+
+    await chooseOption(user, "转入账户", "B");
+    await user.clear(screen.getByLabelText("金额"));
+    await user.type(screen.getByLabelText("金额"), "60");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    // 提示条是接口的说明加上固定的解释（409 只在同一个键已经记下之后出现）
+    const message = await screen.findByText("这个请求之前提交过，内容不一样");
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    expect(screen.getByText(IDEMPOTENCY_REUSE_NOTE)).toBeInTheDocument();
+
+    // 直接重交：第二次带的是新键，接口的其它参数不变
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    const [firstLedgerId, firstBody, firstKey] =
+      vi.mocked(recordTransaction).mock.calls[0];
+    const [secondLedgerId, secondBody, secondKey] =
+      vi.mocked(recordTransaction).mock.calls[1];
+    expect(secondKey).toMatch(UUID_PATTERN);
+    expect(secondKey).not.toBe(firstKey);
+    expect(secondLedgerId).toBe(firstLedgerId);
+    expect(secondBody).toEqual(firstBody);
   });
 
   it("接口的说明没有明细时显示在表单上方，留在表单不跳转", async () => {

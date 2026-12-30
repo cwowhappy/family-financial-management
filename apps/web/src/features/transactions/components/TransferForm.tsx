@@ -26,7 +26,10 @@ import type {
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import { safeNextPath } from "@/lib/routing";
 import { recordTransaction } from "../api";
-import { newIdempotencyKey } from "../idempotency-key";
+import {
+  IDEMPOTENCY_REUSE_NOTE,
+  useIdempotencyKey,
+} from "../idempotency-key";
 import { NO_RATE_MESSAGE } from "./FxRateFields";
 import { accountCurrencyOf } from "./useFxFields";
 import {
@@ -123,8 +126,10 @@ export function TransferForm({
   const router = useRouter();
   const [form] = Form.useForm<TransactionFormValues>();
   const [formError, setFormError] = useState<string | null>(null);
-  // 幂等键：useState 的惰性初始化，组件挂载时生成一次
-  const [idempotencyKey] = useState(() => newIdempotencyKey());
+  // 提交撞上幂等键重用（409）时提示条多出的固定说明（F-002 遗留第 13 条）
+  const [reuseNote, setReuseNote] = useState(false);
+  // 幂等键：useIdempotencyKey 在组件挂载时生成一次，收到 409 时换新的
+  const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey();
   // 以最后改的为准（补充说明更正 3）：“rate”最后改的是汇率、“toAmount”最后
   // 改的是转入金额；null 是都没手改（两个都是自动带出和算出的）
   const [lastEdited, setLastEdited] = useState<"rate" | "toAmount" | null>(
@@ -279,6 +284,7 @@ export function TransferForm({
     // 只管发请求和成功之后的事（跳转、刷新）
     onSubmit: async (values) => {
       setFormError(null);
+      setReuseNote(false);
       const note =
         values.note && values.note.trim() ? { note: values.note } : {};
       const body: TransactionFormBody = {
@@ -317,9 +323,19 @@ export function TransferForm({
     onError: (error) => {
       if (!(error instanceof ApiError)) {
         setFormError("请求没有成功");
+        setReuseNote(false);
+        return;
+      }
+      // 409（键重用而内容不同）说明同一个键其实已经记下了一笔：换一个
+      // 新键，用户不用离开表单就能直接重交（F-002 遗留第 13 条）
+      if (error.code === "IDEMPOTENCY_KEY_REUSED") {
+        renewIdempotencyKey();
+        setFormError(error.message);
+        setReuseNote(true);
         return;
       }
       setFormError(applyApiErrorToForm(form, error, TRANSACTION_FIELDS));
+      setReuseNote(false);
     },
   });
 
@@ -330,6 +346,7 @@ export function TransferForm({
           type="error"
           showIcon
           title={formError}
+          description={reuseNote ? IDEMPOTENCY_REUSE_NOTE : undefined}
           className={styles.hint}
         />
       )}
