@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App as AntdApp, ConfigProvider } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-client";
 import type { UserResponse } from "@/lib/api/types.gen";
-import { startWechatAuthorization } from "../api";
+import { startWechatAuthorization, unbindWechat } from "../api";
 import { WechatSection } from "./WechatSection";
 
 // 路由的跳转换成替身（组件本身不跳转，这里只是渲染要用的钩子）
@@ -59,6 +60,7 @@ describe("微信一项（WEB-U73）", () => {
       configurable: true,
     });
     vi.mocked(startWechatAuthorization).mockReset();
+    vi.mocked(unbindWechat).mockReset();
     replace.mockClear();
     refresh.mockClear();
     assign.mockClear();
@@ -66,6 +68,42 @@ describe("微信一项（WEB-U73）", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("发起授权失败时提示接口的说明，不跳转", async () => {
+    vi.mocked(startWechatAuthorization).mockRejectedValue(
+      new ApiError("ACC_WECHAT_ALREADY_BOUND", "已绑定微信，不能重复绑定"),
+    );
+    renderSection(<WechatSection user={aUser()} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "绑定微信" }));
+
+    expect(
+      await screen.findByText("已绑定微信，不能重复绑定"),
+    ).toBeInTheDocument();
+    expect(startWechatAuthorization).toHaveBeenCalledTimes(1);
+    // 发起失败就停在原地，不跳转
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("解绑走的是解绑微信的接口（父组件到对话框的接线）", async () => {
+    vi.mocked(unbindWechat).mockResolvedValue(aUser());
+    renderSection(<WechatSection user={aUser({ wechatBound: true })} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "解绑" }));
+    await user.type(screen.getByLabelText("当前密码"), "correct-horse-battery");
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "解绑" }),
+    );
+
+    await waitFor(() => expect(unbindWechat).toHaveBeenCalledTimes(1));
+    expect(unbindWechat).toHaveBeenCalledWith({
+      currentPassword: "correct-horse-battery",
+    });
+    // 解绑成功后对话框关掉，登录态由共用的对话框刷新
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("点绑定微信调一次发起授权的接口，并跳到返回的授权地址（WEB-U73）", async () => {

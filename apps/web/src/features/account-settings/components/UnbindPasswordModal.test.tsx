@@ -58,11 +58,74 @@ describe("解绑的对话框（WEB-U72）", () => {
       screen.getByLabelText("当前密码"),
     );
     expect(message.closest(".ant-alert")).not.toBeInTheDocument();
+    // 明细落了框下就不该再有多出来的“请求没有成功”提示条
+    expect(screen.queryByText("请求没有成功")).not.toBeInTheDocument();
     expect(unbind).toHaveBeenCalledTimes(1);
     expect(unbind).toHaveBeenCalledWith("wrong-password");
     // 还没有解绑成功：对话框不关、登录态不刷新
     expect(onClose).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("取消后关闭；再打开时输入和错误都是新的（WEB-U72）", async () => {
+    const unbind = vi
+      .fn()
+      .mockRejectedValue(
+        new ApiError("ACC_WRONG_CURRENT_PASSWORD", "当前密码不对"),
+      );
+    const onClose = vi.fn();
+    const { rerender } = renderModal(
+      <UnbindPasswordModal
+        open
+        title="解绑手机号"
+        unbind={unbind}
+        onClose={onClose}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText("当前密码"), "wrong-password");
+    await user.click(screen.getByRole("button", { name: "解绑" }));
+    await screen.findByText("当前密码不对");
+
+    // 取消：对话框关掉（父组件收到的回调）
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(unbind).toHaveBeenCalledTimes(1);
+
+    // 父组件把 open 关掉再打开：上一次的密码和错误不留下
+    rerender(
+      <ConfigProvider
+        wave={{ disabled: true }}
+        button={{ autoInsertSpace: false }}
+      >
+        <AntdApp>
+          <UnbindPasswordModal
+            open={false}
+            title="解绑手机号"
+            unbind={unbind}
+            onClose={onClose}
+          />
+        </AntdApp>
+      </ConfigProvider>,
+    );
+    rerender(
+      <ConfigProvider
+        wave={{ disabled: true }}
+        button={{ autoInsertSpace: false }}
+      >
+        <AntdApp>
+          <UnbindPasswordModal
+            open
+            title="解绑手机号"
+            unbind={unbind}
+            onClose={onClose}
+          />
+        </AntdApp>
+      </ConfigProvider>,
+    );
+    expect(screen.getByLabelText("当前密码")).toHaveValue("");
+    expect(screen.queryByText("当前密码不对")).not.toBeInTheDocument();
   });
 
   it("密码正确时对话框关闭并刷新登录态（WEB-U72）", async () => {

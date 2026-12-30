@@ -47,16 +47,17 @@ export function UnbindPasswordModal({
     onClose();
   };
 
-  const toFormError = (error: unknown): string => {
+  const toFormError = (error: unknown): string | null => {
     if (!(error instanceof ApiError)) {
       return "请求没有成功";
     }
     // 接口对密码错误不带字段明细，按错误码对到 currentPassword 上
     if (error.code === "ACC_WRONG_CURRENT_PASSWORD") {
       form.setFields([{ name: "currentPassword", errors: [error.message] }]);
-      return "";
+      return null;
     }
-    return applyApiErrorToForm(form, error, FIELDS) ?? "请求没有成功";
+    // 明细都对上了字段（返回 null）就不落提示条（照 ChangePasswordForm）
+    return applyApiErrorToForm(form, error, FIELDS);
   };
 
   const { pending, submit } = useFormSubmit<{ currentPassword: string }>({

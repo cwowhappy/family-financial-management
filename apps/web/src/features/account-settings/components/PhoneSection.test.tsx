@@ -1,10 +1,11 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App as AntdApp, ConfigProvider } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
+import type { ReactElement } from "react";
 import type { UserResponse } from "@/lib/api/types.gen";
-import { bindPhone, sendPhoneCode } from "../api";
+import { bindPhone, sendPhoneCode, unbindPhone } from "../api";
 import { PhoneSection } from "./PhoneSection";
 
 // 路由的跳转换成替身：绑定成功后组件只刷新登录态，看替身有没有被调
@@ -20,19 +21,20 @@ vi.mock("../api", () => ({
   unbindPhone: vi.fn(),
 }));
 
-/**
- * 测试用的渲染：提示从 antd 的 App 上下文取，包上真正的提供者；
- * 关掉波纹动效（jsdom 没有伪元素的计算样式）和两字按钮自动加的空格。
- */
-function renderSection(ui: React.ReactElement) {
-  return render(
+/** 测试用的渲染壳：提示从 antd 的 App 上下文取，重渲染时也要带着同一层。 */
+function wrap(ui: ReactElement) {
+  return (
     <ConfigProvider
       wave={{ disabled: true }}
       button={{ autoInsertSpace: false }}
     >
       <AntdApp>{ui}</AntdApp>
-    </ConfigProvider>,
+    </ConfigProvider>
   );
+}
+
+function renderSection(ui: ReactElement) {
+  return render(wrap(ui));
 }
 
 /** 造一个用户，缺省是没绑手机号的 alice。 */
@@ -70,6 +72,7 @@ describe("手机号一项（WEB-U71、WEB-U77）", () => {
     });
     vi.mocked(sendPhoneCode).mockReset();
     vi.mocked(bindPhone).mockReset();
+    vi.mocked(unbindPhone).mockReset();
     replace.mockClear();
     refresh.mockClear();
   });
@@ -126,24 +129,181 @@ describe("手机号一项（WEB-U71、WEB-U77）", () => {
 
     // 刷新让页面拿到绑定后的用户，这里用重渲染模拟服务端交来的新属性
     rerender(
-      <ConfigProvider
-        wave={{ disabled: true }}
-        button={{ autoInsertSpace: false }}
-      >
-        <AntdApp>
-          <PhoneSection
-            user={aUser({
-              phone: "+8613900000002",
-              phoneBoundAt: "2026-12-30T10:00:00Z",
-            })}
-          />
-        </AntdApp>
-      </ConfigProvider>,
+      wrap(
+        <PhoneSection
+          user={aUser({
+            phone: "+8613900000002",
+            phoneBoundAt: "2026-12-30T10:00:00Z",
+          })}
+        />,
+      ),
     );
     expect(screen.getByText("已绑定")).toBeInTheDocument();
     // 接口返回 E.164，页面显示时去掉 +86（设计 4.2）
     expect(screen.getByText("13900000002")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "解绑" })).toBeInTheDocument();
+  });
+
+  it("绑定后再解绑：回到未绑定的形态，残留的三步表单和提示不留下（WEB-U69、WEB-U72）", async () => {
+    vi.mocked(sendPhoneCode).mockRejectedValue(
+      new ApiError("ACC_SMS_TOO_FREQUENT", "发送太频繁，请稍后再试"),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { rerender } = renderSection(<PhoneSection user={aUser()} />);
+
+    // 展开表单、发码失败，留下三步表单和一条提示
+    await revealAndSendCode(user);
+    await vi.waitFor(() => {
+      expect(
+        screen.getByText("发送太频繁，请稍后再试").closest(".ant-alert"),
+      ).toBeInTheDocument();
+    });
+
+    // 绑定成功：页面刷新后交来已绑定的用户
+    rerender(
+      wrap(
+        <PhoneSection
+          user={aUser({
+            phone: "+8613900000002",
+            phoneBoundAt: "2026-12-30T10:00:00Z",
+          })}
+        />,
+      ),
+    );
+    expect(screen.getByText("已绑定")).toBeInTheDocument();
+
+    // 解绑成功：页面刷新后交回未绑定的用户——不能把上一轮的三步表单
+    // （旧号码、验证码框、旧提示）留给解绑后的页面
+    rerender(wrap(<PhoneSection user={aUser()} />));
+    expect(screen.getByText("未绑定")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "绑定" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("手机号")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("验证码")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("发送太频繁，请稍后再试"),
+    ).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("倒计时到期后可以重发（重发钉住）", async () => {
+    vi.mocked(sendPhoneCode).mockResolvedValue(undefined);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderSection(<PhoneSection user={aUser()} />);
+
+    await revealAndSendCode(user);
+    await vi.waitFor(() => expect(sendPhoneCode).toHaveBeenCalledTimes(1));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    // 恢复可点后再点一次：重发的请求照发
+    await user.click(screen.getByRole("button", { name: "发送验证码" }));
+    await vi.waitFor(() => expect(sendPhoneCode).toHaveBeenCalledTimes(2));
+    expect(sendPhoneCode).toHaveBeenLastCalledWith({ phone: "13900000002" });
+  });
+
+  it("手机号格式不对不发请求，说明落在输入框下（与服务端同一句文案）", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderSection(<PhoneSection user={aUser()} />);
+
+    await user.click(screen.getByRole("button", { name: "绑定" }));
+    await user.type(screen.getByLabelText("手机号"), "1390000000");
+    await user.click(screen.getByRole("button", { name: "发送验证码" }));
+
+    await vi.waitFor(() => {
+      const detail = screen.getByText("请输入正确的手机号");
+      expect(detail.closest(".ant-form-item")).toContainElement(
+        screen.getByLabelText("手机号"),
+      );
+    });
+    expect(sendPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it("绑定提交返回 ACC_PHONE_ALREADY_BOUND 时提示条照旧，也刷新登录态", async () => {
+    vi.mocked(sendPhoneCode).mockResolvedValue(undefined);
+    vi.mocked(bindPhone).mockRejectedValue(
+      new ApiError("ACC_PHONE_ALREADY_BOUND", "已绑定手机号"),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderSection(<PhoneSection user={aUser()} />);
+
+    await revealAndSendCode(user);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    await user.type(screen.getByLabelText("验证码"), "123456");
+    await user.click(screen.getByRole("button", { name: "绑定" }));
+
+    // 服务端的数据已经变了（另一个会话刚绑上）：提示条照旧，登录态也刷新
+    await vi.waitFor(() => {
+      expect(
+        screen.getByText("已绑定手机号").closest(".ant-alert"),
+      ).toBeInTheDocument();
+    });
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("绑定提交开始就清掉上一次的提示条", async () => {
+    vi.mocked(sendPhoneCode).mockResolvedValue(undefined);
+    vi.mocked(bindPhone)
+      .mockRejectedValueOnce(
+        new ApiError("ACC_PHONE_TAKEN", "这个手机号已被其它账号绑定"),
+      )
+      .mockResolvedValueOnce(
+        aUser({
+          phone: "+8613900000002",
+          phoneBoundAt: "2026-12-30T10:00:00Z",
+        }),
+      );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderSection(<PhoneSection user={aUser()} />);
+
+    await revealAndSendCode(user);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    await user.type(screen.getByLabelText("验证码"), "123456");
+    await user.click(screen.getByRole("button", { name: "绑定" }));
+    await vi.waitFor(() => {
+      expect(
+        screen.getByText("这个手机号已被其它账号绑定").closest(".ant-alert"),
+      ).toBeInTheDocument();
+    });
+
+    // 改好重提：上一次的提示在提交开始就清掉，不再挂着
+    await user.click(screen.getByRole("button", { name: "绑定" }));
+    await vi.waitFor(() => {
+      expect(
+        screen.queryByText("这个手机号已被其它账号绑定"),
+      ).not.toBeInTheDocument();
+    });
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("解绑走的是解绑手机号的接口（父组件到对话框的接线）", async () => {
+    vi.mocked(unbindPhone).mockResolvedValue(aUser());
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderSection(
+      <PhoneSection
+        user={aUser({
+          phone: "+8613900000002",
+          phoneBoundAt: "2026-12-30T10:00:00Z",
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "解绑" }));
+    await user.type(screen.getByLabelText("当前密码"), "correct-horse-battery");
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "解绑" }),
+    );
+
+    await vi.waitFor(() => expect(unbindPhone).toHaveBeenCalledTimes(1));
+    expect(unbindPhone).toHaveBeenCalledWith({
+      currentPassword: "correct-horse-battery",
+    });
+    // 解绑成功后对话框关掉，登录态由共用的对话框刷新
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("发码返回 ACC_SMS_TOO_FREQUENT 时提示条显示接口的说明，手机号不用重填（WEB-U77）", async () => {
@@ -206,7 +366,7 @@ describe("手机号一项（WEB-U71、WEB-U77）", () => {
     expect(screen.getByLabelText("验证码")).toHaveValue("123456");
   });
 
-  it("发码返回 VALIDATION_FAILED 带 phone 明细时说明落在手机号输入框下（WEB-U77）", async () => {
+  it("发码返回 VALIDATION_FAILED 带 phone 明细时说明落在手机号输入框下，不多出提示条（WEB-U77）", async () => {
     vi.mocked(sendPhoneCode).mockRejectedValue(
       new ApiError("VALIDATION_FAILED", "提交的内容有不符合要求的地方", {
         details: [
@@ -230,6 +390,8 @@ describe("手机号一项（WEB-U71、WEB-U77）", () => {
         screen.getByLabelText("手机号"),
       );
       expect(detail.closest(".ant-alert")).not.toBeInTheDocument();
+      // 明细都落了框下就不该再有“请求没有成功”的提示条
+      expect(screen.queryByText("请求没有成功")).not.toBeInTheDocument();
     });
   });
 });
