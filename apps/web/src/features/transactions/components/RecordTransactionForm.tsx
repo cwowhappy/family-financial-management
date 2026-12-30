@@ -24,7 +24,7 @@ import type {
 import { todayInLedgerZone } from "@/lib/ledger-date";
 import { safeNextPath } from "@/lib/routing";
 import { recordTransaction } from "../api";
-import { newIdempotencyKey } from "../idempotency-key";
+import { IDEMPOTENCY_REUSE_NOTE, useIdempotencyKey } from "../idempotency-key";
 import {
   AccountSelect,
   amountRules,
@@ -110,8 +110,10 @@ export function RecordTransactionForm({
   const router = useRouter();
   const [form] = Form.useForm<TransactionFormValues>();
   const [formError, setFormError] = useState<string | null>(null);
-  // 幂等键：useState 的惰性初始化，组件挂载时生成一次
-  const [idempotencyKey] = useState(() => newIdempotencyKey());
+  // 提交撞上幂等键重用（409）时提示条多出的固定说明（F-002 遗留第 13 条）
+  const [reuseNote, setReuseNote] = useState(false);
+  // 幂等键：useIdempotencyKey 在组件挂载时生成一次，收到 409 时换新的
+  const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey();
   // 汇率的来源（F-005）：用户在输入框里改过之后是“手动”，自动带出的值不再
   // 覆盖它；日期、币种、账户变了才重新带出并回到“自动”
   const [rateEdited, setRateEdited] = useState(false);
@@ -236,6 +238,7 @@ export function RecordTransactionForm({
     // 只管发请求和成功之后的事（跳转、刷新）
     onSubmit: async (values) => {
       setFormError(null);
+      setReuseNote(false);
       // 金额原样作为字符串（设计 4.3）；备注空着就不传（照 TransactionForm）
       const note =
         values.note && values.note.trim() ? { note: values.note } : {};
@@ -281,9 +284,19 @@ export function RecordTransactionForm({
     onError: (error) => {
       if (!(error instanceof ApiError)) {
         setFormError("请求没有成功");
+        setReuseNote(false);
+        return;
+      }
+      // 409（键重用而内容不同）说明同一个键其实已经记下了一笔：换一个
+      // 新键，用户不用离开表单就能直接重交（F-002 遗留第 13 条）
+      if (error.code === "IDEMPOTENCY_KEY_REUSED") {
+        renewIdempotencyKey();
+        setFormError(error.message);
+        setReuseNote(true);
         return;
       }
       setFormError(applyApiErrorToForm(form, error, TRANSACTION_FIELDS));
+      setReuseNote(false);
     },
   });
 
@@ -298,6 +311,7 @@ export function RecordTransactionForm({
           type="error"
           showIcon
           title={formError}
+          description={reuseNote ? IDEMPOTENCY_REUSE_NOTE : undefined}
           className={styles.hint}
         />
       )}

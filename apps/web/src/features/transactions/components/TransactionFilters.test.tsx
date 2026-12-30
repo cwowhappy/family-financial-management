@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
@@ -75,6 +75,41 @@ function fieldMessages(label: string): string[] {
   return Array.from(
     item?.querySelectorAll(".ant-form-item-explain-error") ?? [],
   ).map((node) => node.textContent ?? "");
+}
+
+/**
+ * 清空一个日期控件：点控件里的清空按钮（`allowClear` 的图标，可访问名来自
+ * picker 缺省 locale 的 "Clear"——测试的 ConfigProvider 没配 locale 才是
+ * 这个名字，配了要跟着改；按角色取，不贴 antd 的内部结构）。按钮在控件被
+ * 聚焦/打开时才放开指针事件（样式上鼠标移入才可见），所以先点一下控件的
+ * 输入框再点它。
+ */
+async function clearDatePicker(user: UserEvent, label: string): Promise<void> {
+  await user.click(screen.getByLabelText(label));
+  const item = screen.getByLabelText(label).closest(".ant-form-item");
+  await user.click(
+    within(item as HTMLElement).getByRole("button", { name: "Clear" }),
+  );
+}
+
+/**
+ * 选一个日期：点开控件的面板，点面板里带这个日期 title 的单元格。jsdom 里
+ * CSS 动画不会结束：上一块面板还挂在 DOM 里（带着 ant-slide-up-leave 的
+ * 动画类），所以按“不在离开动画里”限定到刚打开的那块面板。
+ */
+async function selectDate(
+  user: UserEvent,
+  label: string,
+  date: string,
+): Promise<void> {
+  await user.click(screen.getByLabelText(label));
+  const cell = (await screen.findAllByTitle(date)).find(
+    (el) =>
+      !el
+        .closest(".ant-picker-dropdown")
+        ?.classList.contains("ant-slide-up-leave"),
+  );
+  await user.click(cell as HTMLElement);
 }
 
 describe("流水筛选栏（WEB-U21）", () => {
@@ -180,8 +215,8 @@ describe("流水筛选栏（WEB-U21）", () => {
       />,
     );
 
-    await user.clear(screen.getByLabelText("开始日期"));
-    await user.clear(screen.getByLabelText("结束日期"));
+    await clearDatePicker(user, "开始日期");
+    await clearDatePicker(user, "结束日期");
     await user.click(screen.getByRole("button", { name: "查询" }));
 
     // 不再变回本月：地址写 range=all，不带 from、to（没有别的条件时就是它）
@@ -202,8 +237,8 @@ describe("流水筛选栏（WEB-U21）", () => {
     );
 
     await user.type(screen.getByLabelText("关键词"), "午饭");
-    await user.clear(screen.getByLabelText("开始日期"));
-    await user.clear(screen.getByLabelText("结束日期"));
+    await clearDatePicker(user, "开始日期");
+    await clearDatePicker(user, "结束日期");
     await user.click(screen.getByRole("button", { name: "查询" }));
 
     // 用例预期格里的组合形态（顺序也钉住：q 在 range=all 之前）
@@ -224,7 +259,7 @@ describe("流水筛选栏（WEB-U21）", () => {
       />,
     );
 
-    await user.clear(screen.getByLabelText("结束日期"));
+    await clearDatePicker(user, "结束日期");
     await user.click(screen.getByRole("button", { name: "查询" }));
 
     expect(push).toHaveBeenCalledTimes(1);
@@ -378,24 +413,116 @@ describe("流水筛选栏的布局（评审 A）", () => {
   });
 });
 
-describe("流水筛选栏提交前的两处防御（评审 F）", () => {
+describe("流水筛选栏的日期控件（WEB-U78，决策 16）", () => {
   beforeEach(() => {
     push.mockClear();
   });
 
-  it("日期格式不对时在输入框下提示，不跳转", async () => {
-    const user = userEvent.setup();
-    renderBareFilters();
+  it("带着 from=2027-01-10&to=2027-01-20 进来两个控件显示那两天（WEB-U78 ①）", () => {
+    renderFilters(
+      <TransactionFilters
+        search={readSearch(
+          { from: "2027-01-10", to: "2027-01-20" },
+          "2027-01-01",
+        )}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
 
-    await user.type(screen.getByLabelText("开始日期"), "2027/01/01");
+    expect(screen.getByLabelText("开始日期")).toHaveValue("2027-01-10");
+    expect(screen.getByLabelText("结束日期")).toHaveValue("2027-01-20");
+  });
+
+  it("选日期后点“查询”：地址带新的 from、to（YYYY-MM-DD），没有 range、page（WEB-U78 ②）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch(
+          { from: "2027-01-10", to: "2027-01-20" },
+          "2027-01-01",
+        )}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    // jsdom 里稳定的选法：点开控件的面板，点面板里的日期单元格
+    await selectDate(user, "开始日期", "2027-01-15");
+    await selectDate(user, "结束日期", "2027-01-25");
     await user.click(screen.getByRole("button", { name: "查询" }));
 
-    await waitFor(() =>
-      expect(fieldMessages("开始日期")).toEqual([
-        "开始日期的格式是 YYYY-MM-DD",
-      ]),
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(
+      "/transactions?from=2027-01-15&to=2027-01-25",
     );
-    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("两个控件都清空、没勾“全部日期”，点“查询”：地址写 range=all、勾打上（WEB-U78 ③的 F3-U03 逻辑）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch(
+          { from: "2027-01-10", to: "2027-01-20" },
+          "2027-01-01",
+        )}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await clearDatePicker(user, "开始日期");
+    await clearDatePicker(user, "结束日期");
+    await user.click(screen.getByRole("button", { name: "查询" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/transactions?range=all");
+    expect(screen.getByLabelText("全部日期")).toBeChecked();
+  });
+
+  it("勾“全部日期”后两个控件禁用（WEB-U78 ④）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch(
+          { from: "2027-01-10", to: "2027-01-20" },
+          "2027-01-01",
+        )}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    await user.click(screen.getByLabelText("全部日期"));
+
+    expect(screen.getByLabelText("开始日期")).toBeDisabled();
+    expect(screen.getByLabelText("结束日期")).toBeDisabled();
+  });
+
+  it("带着 from=abc 进来控件显示为空，提交按没选（解析不出按空处理）（WEB-U78 ⑤）", async () => {
+    const user = userEvent.setup();
+    renderFilters(
+      <TransactionFilters
+        search={readSearch({ from: "abc" }, "2027-01-01")}
+        categories={[]}
+        accounts={[]}
+      />,
+    );
+
+    expect(screen.getByLabelText("开始日期")).toHaveValue("");
+    expect(screen.getByLabelText("结束日期")).toHaveValue("");
+
+    // 提交按没选：两个控件都空、没勾“全部日期”，视同勾了（F3-U03）；
+    // 地址栏参数照 readSearch 的现有读法由服务端处理，前端不新增格式校验
+    await user.click(screen.getByRole("button", { name: "查询" }));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/transactions?range=all");
+  });
+});
+
+describe("流水筛选栏提交前的防御（评审 F）", () => {
+  beforeEach(() => {
+    push.mockClear();
   });
 
   it("关键词带首尾空白时提交的地址里是去掉空白的值；只有空白时地址里没有 q", async () => {

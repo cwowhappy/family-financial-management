@@ -10,7 +10,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import type {
   CategoryListResponse,
@@ -55,7 +55,15 @@ export function CategoryManageList({
   const renderRow = (entry: { category: CategoryResponse; depth: number }) => {
     const { category, depth } = entry;
     return (
-      <Flex align="center" justify="space-between" gap={16}>
+      // 行根带 listitem 的语义、以分类名为可访问名（F-004 遗留第 17 条，
+      // 同 HiddenCategories）
+      <Flex
+        align="center"
+        justify="space-between"
+        gap={16}
+        role="listitem"
+        aria-label={category.name}
+      >
         <Flex align="center" gap={8}>
           {categoryIcon(category.icon)}
           <span>{indentLabel(depth, category.name)}</span>
@@ -67,12 +75,12 @@ export function CategoryManageList({
               {actionError.message}
             </Typography.Text>
           )}
-          <Link href={`/settings/categories/${category.id}/edit`}>
-            <Button>编辑</Button>
-          </Link>
-          <Link href={`/settings/categories/${category.id}/merge`}>
-            <Button>合并</Button>
-          </Link>
+          <AppLinkButton href={`/settings/categories/${category.id}/edit`}>
+            编辑
+          </AppLinkButton>
+          <AppLinkButton href={`/settings/categories/${category.id}/merge`}>
+            合并
+          </AppLinkButton>
           <Popconfirm
             title="确定隐藏这个分类吗？"
             okText="确认隐藏"
@@ -106,9 +114,9 @@ export function CategoryManageList({
     <Card
       title="分类管理"
       extra={
-        <Link href="/settings/categories/new">
-          <Button type="primary">新增分类</Button>
-        </Link>
+        <AppLinkButton href="/settings/categories/new" type="primary">
+          新增分类
+        </AppLinkButton>
       }
     >
       <Flex vertical gap={16}>
@@ -123,7 +131,10 @@ export function CategoryManageList({
             return (
               <section key={group.type}>
                 <Typography.Title level={5}>{group.title}</Typography.Title>
+                {/* 行的根带 listitem（见 renderRow），容器带 list 的语义
+                    （Listy 把多余的属性透传到根节点） */}
                 <Listy
+                  role="list"
                   items={rows}
                   rowKey={(row) => row.category.id}
                   virtual={false}

@@ -42,6 +42,11 @@ export type AccountTotals = {
     unconvertedAccountNames: Array<string>;
 };
 
+export type BindPhoneRequest = {
+    code: string;
+    phone: string;
+};
+
 export type CategoryDefaults = {
     accountId: string | null;
     categoryId: string | null;
@@ -128,6 +133,19 @@ export type DissolveFamilyResponse = unknown;
 
 export type EmptyResponse = unknown;
 
+export type ErrorDetail = {
+    code: string;
+    field: string;
+    message: string;
+};
+
+export type ErrorResponse = {
+    code: string;
+    details: Array<ErrorDetail>;
+    message: string;
+    requestId: string;
+};
+
 export type ExchangeRateResponse = {
     basis: 'ON_DATE' | 'LATEST' | 'NONE';
     rate: string | null;
@@ -188,6 +206,10 @@ export type InvitationResponse = {
     expiresAt: string;
     id: string;
     status: 'ACTIVE' | 'USED' | 'INVALID';
+};
+
+export type LatestCodeResponse = {
+    code: string;
 };
 
 export type LedgerListResponse = {
@@ -269,6 +291,23 @@ export type NewMemberProfileRequest = {
     relationship?: 'SELF' | 'SPOUSE' | 'CHILD' | 'PARENT' | 'SIBLING' | 'OTHER';
 };
 
+export type PasswordResetCodeRequest = {
+    username: string;
+};
+
+export type PasswordResetCodeResponse = {
+    /**
+     * 验证码将发往的手机号的掩码（前 3 后 4）；用户名不存在、格式不合法或没绑定时是 null
+     */
+    phoneMasked: string | null;
+};
+
+export type PasswordResetSubmitRequest = {
+    code: string;
+    newPassword: string;
+    username: string;
+};
+
 export type RecordTransactionRequest = {
     accountId?: string;
     amount: string;
@@ -297,6 +336,10 @@ export type RegisterRequest = {
 
 export type SelectCurrentLedgerRequest = {
     ledgerId: string;
+};
+
+export type SendPhoneCodeRequest = {
+    phone: string;
 };
 
 export type SessionListResponse = {
@@ -406,6 +449,10 @@ export type TransferDefaults = {
     accountId: string | null;
 };
 
+export type UnbindByPasswordRequest = {
+    currentPassword: string;
+};
+
 export type UpdateAccountRequest = {
     creditLimit?: string;
     currency: string;
@@ -442,7 +489,17 @@ export type UserResponse = {
     id: string;
     mustChangePassword: boolean;
     nickname: string;
+    phone: string | null;
+    phoneBoundAt: string | null;
     username: string;
+    wechatBound: boolean;
+};
+
+export type WechatAuthorizationResponse = {
+    /**
+     * 发起授权要跳转的地址
+     */
+    authorizationUrl: string;
 };
 
 export type LoginData = {
@@ -451,6 +508,15 @@ export type LoginData = {
     query?: never;
     url: '/api/v1/auth/login';
 };
+
+export type LoginErrors = {
+    /**
+     * VALIDATION_FAILED（username、password 的 NOT_BLANK）、ACC_INVALID_CREDENTIALS、ACC_ACCOUNT_LOCKED
+     */
+    422: ErrorResponse;
+};
+
+export type LoginError = LoginErrors[keyof LoginErrors];
 
 export type LoginResponses = {
     /**
@@ -477,12 +543,79 @@ export type LogoutResponses = {
 
 export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
 
+export type SubmitData = {
+    body: PasswordResetSubmitRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/password-reset';
+};
+
+export type SubmitErrors = {
+    /**
+     * VALIDATION_FAILED（username、code 的 NOT_BLANK，code 的格式，newPassword 的 NOT_BLANK 与宽松上限）、ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME、ACC_VERIFICATION_CODE_INVALID、ACC_VERIFICATION_CODE_REVOKED
+     */
+    422: ErrorResponse;
+    /**
+     * 按客户端地址每分钟限流（设计 5.6 节）
+     */
+    429: ErrorResponse;
+};
+
+export type SubmitError = SubmitErrors[keyof SubmitErrors];
+
+export type SubmitResponses = {
+    /**
+     * OK
+     */
+    200: EmptyResponse;
+};
+
+export type SubmitResponse = SubmitResponses[keyof SubmitResponses];
+
+export type SendCodeData = {
+    body: PasswordResetCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/password-reset/code';
+};
+
+export type SendCodeErrors = {
+    /**
+     * ACC_SMS_TOO_FREQUENT、ACC_SMS_DAILY_LIMIT_REACHED、ACC_SMS_SEND_FAILED
+     */
+    422: ErrorResponse;
+    /**
+     * 按客户端地址每分钟限流（设计 5.6 节）
+     */
+    429: ErrorResponse;
+};
+
+export type SendCodeError = SendCodeErrors[keyof SendCodeErrors];
+
+export type SendCodeResponses = {
+    /**
+     * OK
+     */
+    200: PasswordResetCodeResponse;
+};
+
+export type SendCodeResponse = SendCodeResponses[keyof SendCodeResponses];
+
 export type RegisterData = {
     body: RegisterRequest;
     path?: never;
     query?: never;
     url: '/api/v1/auth/register';
 };
+
+export type RegisterErrors = {
+    /**
+     * VALIDATION_FAILED（各字段的必填、格式与宽松上限）、ACC_INVITE_CODE_INVALID、ACC_USERNAME_TAKEN、ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME
+     */
+    422: ErrorResponse;
+};
+
+export type RegisterError = RegisterErrors[keyof RegisterErrors];
 
 export type RegisterResponses = {
     /**
@@ -526,6 +659,16 @@ export type RevokeResponses = {
 };
 
 export type RevokeResponse = RevokeResponses[keyof RevokeResponses];
+
+export type WechatCallbackData = {
+    body?: never;
+    path?: never;
+    query?: {
+        code?: string;
+        state?: string;
+    };
+    url: '/api/v1/auth/wechat/callback';
+};
 
 export type ListCurrenciesData = {
     body?: never;
@@ -1384,6 +1527,33 @@ export type UpdateTransactionResponses = {
 
 export type UpdateTransactionResponse = UpdateTransactionResponses[keyof UpdateTransactionResponses];
 
+export type LatestCodeData = {
+    body?: never;
+    path?: never;
+    query: {
+        phone: string;
+    };
+    url: '/api/v1/test/sms/latest-code';
+};
+
+export type LatestCodeErrors = {
+    /**
+     * VALIDATION_FAILED（phone 的 NOT_BLANK、INVALID_FORMAT）
+     */
+    422: ErrorResponse;
+};
+
+export type LatestCodeError = LatestCodeErrors[keyof LatestCodeErrors];
+
+export type LatestCodeResponses = {
+    /**
+     * OK
+     */
+    200: LatestCodeResponse;
+};
+
+export type LatestCodeResponse2 = LatestCodeResponses[keyof LatestCodeResponses];
+
 export type MeData = {
     body?: never;
     path?: never;
@@ -1423,6 +1593,15 @@ export type ChangePasswordData = {
     url: '/api/v1/users/me/password';
 };
 
+export type ChangePasswordErrors = {
+    /**
+     * VALIDATION_FAILED（currentPassword、newPassword 的 NOT_BLANK 与宽松上限）、ACC_WRONG_CURRENT_PASSWORD、ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME
+     */
+    422: ErrorResponse;
+};
+
+export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
+
 export type ChangePasswordResponses = {
     /**
      * OK
@@ -1431,3 +1610,148 @@ export type ChangePasswordResponses = {
 };
 
 export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
+export type BindPhoneData = {
+    body: BindPhoneRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/phone';
+};
+
+export type BindPhoneErrors = {
+    /**
+     * VALIDATION_FAILED（phone、code 的 NOT_BLANK、INVALID_FORMAT）、ACC_VERIFICATION_CODE_INVALID、ACC_VERIFICATION_CODE_REVOKED、ACC_PHONE_ALREADY_BOUND、ACC_PHONE_TAKEN
+     */
+    422: ErrorResponse;
+    /**
+     * 按用户每分钟限流（设计 5.6 节）
+     */
+    429: ErrorResponse;
+};
+
+export type BindPhoneError = BindPhoneErrors[keyof BindPhoneErrors];
+
+export type BindPhoneResponses = {
+    /**
+     * OK
+     */
+    200: UserResponse;
+};
+
+export type BindPhoneResponse = BindPhoneResponses[keyof BindPhoneResponses];
+
+export type SendPhoneCodeData = {
+    body: SendPhoneCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/phone/code';
+};
+
+export type SendPhoneCodeErrors = {
+    /**
+     * VALIDATION_FAILED（phone 的 NOT_BLANK、INVALID_FORMAT）、ACC_PHONE_ALREADY_BOUND、ACC_PHONE_TAKEN、ACC_SMS_TOO_FREQUENT、ACC_SMS_DAILY_LIMIT_REACHED、ACC_SMS_SEND_FAILED
+     */
+    422: ErrorResponse;
+    /**
+     * 按用户每分钟限流（设计 5.6 节）
+     */
+    429: ErrorResponse;
+};
+
+export type SendPhoneCodeError = SendPhoneCodeErrors[keyof SendPhoneCodeErrors];
+
+export type SendPhoneCodeResponses = {
+    /**
+     * OK
+     */
+    200: EmptyResponse;
+};
+
+export type SendPhoneCodeResponse = SendPhoneCodeResponses[keyof SendPhoneCodeResponses];
+
+export type UnbindPhoneData = {
+    body: UnbindByPasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/phone/unbind';
+};
+
+export type UnbindPhoneErrors = {
+    /**
+     * VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、ACC_PHONE_NOT_BOUND
+     */
+    422: ErrorResponse;
+    /**
+     * 按用户每分钟限流（设计 5.6 节）
+     */
+    429: ErrorResponse;
+};
+
+export type UnbindPhoneError = UnbindPhoneErrors[keyof UnbindPhoneErrors];
+
+export type UnbindPhoneResponses = {
+    /**
+     * OK
+     */
+    200: UserResponse;
+};
+
+export type UnbindPhoneResponse = UnbindPhoneResponses[keyof UnbindPhoneResponses];
+
+export type StartWechatBindingData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/wechat/authorizations';
+};
+
+export type StartWechatBindingErrors = {
+    /**
+     * ACC_WECHAT_ALREADY_BOUND（已绑定微信的账号再发起授权）
+     */
+    422: ErrorResponse;
+    /**
+     * 按用户每分钟限流（设计 5.6 节）
+     */
+    429: ErrorResponse;
+};
+
+export type StartWechatBindingError = StartWechatBindingErrors[keyof StartWechatBindingErrors];
+
+export type StartWechatBindingResponses = {
+    /**
+     * OK
+     */
+    200: WechatAuthorizationResponse;
+};
+
+export type StartWechatBindingResponse = StartWechatBindingResponses[keyof StartWechatBindingResponses];
+
+export type UnbindWechatData = {
+    body: UnbindByPasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/wechat/unbind';
+};
+
+export type UnbindWechatErrors = {
+    /**
+     * VALIDATION_FAILED（currentPassword 的 NOT_BLANK、宽松上限）、ACC_WRONG_CURRENT_PASSWORD、ACC_WECHAT_NOT_BOUND
+     */
+    422: ErrorResponse;
+    /**
+     * 按用户每分钟限流（设计 5.6 节）
+     */
+    429: ErrorResponse;
+};
+
+export type UnbindWechatError = UnbindWechatErrors[keyof UnbindWechatErrors];
+
+export type UnbindWechatResponses = {
+    /**
+     * OK
+     */
+    200: UserResponse;
+};
+
+export type UnbindWechatResponse = UnbindWechatResponses[keyof UnbindWechatResponses];

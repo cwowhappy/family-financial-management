@@ -1,12 +1,7 @@
 import type { ReactElement } from "react";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { flushMacrotask } from "@/lib/test-utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
@@ -419,11 +414,7 @@ describe("账户表单（WEB-U13、WEB-U14、WEB-U15、WEB-U16、WEB-U19、WEB-U
     expect(formElement).not.toBeNull();
     fireEvent.submit(formElement as HTMLFormElement);
     // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await flushMacrotask();
     expect(createAccount).toHaveBeenCalledTimes(1);
 
     resolveSubmit(anAccount());

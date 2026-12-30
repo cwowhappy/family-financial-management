@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.github.cwowhappy.familyfinance.shared.domain.exception.ErrorDetail;
 import io.github.cwowhappy.familyfinance.support.AbstractIntegrationTest;
 import io.github.cwowhappy.familyfinance.support.IntegrationTest;
+import io.github.cwowhappy.familyfinance.support.TestAccounts;
+import io.github.cwowhappy.familyfinance.support.TestNames;
+import io.github.cwowhappy.familyfinance.support.TestRequests;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,7 +24,8 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 接口的集成测试：把服务真正启动起来，验证公开的路径、默认拒绝、错误的统一格式（接口设计第 5 章、安全设计 4.2 节）。
  *
- * <p>M0 还没有登录，所以“放行之后”的用例由 {@link TestEndpointsSecurity} 放行的测试接口来验证。
+ * <p>“放行之后”的用例由 {@link TestEndpointsSecurity} 放行的测试接口来验证（它只放行 {@code TestControllers} 自己的五个路径；主代码里
+ * {@code /api/v1/test/} 开头的接口照主过滤链处理，要登录）。
  */
 @IntegrationTest
 class ApiEndpointsIntegrationTest extends AbstractIntegrationTest {
@@ -32,6 +36,8 @@ class ApiEndpointsIntegrationTest extends AbstractIntegrationTest {
   private int port;
 
   @Autowired private ObjectMapper objectMapper;
+
+  @Autowired private TestAccounts testAccounts;
 
   private final HttpClient client = HttpClient.newHttpClient();
 
@@ -71,7 +77,12 @@ class ApiEndpointsIntegrationTest extends AbstractIntegrationTest {
   @Test
   @DisplayName("地址不存在：404")
   void unknownPathGets404() throws Exception {
-    assertError(get("/api/v1/test/no-such-path"), 404, "NOT_FOUND");
+    // TestEndpointsSecurity 只放行测试夹具的五个路径（主代码里 /api/v1/test/ 开头的接口照主过滤链处理），
+    // 未登录的未知地址先被认证拦下；带着会话才能走到分发器、落 404
+    TestRequests requests = new TestRequests(port, objectMapper);
+    TestAccounts.TestAccount account = testAccounts.create("api" + TestNames.randomSuffix());
+    assertError(
+        requests.getWithCookie("/api/v1/test/no-such-path", account.token()), 404, "NOT_FOUND");
   }
 
   @Test

@@ -100,7 +100,7 @@ public class TransactionController {
    * @param amountMin 原币金额区间的起点，闭区间，可空
    * @param amountMax 原币金额区间的终点，闭区间，可空
    * @param principal 本金往来：{@code true} 只看是，{@code false} 只看不是，可空是全部
-   * @param page 第几页，从 1 起
+   * @param page 第几页，从 1 起，最大 10000（服务端上限，F-003 遗留 6：防超大页码的无意义扫库）
    * @param pageSize 每页几条，默认 20，最大 100
    * @return 一页交易、总数和两个合计
    */
@@ -121,7 +121,7 @@ public class TransactionController {
       @RequestParam(required = false) BigDecimal amountMin,
       @RequestParam(required = false) BigDecimal amountMax,
       @RequestParam(required = false) Boolean principal,
-      @RequestParam(defaultValue = "1") @Min(1) int page,
+      @RequestParam(defaultValue = "1") @Min(1) @Max(10000) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize) {
     TransactionFilter filter =
         TransactionFilter.of(

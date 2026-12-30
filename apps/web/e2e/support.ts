@@ -1,4 +1,9 @@
-import { request, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  request,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -6,7 +11,7 @@ import path from "node:path";
 /**
  * 端到端测试的公共辅助（测试规范 4.3）：注册和登录优先走页面上的表单，
  * 断言用户能看到的结果。注册和登录有限流（设计 5.2）：登录每分钟 20 次，
- * 注册缺省每分钟 5 次，跑端到端的环境把它调到每分钟 40 次
+ * 注册缺省每分钟 5 次，跑端到端的环境把它调到每分钟 45 次
  * （APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE）。账号的来源有两种：
  * F-001 的账号只在 globalSetup 里注册（见 global-setup.ts：共用账号每次
  * 运行注册，接口用的账号只在经反向代理的整套环境上注册）；F-002 的四条
@@ -220,4 +225,72 @@ export async function createAccountThroughApi(
     throw new Error(`用接口建资金账户没有成功：${response.status()} ${body}`);
   }
   return (await response.json()) as { id: string };
+}
+
+/**
+ * 端到端的界面定位辅助（F-002 遗留第 14 条、F-003 遗留第 17 条、F-004
+ * 遗留第 17 条）：都按角色和可访问名取元素，不贴 antd 的内部结构——
+ * 内部的类名升级时会一起碎。
+ */
+
+/**
+ * 按可访问名选一个下拉的选项：Select 的输入框和 `Form.Item` 的 label 关联
+ * 着（label 是可访问名）；点开输入框，读它的 `aria-controls` 拿到选项列表
+ * 的 id（打开时才有），在那块列表里按可访问名点选项。`exact` 和
+ * `getByRole` 的 `name` 的 exact 一样，传原调用处核对过的值。
+ */
+export async function selectOption(
+  page: Page,
+  label: string,
+  option: string,
+  { exact = false }: { exact?: boolean } = {},
+): Promise<void> {
+  const list = await openDropdown(page, label);
+  await list.getByRole("option", { name: option, exact }).click();
+}
+
+/**
+ * 多选的变体：逐个点选项（多选点完不收起），最后按 Escape 收起——和
+ * 现有用例收起下拉的方式一致。
+ */
+export async function selectMultiOptions(
+  page: Page,
+  label: string,
+  options: Array<{ name: string; exact?: boolean }>,
+): Promise<void> {
+  const list = await openDropdown(page, label);
+  for (const { name, exact } of options) {
+    await list.getByRole("option", { name, exact }).click();
+  }
+  await page.keyboard.press("Escape");
+}
+
+/** 打开按可访问名找到的下拉，返回选项所在的列表。 */
+async function openDropdown(page: Page, label: string): Promise<Locator> {
+  const combobox = page.getByRole("combobox", { name: label });
+  await combobox.click();
+  const listId = await combobox.getAttribute("aria-controls");
+  if (listId === null) {
+    throw new Error(`下拉“${label}”打开后没有 aria-controls，选不了选项`);
+  }
+  return page.locator(`#${listId}`);
+}
+
+/**
+ * 点 antd 的按钮形态单选（`RadioGroup` 的 `optionType="button"`）：原生
+ * input 是 0 尺寸、`pointer-events: none`，直接 `check()` 过不了可操作性
+ * 检查；点包着它的 label（HTML 语义的关联——input 的可访问名就来自它，
+ * 不是 antd 的内部结构）。
+ */
+export function radioOption(page: Page, name: string): Locator {
+  return page.getByRole("radio", { name }).locator("xpath=ancestor::label");
+}
+
+/**
+ * 列表里按名称找的一行：行的根在产品代码里带 `listitem` 的语义和以名称
+ * 为可访问名（F-004 遗留第 17 条），按角色和可访问名取，`name` 精确匹配。
+ * 行级的断言（余额、动作按钮）都圈在返回的这一行里做。
+ */
+export function listRow(scope: Locator | Page, name: string): Locator {
+  return scope.getByRole("listitem", { name, exact: true });
 }

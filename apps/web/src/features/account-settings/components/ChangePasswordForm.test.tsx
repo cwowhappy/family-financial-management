@@ -37,6 +37,9 @@ function aUser(): UserResponse {
     nickname: "爱丽丝",
     mustChangePassword: false,
     createdAt: "2026-12-27T08:00:00Z",
+    phone: null,
+    phoneBoundAt: null,
+    wechatBound: false,
   };
 }
 
@@ -128,21 +131,5 @@ describe("修改密码表单（WEB-U12、WEB-U13）", () => {
     );
     expect(mismatchError.closest(".ant-alert")).not.toBeInTheDocument();
     expect(changePassword).not.toHaveBeenCalled();
-  });
-
-  // Task 19 的设置页用这个扩展点：成功后留在本页，由调用方提示结果
-  it("传入成功回调时不跳转，清空表单，改由调用方处理成功的结果", async () => {
-    const onSuccess = vi.fn();
-    vi.mocked(changePassword).mockResolvedValue(aUser());
-    renderForm(<ChangePasswordForm next="/" onSuccess={onSuccess} />);
-    await fillAndSubmit(userEvent.setup());
-
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(replace).not.toHaveBeenCalled();
-    expect(refresh).not.toHaveBeenCalled();
-    // 成功后清空表单：旧密码和新密码不留在页面上（Task 19 评审轻微 1）
-    expect(screen.getByLabelText("当前密码")).toHaveValue("");
-    expect(screen.getByLabelText("新密码")).toHaveValue("");
-    expect(screen.getByLabelText("确认密码")).toHaveValue("");
   });
 });

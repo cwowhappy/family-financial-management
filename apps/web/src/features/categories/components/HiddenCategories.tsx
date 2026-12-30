@@ -9,7 +9,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import type { CategoryResponse } from "@/lib/api/types.gen";
 import { useItemAction } from "@/lib/use-item-action";
@@ -32,12 +32,23 @@ export function HiddenCategories({ items }: { items: CategoryResponse[] }) {
           key: "hidden",
           label: `已隐藏（${items.length}）`,
           children: (
+            // 行的根带 listitem（见 itemRender），容器带 list 的语义
+            // （同 CategoryManageList）
             <Listy
+              role="list"
               items={items}
               rowKey="id"
               virtual={false}
               itemRender={(category) => (
-                <Flex align="center" justify="space-between" gap={16}>
+                // 行根带 listitem 的语义、以分类名为可访问名（F-004 遗留
+                // 第 17 条，同 MemberList）
+                <Flex
+                  align="center"
+                  justify="space-between"
+                  gap={16}
+                  role="listitem"
+                  aria-label={category.name}
+                >
                   <Flex align="center" gap={8}>
                     {categoryIcon(category.icon)}
                     <span>{category.name}</span>
@@ -63,12 +74,16 @@ export function HiddenCategories({ items }: { items: CategoryResponse[] }) {
                         取消隐藏
                       </Button>
                     </Popconfirm>
-                    <Link href={`/settings/categories/${category.id}/edit`}>
-                      <Button>编辑</Button>
-                    </Link>
-                    <Link href={`/settings/categories/${category.id}/merge`}>
-                      <Button>合并</Button>
-                    </Link>
+                    <AppLinkButton
+                      href={`/settings/categories/${category.id}/edit`}
+                    >
+                      编辑
+                    </AppLinkButton>
+                    <AppLinkButton
+                      href={`/settings/categories/${category.id}/merge`}
+                    >
+                      合并
+                    </AppLinkButton>
                   </Flex>
                 </Flex>
               )}

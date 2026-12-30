@@ -97,8 +97,9 @@ class SessionAuthenticationIntegrationTest extends AbstractIntegrationTest {
 
     assertThat(response.statusCode()).isEqualTo(401);
     assertThat(response.body()).contains("\"code\":\"UNAUTHORIZED\"");
-    // 日志里有一条 warn，但任何一条日志的内容里都没有令牌（CLAUDE.md：令牌不进日志）
-    assertThat(logs).anyMatch(event -> event.getLevel() == Level.WARN);
+    // 未登录的告警已降为不带异常对象、不带堆栈的 DEBUG（F-002 遗留 15：未登录探活是常态路径），
+    // 畸形令牌是常态输入，这条流程里不再有告警；任何一条日志的内容里都没有令牌（CLAUDE.md：令牌不进日志）
+    assertThat(logs).noneMatch(event -> event.getLevel() == Level.WARN);
     if (!token.isEmpty()) {
       assertThat(logs).allSatisfy(event -> assertThat(textOf(event)).doesNotContain(token));
     }

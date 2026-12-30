@@ -1,12 +1,7 @@
 import type { ComponentProps, ReactElement } from "react";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { flushMacrotask } from "@/lib/test-utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { anAccount } from "@/features/accounts/test-fixtures";
@@ -23,6 +18,7 @@ import type {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { decimalsOf } from "../../currency/api";
 import { recordTransaction } from "../api";
+import { IDEMPOTENCY_REUSE_NOTE } from "../idempotency-key";
 import { aCategory, aTransaction } from "../test-fixtures";
 import { RecordTransactionForm } from "./RecordTransactionForm";
 
@@ -555,6 +551,38 @@ describe("记一笔表单的提交（WEB-U07、WEB-U08、WEB-U19）", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("接口返回 409（幂等键重用）时提示条给出说明并生成新键，直接重交能成功（F-002 遗留第 13 条）", async () => {
+    const user = userEvent.setup();
+    vi.mocked(recordTransaction)
+      .mockRejectedValueOnce(
+        new ApiError(
+          "IDEMPOTENCY_KEY_REUSED",
+          "这个请求之前提交过，内容不一样",
+        ),
+      )
+      .mockResolvedValueOnce(aTransaction());
+    renderForm(theForm());
+
+    await fillValidExpenseAndSubmit(user);
+
+    // 提示条是接口的说明加上固定的解释（409 只在同一个键已经记下之后出现）
+    const message = await screen.findByText("这个请求之前提交过，内容不一样");
+    expect(message.closest(".ant-alert")).toBeInTheDocument();
+    expect(screen.getByText(IDEMPOTENCY_REUSE_NOTE)).toBeInTheDocument();
+
+    // 直接重交：第二次带的是新键，接口的其它参数不变
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    const [firstLedgerId, firstBody, firstKey] =
+      vi.mocked(recordTransaction).mock.calls[0];
+    const [secondLedgerId, secondBody, secondKey] =
+      vi.mocked(recordTransaction).mock.calls[1];
+    expect(secondKey).toMatch(UUID_PATTERN);
+    expect(secondKey).not.toBe(firstKey);
+    expect(secondLedgerId).toBe(firstLedgerId);
+    expect(secondBody).toEqual(firstBody);
+  });
+
   it("成功后回到首页并重新取数（WEB-U08）", async () => {
     const user = userEvent.setup();
     vi.mocked(recordTransaction).mockResolvedValue(aTransaction());
@@ -631,11 +659,7 @@ describe("记一笔表单的提交（WEB-U07、WEB-U08、WEB-U19）", () => {
     expect(formElement).not.toBeNull();
     fireEvent.submit(formElement as HTMLFormElement);
     // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await flushMacrotask();
     expect(recordTransaction).toHaveBeenCalledTimes(1);
 
     resolveSubmit(aTransaction());

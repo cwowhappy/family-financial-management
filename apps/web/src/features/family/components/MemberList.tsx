@@ -1,7 +1,10 @@
 "use client";
 
 import { Button, Flex, Listy, Popconfirm, Typography } from "antd";
-import { formatDateTime } from "@/features/account-settings/format-time";
+import {
+  FormattedDateTime,
+  formatDateTime,
+} from "@/features/account-settings/format-time";
 import type { MembershipResponse } from "@/lib/api/types.gen";
 import { useItemAction } from "@/lib/use-item-action";
 import { removeMember } from "../api";
@@ -31,12 +34,24 @@ export function MemberList({
   const { pendingId, actionError, run } = useItemAction();
 
   return (
+    // 行的根带 listitem（见 itemRender），容器带 list 的语义
+    // （Listy 把多余的属性透传到根节点）
     <Listy
+      role="list"
       items={memberships}
       rowKey="id"
       virtual={false}
       itemRender={(membership) => (
-        <Flex align="center" justify="space-between" gap={16}>
+        // 行根带 listitem 的语义、以昵称为可访问名：Listy 的行容器是普通
+        // div、没有列表语义，端到端按角色和名称找行都要这一层（F-004 遗留
+        // 第 17 条；档案的姓名可能和别人的昵称相同，用昵称区分行）
+        <Flex
+          align="center"
+          justify="space-between"
+          gap={16}
+          role="listitem"
+          aria-label={membership.nickname}
+        >
           <Flex align="center" gap={12}>
             <Typography.Text strong>
               {membership.profile?.name ?? membership.nickname}
@@ -48,7 +63,11 @@ export function MemberList({
               {ROLE_LABELS[membership.role] ?? membership.role}
             </Typography.Text>
             <Typography.Text type="secondary">
-              {`加入于 ${formatDateTime(membership.joinedAt)}`}
+              {`加入于 `}
+              <FormattedDateTime
+                iso={membership.joinedAt}
+                format={formatDateTime}
+              />
             </Typography.Text>
           </Flex>
           <Flex align="center" gap={8}>

@@ -167,6 +167,8 @@ describe("账户管理（WEB-U17）", () => {
 
     // 已归档的一栏默认折叠，先展开
     await user.click(screen.getByText(/已归档（1）/));
+    // 正常列表一个 list 容器；已归档一栏展开后是第二个（ArchivedAccounts）
+    expect(screen.getAllByRole("list")).toHaveLength(2);
     await user.click(await screen.findByRole("button", { name: "取消归档" }));
 
     await waitFor(() =>
@@ -206,12 +208,12 @@ describe("账户管理（WEB-U17）", () => {
 
     const message =
       await screen.findByText("这张信用卡还有欠款，结清之后才能归档");
-    // 接口的说明显示在这一项的动作旁边：它和这一项的动作按钮（编辑）
-    // 在同一个动作区里
+    // 接口的说明显示在这一项的动作旁边：它和这一项的动作（编辑——现在是
+    // AppLinkButton，渲染成链接）在同一个动作区里
     const actionsArea = message.closest(".ant-flex");
     expect(actionsArea).toBeInTheDocument();
     expect(
-      within(actionsArea as HTMLElement).getByRole("button", {
+      within(actionsArea as HTMLElement).getByRole("link", {
         name: "编辑",
       }),
     ).toBeInTheDocument();

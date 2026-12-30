@@ -21,15 +21,17 @@ class RetentionPropertiesTest {
   private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
   @Test
-  @DisplayName("保留天数为 0 或负数时有违例：两个成员都要求至少 1，配置里的默认值没有违例")
+  @DisplayName("保留天数为 0 或负数时有违例：三个成员都要求至少 1，配置里的默认值没有违例")
   void rejectsNonPositiveDays() {
-    assertThat(violationFields(new RetentionProperties(0, 7))).containsExactly("auditLogDays");
-    assertThat(violationFields(new RetentionProperties(365, 0)))
+    assertThat(violationFields(new RetentionProperties(0, 7, 1))).containsExactly("auditLogDays");
+    assertThat(violationFields(new RetentionProperties(365, 0, 1)))
         .containsExactly("endedSessionDays");
-    assertThat(violationFields(new RetentionProperties(-1, -1)))
-        .containsExactlyInAnyOrder("auditLogDays", "endedSessionDays");
+    assertThat(violationFields(new RetentionProperties(365, 7, 0)))
+        .containsExactly("verificationCodeDays");
+    assertThat(violationFields(new RetentionProperties(-1, -1, -1)))
+        .containsExactlyInAnyOrder("auditLogDays", "endedSessionDays", "verificationCodeDays");
     // 配置里的默认值是合法的
-    assertThat(validator.validate(new RetentionProperties(365, 7))).isEmpty();
+    assertThat(validator.validate(new RetentionProperties(365, 7, 1))).isEmpty();
   }
 
   /** 有违例的成员名。 */

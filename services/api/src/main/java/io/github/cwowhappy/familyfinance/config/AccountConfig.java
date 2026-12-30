@@ -3,6 +3,7 @@ package io.github.cwowhappy.familyfinance.config;
 import io.github.cwowhappy.familyfinance.account.application.RetentionProperties;
 import io.github.cwowhappy.familyfinance.account.domain.LoginFailureGateway;
 import io.github.cwowhappy.familyfinance.account.domain.PasswordHashGateway;
+import io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit.AccountActionRateLimitFilter;
 import io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit.InProcessRateLimiter;
 import io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit.RateLimitFilter;
 import io.github.cwowhappy.familyfinance.account.infrastructure.ratelimit.RateLimitProperties;
@@ -81,6 +82,46 @@ public class AccountConfig {
   }
 
   /**
+   * 账号安全写操作共用的限流器（F-006 决策 10，设计 5.6 节）：绑定、解绑、发码五条路径共用， 每个用户每分钟 {@code
+   * app.security.rate-limit.account-action-per-minute} 次。键是用户的标识，由 {@link
+   * AccountActionRateLimitFilter} 从认证结果里取。
+   */
+  @Bean
+  InProcessRateLimiter accountActionRateLimiter(RateLimitProperties properties, Clock clock) {
+    return new InProcessRateLimiter(
+        properties.accountActionPerMinute(),
+        RATE_LIMIT_WINDOW,
+        clock,
+        InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+  }
+
+  /**
+   * 找回发码的限流器（F-006 设计 5.6 节）：同一个客户端地址每分钟 {@code
+   * app.security.rate-limit.password-reset-code-per-minute} 次。
+   */
+  @Bean
+  InProcessRateLimiter passwordResetCodeRateLimiter(RateLimitProperties properties, Clock clock) {
+    return new InProcessRateLimiter(
+        properties.passwordResetCodePerMinute(),
+        RATE_LIMIT_WINDOW,
+        clock,
+        InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+  }
+
+  /**
+   * 找回提交的限流器（F-006 设计 5.6 节）：同一个客户端地址每分钟 {@code
+   * app.security.rate-limit.password-reset-submit-per-minute} 次。和发码的各一个实例、不共用。
+   */
+  @Bean
+  InProcessRateLimiter passwordResetSubmitRateLimiter(RateLimitProperties properties, Clock clock) {
+    return new InProcessRateLimiter(
+        properties.passwordResetSubmitPerMinute(),
+        RATE_LIMIT_WINDOW,
+        clock,
+        InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+  }
+
+  /**
    * 限流的过滤器，装配进 {@code SecurityConfig} 的安全过滤链（排最前面）。当前时间取应用的 {@link Clock} （截断到微秒），测试里用 {@code
    * TestClock} 换掉它。
    */
@@ -89,7 +130,26 @@ public class AccountConfig {
       @Qualifier("loginRateLimiter") InProcessRateLimiter loginLimiter,
       @Qualifier("registerRateLimiter") InProcessRateLimiter registerLimiter,
       @Qualifier("joinRateLimiter") InProcessRateLimiter joinLimiter,
+      @Qualifier("passwordResetCodeRateLimiter") InProcessRateLimiter passwordResetCodeLimiter,
+      @Qualifier("passwordResetSubmitRateLimiter") InProcessRateLimiter passwordResetSubmitLimiter,
       RestApiErrorWriter errorWriter) {
-    return new RateLimitFilter(loginLimiter, registerLimiter, joinLimiter, errorWriter);
+    return new RateLimitFilter(
+        loginLimiter,
+        registerLimiter,
+        joinLimiter,
+        passwordResetCodeLimiter,
+        passwordResetSubmitLimiter,
+        errorWriter);
+  }
+
+  /**
+   * 账号操作的限流过滤器（F-006 决策 10，设计 5.6 节），装配进 {@code SecurityConfig} 的安全过滤链：
+   * 排在会话认证之后、“必须先改密码”之前——它按用户计，必须在认证之后才能拿到键；认证之后先限流， 处在“必须先改密码”状态的用户刷这些接口也照常计数、超限先见 429。
+   */
+  @Bean
+  OncePerRequestFilter accountActionRateLimitFilter(
+      @Qualifier("accountActionRateLimiter") InProcessRateLimiter accountActionLimiter,
+      RestApiErrorWriter errorWriter) {
+    return new AccountActionRateLimitFilter(accountActionLimiter, errorWriter);
   }
 }

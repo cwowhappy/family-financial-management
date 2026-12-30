@@ -1,8 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Button, Card, Empty, Flex, Listy, Tag, Typography } from "antd";
+import { Card, Empty, Flex, Listy, Tag, Typography } from "antd";
 import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import type {
   TransactionListResponse,
   TransactionResponse,
@@ -181,12 +182,10 @@ function NoTransactionsThisMonth() {
   return (
     <Empty description="本月还没有流水">
       <Flex gap={8} justify="center">
-        <Link href={recordEntryHref()}>
-          <Button type="primary">记一笔</Button>
-        </Link>
-        <Link href="/transactions?range=all">
-          <Button>查看全部</Button>
-        </Link>
+        <AppLinkButton href={recordEntryHref()} type="primary">
+          记一笔
+        </AppLinkButton>
+        <AppLinkButton href="/transactions?range=all">查看全部</AppLinkButton>
       </Flex>
     </Empty>
   );
@@ -196,9 +195,7 @@ function NoTransactionsThisMonth() {
 function NoMatchingTransactions() {
   return (
     <Empty description="没有找到符合条件的结果">
-      <Link href="/transactions">
-        <Button>清除筛选</Button>
-      </Link>
+      <AppLinkButton href="/transactions">清除筛选</AppLinkButton>
     </Empty>
   );
 }

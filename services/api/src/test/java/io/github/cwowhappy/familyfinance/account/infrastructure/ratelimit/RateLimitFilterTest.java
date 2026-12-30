@@ -48,18 +48,27 @@ class RateLimitFilterTest {
 
   private static final String INVITATION_ACCEPT_PATH = "/api/v1/invitations/accept";
 
+  private static final String PASSWORD_RESET_CODE_PATH = "/api/v1/auth/password-reset/code";
+
+  private static final String PASSWORD_RESET_SUBMIT_PATH = "/api/v1/auth/password-reset";
+
   /** 用例里的客户端地址，和 test-cases/账号安全.md 的一致。 */
   private static final String ADDRESS = "203.0.113.9";
 
   /** 请求标识：符合 {@code RequestIdFilter} 接受的格式，正文里的 {@code requestId} 和它一致。 */
   private static final String REQUEST_ID = "test-request-id-001";
 
-  /** 和 application.yml 里相同的阈值：登录每分钟 20、注册每分钟 5、查看和接受邀请共用每分钟 10（决策 13）。 */
+  /**
+   * 和 application.yml 里相同的阈值：登录每分钟 20、注册每分钟 5、查看和接受邀请共用每分钟 10（决策 13）、 找回密码的两条路径各每分钟 10（F-006 设计 5.6
+   * 节）。
+   */
   private static final int LOGIN_PER_MINUTE = 20;
 
   private static final int REGISTER_PER_MINUTE = 5;
 
   private static final int JOIN_PER_MINUTE = 10;
+
+  private static final int PASSWORD_RESET_PER_MINUTE = 10;
 
   private MockMvc mockMvc;
 
@@ -83,6 +92,18 @@ class RateLimitFilterTest {
             Duration.ofSeconds(60),
             new TestClock(),
             InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+    InProcessRateLimiter passwordResetCodeLimiter =
+        new InProcessRateLimiter(
+            PASSWORD_RESET_PER_MINUTE,
+            Duration.ofSeconds(60),
+            new TestClock(),
+            InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
+    InProcessRateLimiter passwordResetSubmitLimiter =
+        new InProcessRateLimiter(
+            PASSWORD_RESET_PER_MINUTE,
+            Duration.ofSeconds(60),
+            new TestClock(),
+            InProcessRateLimiter.MAX_TRACKED_ADDRESSES);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new AuthController(), new OtherController(), new InvitationController())
@@ -92,6 +113,8 @@ class RateLimitFilterTest {
                     loginLimiter,
                     registerLimiter,
                     joinLimiter,
+                    passwordResetCodeLimiter,
+                    passwordResetSubmitLimiter,
                     new RestApiErrorWriter(new ObjectMapper())))
             .build();
   }
@@ -259,6 +282,31 @@ class RateLimitFilterTest {
   }
 
   @Test
+  @DisplayName("找回密码的两条路径各一个限流器：code 用满 10 次后 submit 不受影响，submit 第 11 次 429")
+  void passwordResetPathsHaveSeparateLimiters() throws Exception {
+    // F-006 设计 5.6 节：两条路径各一个限流器，不共用——发码用满自己的 10 次之后，提交的第 1 次照常到控制器
+    for (int i = 0; i < PASSWORD_RESET_PER_MINUTE; i++) {
+      mockMvc
+          .perform(postFrom(ADDRESS, PASSWORD_RESET_CODE_PATH))
+          .andExpect(status().isOk())
+          .andExpect(content().string(CONTROLLER_BODY));
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, PASSWORD_RESET_SUBMIT_PATH))
+        .andExpect(status().isOk())
+        .andExpect(content().string(CONTROLLER_BODY));
+
+    // submit 自己的窗口：再发 9 次（已用 1 次），第 11 次 429
+    for (int i = 1; i < PASSWORD_RESET_PER_MINUTE; i++) {
+      mockMvc.perform(postFrom(ADDRESS, PASSWORD_RESET_SUBMIT_PATH)).andExpect(status().isOk());
+    }
+    mockMvc
+        .perform(postFrom(ADDRESS, PASSWORD_RESET_SUBMIT_PATH))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+  }
+
+  @Test
   @DisplayName("限流器出了预料之外的异常：500、INTERNAL_ERROR 的统一错误结构（分支评审补充，轻微问题 3）")
   void limiterFailureReturnsUnifiedInternalError() throws Exception {
     // 分支评审补充（轻微问题 3）：过滤器排在 ExceptionTranslationFilter 的上游，自己抛出的异常没有人接，
@@ -300,6 +348,16 @@ class RateLimitFilterTest {
                         Duration.ofSeconds(60),
                         new TestClock(),
                         InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
+                    new InProcessRateLimiter(
+                        PASSWORD_RESET_PER_MINUTE,
+                        Duration.ofSeconds(60),
+                        new TestClock(),
+                        InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
+                    new InProcessRateLimiter(
+                        PASSWORD_RESET_PER_MINUTE,
+                        Duration.ofSeconds(60),
+                        new TestClock(),
+                        InProcessRateLimiter.MAX_TRACKED_ADDRESSES),
                     new RestApiErrorWriter(new ObjectMapper())))
             .build();
 
@@ -333,6 +391,16 @@ class RateLimitFilterTest {
 
     @PostMapping(REGISTER_PATH)
     String register() {
+      return CONTROLLER_BODY;
+    }
+
+    @PostMapping(PASSWORD_RESET_CODE_PATH)
+    String passwordResetCode() {
+      return CONTROLLER_BODY;
+    }
+
+    @PostMapping(PASSWORD_RESET_SUBMIT_PATH)
+    String passwordResetSubmit() {
       return CONTROLLER_BODY;
     }
   }

@@ -23,7 +23,7 @@ Web 端面向家庭的日常使用：记账、资产负债和保险的管理、�
 | 命令 | 作用 |
 |---|---|
 | `pnpm dev` | 本机开发，改了代码自动刷新 |
-| `pnpm build`、`pnpm start` | 生产构建，运行构建的结果 |
+| `pnpm build`、`pnpm start` | 生产构建，运行 standalone 产物（`start` 脚本把静态资源拷进 `.next/standalone` 再启动它的服务） |
 | `pnpm lint` | 代码质量的检查（ESLint） |
 | `pnpm format`、`pnpm format:check` | 自动格式化（Prettier）；只检查不修改 |
 | `pnpm typecheck` | 类型检查 |
@@ -45,7 +45,7 @@ apps/web/
 │   │   └── error.tsx               根级的错误页：取数失败时显示重试的入口
 │   ├── features/                   业务功能，每个功能一个目录
 │   │   ├── auth/                   登录、注册、忘记密码的表单
-│   │   ├── account-settings/       修改密码、会话列表
+│   │   ├── account-settings/       账号安全：手机号和微信的绑定、修改密码、会话列表（format-time.tsx 是时间在客户端水合后格式化的钩子 `useFormattedDateTime` 与元素形态）
 │   │   ├── ledger/                 账本概览、账本切换、账本设置（启用的币种）、首页的账户总览
 │   │   ├── accounts/               资金账户：合计、列表、添加和编辑的表单
 │   │   ├── categories/             分类与标签的管理页，新增、编辑、合并分类的页面
@@ -55,7 +55,7 @@ apps/web/
 │   │   ├── family/                 家庭：创建和编辑家庭、成员、邀请（含二维码）、成员档案、退出与解散，加入页的表单
 │   │   ├── app-shell/              登录后的页头、导航、用户菜单、账本的切换器和回退的提示
 │   │   └── system-status/          登录页页脚的接口服务状态
-│   ├── components/                 多个功能共用的组件（按需新建）
+│   ├── components/                 多个功能共用的组件（按需新建）：站内跳转的链接按钮 `AppLinkButton`
 │   ├── lib/                        基础设施：接口的客户端、公共的工具函数
 │   │   ├── api-client.ts           浏览器里的请求都从这里走
 │   │   ├── server-request.ts       服务端渲染时取数用，带上用户的 Cookie
@@ -71,13 +71,14 @@ apps/web/
 │   │   ├── query-params.ts         地址栏参数的读法（只该有一个值的取第一个，可重复的全收）
 │   │   ├── use-form-submit.ts      表单提交的骨架：提交中不再提交，成功失败都复位
 │   │   ├── use-item-action.ts      列表上单项动作的失败状态
+│   │   ├── test-utils.ts           测试用的公共辅助：等宏任务的 `flushMacrotask`（只在测试里用）
 │   │   └── api/types.gen.ts        从 OpenAPI 生成的类型（纳入版本管理，不手改）
 │   └── proxy.ts                    内容安全策略：每个请求生成 nonce
-├── e2e/                            端到端测试：登录、冒烟、记第一笔账、日常记账、转账、分类与流水查找、家庭与成员、多币种的用例和公共的辅助
+├── e2e/                            端到端测试：登录、冒烟、记第一笔账、日常记账、转账、分类与流水查找、家庭与成员、多币种、账号安全的用例和公共的辅助
 ├── Dockerfile                      镜像的构建，见[部署](../../deploy/README.md)
 ├── next.config.ts
 ├── eslint.config.mjs
-├── vitest.config.ts
+├── vitest.config.mts
 └── playwright.config.ts
 ```
 

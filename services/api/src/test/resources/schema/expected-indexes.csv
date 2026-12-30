@@ -1,4 +1,4 @@
-# 十八张业务表的索引名的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004 design/README.md 和 F-005 design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
+# 二十张业务表的索引名的期望：照技术设计（F-001 design/README.md、F-002 design/README.md、F-003 design/README.md、F-004 design/README.md、F-005 design/README.md 和 F-006-account-security design/README.md）3.2 节抄写，含主键自带的索引（PostgreSQL 内置命名 <表>_pkey）。
 # 两列：table、index。
 # 设计只写了约束和索引、没写名字的，按数据库规范 2.4 的命名规则取：ux_currencies_code、
 # ux_category_templates_type_name、ux_categories_id_ledger_id、ux_categories_ledger_id_type_parent_id_name（带 COALESCE 的唯一索引）、
@@ -11,6 +11,8 @@
 table,index
 users,users_pkey
 users,ux_users_username
+users,ux_users_phone_blind_index
+users,ux_users_wechat_openid
 sessions,sessions_pkey
 sessions,ux_sessions_token_hash
 sessions,ix_sessions_user_id
@@ -86,3 +88,11 @@ member_profiles,ix_member_profiles_created_by
 exchange_rates,exchange_rates_pkey
 exchange_rates,ux_exchange_rates_pair_date
 exchange_rates,ix_exchange_rates_target_currency
+verification_codes,verification_codes_pkey
+verification_codes,ix_verification_codes_phone_blind_index
+verification_codes,ix_verification_codes_user_id
+verification_codes,ix_verification_codes_expires_at
+wechat_auth_states,wechat_auth_states_pkey
+wechat_auth_states,ux_wechat_auth_states_state_hash
+wechat_auth_states,ix_wechat_auth_states_expires_at
+wechat_auth_states,ix_wechat_auth_states_user_id

@@ -1,6 +1,6 @@
 "use client";
 
-import { Select, type SelectProps } from "antd";
+import { Flex, Select, type SelectProps } from "antd";
 import type { Rule } from "antd/es/form";
 import Decimal from "decimal.js";
 import { categoryIcon } from "@/features/categories/category-icons";
@@ -45,7 +45,8 @@ export function accountOptions(accounts: AccountResponse[]): SelectOption[] {
  * 分类的下拉选项（设计 4.2、WEB-U20）：按交易的类型过滤，只留状态正常的
  * （接口只回正常的，这里防御性地再筛一遍——传进来的列表带不带已隐藏的都
  * 不影响结果），再排成树、摊平：一级在前、同级按 `sortOrder` 再按 `id`，
- * 缩进按深度，有图标的带图标（键不在内置图标集里就不带）。
+ * 缩进按深度，有图标的带图标（键不在内置图标集里就不带）——图标和名称
+ * 之间留出间距，不再直接挨着（F-003 遗留第 9 条）。
  */
 export function categoryOptions(
   categories: CategoryResponse[],
@@ -62,10 +63,10 @@ export function categoryOptions(
       return {
         value: category.id,
         label: icon ? (
-          <>
+          <Flex align="center" gap={4}>
             {icon}
             {label}
-          </>
+          </Flex>
         ) : (
           label
         ),

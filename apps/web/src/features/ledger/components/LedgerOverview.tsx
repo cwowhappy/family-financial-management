@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, Card, Descriptions, Empty, Flex } from "antd";
-import Link from "next/link";
+import { Card, Descriptions, Empty, Flex } from "antd";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { AccountList } from "@/features/accounts/components/AccountList";
 import { AccountTotals } from "@/features/accounts/components/AccountTotals";
 import { HomeActions } from "@/features/accounts/components/HomeActions";
@@ -102,9 +102,9 @@ export function LedgerOverview({
                 : "还没有资金账户，请先添加资金账户"
             }
           >
-            <Link href="/accounts/new">
-              <Button type="primary">添加资金账户</Button>
-            </Link>
+            <AppLinkButton href="/accounts/new" type="primary">
+              添加资金账户
+            </AppLinkButton>
           </Empty>
         ) : (
           <>

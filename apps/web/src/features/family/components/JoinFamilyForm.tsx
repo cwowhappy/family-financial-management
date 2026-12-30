@@ -19,6 +19,7 @@ import {
   type Relationship,
 } from "../relationship-names";
 import { acceptInvitation, checkInvitation } from "../api";
+import { FormattedDateTime } from "@/features/account-settings/format-time";
 import { formatInvitationExpiry } from "./InvitationPanel";
 
 /** 表单里有的字段：服务端错误里能对上输入框的才落到输入框下（照 F-001 的写法）。 */
@@ -206,7 +207,11 @@ export function JoinFamilyForm({
           {checkResult.familyName}
         </p>
         <p style={{ margin: 0 }}>
-          {`有效期至：${formatInvitationExpiry(checkResult.expiresAt)}`}
+          {`有效期至：`}
+          <FormattedDateTime
+            iso={checkResult.expiresAt}
+            format={formatInvitationExpiry}
+          />
         </p>
       </Flex>
       <Form

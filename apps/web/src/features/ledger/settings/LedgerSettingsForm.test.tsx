@@ -1,12 +1,7 @@
 import type { ReactElement } from "react";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { flushMacrotask } from "@/lib/test-utils";
 import { ConfigProvider } from "antd";
 import { CurrentLedgerProvider } from "@/features/app-shell/components/current-ledger";
 import { aFamilyLedger, aLedger } from "@/features/app-shell/test-fixtures";
@@ -292,11 +287,7 @@ describe("账本设置表单（WEB-U48、WEB-U49、WEB-U50、WEB-U51、WEB-U52�
     expect(formElement).not.toBeNull();
     fireEvent.submit(formElement as HTMLFormElement);
     // 校验是异步的：等一个宏任务，让第二次提交的校验和 onFinish 跑完
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await flushMacrotask();
     expect(updateLedgerSettings).toHaveBeenCalledTimes(1);
 
     resolveSubmit(aLedger({ enabledCurrencies: ["CNY"] }));

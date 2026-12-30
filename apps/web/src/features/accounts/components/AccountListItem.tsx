@@ -99,7 +99,13 @@ export function AccountListItem({
 }) {
   useCurrencies();
   return (
-    <Flex align="center" justify="space-between" gap={16}>
+    <Flex
+      align="center"
+      justify="space-between"
+      gap={16}
+      role="listitem"
+      aria-label={account.name}
+    >
       <Flex align="center" gap={8}>
         {iconOf(account)}
         <Flex vertical>

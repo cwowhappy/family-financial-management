@@ -7,28 +7,31 @@ import {
   type Page,
 } from "@playwright/test";
 import {
+  listRow,
   loginThroughApi,
   loginThroughUi,
   logoutThroughApi,
   randomPassword,
   registerThroughApi,
+  selectMultiOptions,
+  selectOption,
   uniqueUsername,
 } from "./support";
 
 /**
  * 多币种的端到端用例（E2E-21 到 E2E-23）。
  *
- * 注册缺省每分钟 5 次的限流（跑端到端的环境调到 40，失败的也计数）。这个
+ * 注册缺省每分钟 5 次的限流（跑端到端的环境调到 45，失败的也计数）。这个
  * 文件的三条用例共用两个人：甲创建家庭“张家”（管理员），乙受邀请加入
  * （成员）。标成串行之后一个 worker 里按次序跑，beforeAll 只经接口注册
  * 2 次；失败后整组一起重试，beforeAll 在新的 worker 里再跑一遍，三条用例
  * 先后各失败一次时分组最多跑四遍，这一组最坏是 2 + 3 × 2 = 8 次（Task 14
  * 用一次故意失败的运行数过）。注册次数的预算：本机这个文件 2 次、带重试
- * 最坏 8 次；整套环境的总账（PR 冒烟 12 次、最坏 21；合并后的全量 15 次、
- * 最坏 37）见 .github/workflows/ci.yml 的注释和 auth.spec.ts、
+ * 最坏 8 次；整套环境的总账（PR 冒烟 12 次、最坏 21；合并后的全量 16 次、
+ * 最坏 39）见 .github/workflows/ci.yml 的注释和 auth.spec.ts、
  * accounts.spec.ts 的文件头。
  *
- * 登录的次数（跑端到端的环境调到 60）：beforeAll 经接口 2 次，页面上
+ * 登录的次数（跑端到端的环境调到 80）：beforeAll 经接口 2 次，页面上
  * E2E-21、E2E-22 各 1 次、E2E-23 甲乙各 1 次，一轮 6 次，带重试最坏四遍
  * 24 次。查看和接受邀请共用每分钟 10 次的限流：这个文件一轮只调 1 次
  * accept（不调 check，少一次是一次）。
@@ -153,18 +156,12 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
   }
 
   /**
-   * 账户页（和首页共用 AccountListItem）里按名称精确定位的一行。行容器是
-   * antd Listy 给每行的 div（类 ant-listy-item），名称绑在主要文字的精确
-   * 匹配上——类型名是次要文字（E2E-21 的类型“现金”和账户名“现金”相同，
-   * 不能命中次要点）；“现金”和“美元现金”互不为子串问题由 text-is 的
-   * 精确匹配挡住。
+   * 账户页（和首页共用 AccountListItem）里按名称定位的一行（support 的
+   * listRow：行的可访问名是账户名，精确匹配——“现金”是“美元现金”的
+   * 子串，精确匹配挡住两行都命中）。
    */
   function accountRow(page: Page, name: string): Locator {
-    return page.locator(".ant-listy-item").filter({
-      has: page.locator(
-        `.ant-typography:not(.ant-typography-secondary):text-is("${name}")`,
-      ),
-    });
+    return listRow(page, name);
   }
 
   test("启用美元后记一笔外币消费，实扣的差额记手续费（E2E-21）@smoke", async ({
@@ -188,11 +185,7 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
     await expect(page).toHaveTitle("账户管理");
     await page.getByRole("link", { name: "添加账户" }).click();
     await page.getByLabel("名称").fill("现金");
-    await page.getByLabel("类型").click();
-    await page
-      .locator("#type_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
+    await selectOption(page, "类型", "现金", { exact: true });
     await page.getByLabel("期初余额").fill("1000.00");
     await page.getByRole("button", { name: /保\s*存/ }).click();
     await expect(page).toHaveURL(/\/accounts$/);
@@ -202,12 +195,7 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
     // 刷新后预选是人民币和美元
     await page.getByRole("link", { name: "账本设置", exact: true }).click();
     await expect(page).toHaveTitle("账本设置");
-    await page.getByLabel("启用的币种").click();
-    await page
-      .locator("#enabledCurrencies_list")
-      .getByRole("option", { name: "美元 USD" })
-      .click();
-    await page.keyboard.press("Escape");
+    await selectMultiOptions(page, "启用的币种", [{ name: "美元 USD" }]);
     await page.getByRole("button", { name: /保\s*存/ }).click();
     await expect(page.getByText("已保存")).toBeVisible();
     await page.reload();
@@ -219,21 +207,9 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
     await page.getByRole("link", { name: "首页", exact: true }).click();
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
     await expect(page).toHaveTitle("记一笔");
-    await page.getByLabel("分类").click();
-    await page
-      .locator("#categoryId_list")
-      .getByRole("option", { name: "餐饮", exact: true })
-      .click();
-    await page.getByLabel("资金账户").click();
-    await page
-      .locator("#accountId_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
-    await page.getByLabel("币种").click();
-    await page
-      .locator("#currency_list")
-      .getByRole("option", { name: "美元 USD" })
-      .click();
+    await selectOption(page, "分类", "餐饮", { exact: true });
+    await selectOption(page, "资金账户", "现金", { exact: true });
+    await selectOption(page, "币种", "美元 USD");
     await page.getByLabel("金额（USD）").fill("100");
 
     // 汇率按交易日期带出（fixed 表 7.2），下方一行文字给折算金额；实扣预填
@@ -259,12 +235,7 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
     const feeRow = page.getByRole("link").filter({ hasText: "手续费" });
     await expect(feeRow.getByText("-0.50", { exact: true })).toBeVisible();
     await expect(page.getByText("支出合计（CNY） 721.00")).toBeVisible();
-    await page.getByLabel("分类").click();
-    await page
-      .locator("#categoryIds_list")
-      .getByRole("option", { name: "手续费", exact: true })
-      .click();
-    await page.keyboard.press("Escape");
+    await selectMultiOptions(page, "分类", [{ name: "手续费", exact: true }]);
     await page.getByRole("button", { name: /查\s*询/ }).click();
     await expect(
       page,
@@ -309,16 +280,9 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
     await expect(page).toHaveTitle("账户管理");
     await page.getByRole("link", { name: "添加账户" }).click();
     await page.getByLabel("名称").fill("美元现金");
-    await page.getByLabel("类型").click();
-    await page
-      .locator("#type_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
-    await page.getByLabel("币种").click();
-    await page
-      .locator("#currency_list")
-      .getByRole("option", { name: "USD", exact: true })
-      .click();
+    await selectOption(page, "类型", "现金", { exact: true });
+    // 账户表单的币种选项是代码（USD）
+    await selectOption(page, "币种", "USD", { exact: true });
     await page.getByLabel("期初余额").fill("0");
     await page.getByRole("button", { name: /保\s*存/ }).click();
     await expect(page).toHaveURL(/\/accounts$/);
@@ -329,16 +293,8 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
     await page.getByRole("link", { name: "首页", exact: true }).click();
     await page.getByRole("link", { name: "转账", exact: true }).click();
     await expect(page).toHaveTitle("转账");
-    await page.getByLabel("转出账户").click();
-    await page
-      .locator("#fromAccountId_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
-    await page.getByLabel("转入账户").click();
-    await page
-      .locator("#toAccountId_list")
-      .getByRole("option", { name: "美元现金", exact: true })
-      .click();
+    await selectOption(page, "转出账户", "现金", { exact: true });
+    await selectOption(page, "转入账户", "美元现金", { exact: true });
     await page.getByLabel("金额", { exact: true }).fill("100");
     await expect(page.getByLabel("汇率")).toHaveValue("0.138889");
     await expect(page.getByLabel("转入金额")).toHaveValue("13.89");
@@ -363,12 +319,7 @@ test.describe("多币种（E2E-21 到 E2E-23）", () => {
     await expect(page.getByRole("link", { name: "查看转账" })).toBeVisible();
     await expect(page.getByText("编辑流水")).toHaveCount(0);
     await page.getByRole("link", { name: "流水", exact: true }).click();
-    await page.getByLabel("分类").click();
-    await page
-      .locator("#categoryIds_list")
-      .getByRole("option", { name: "汇兑收益", exact: true })
-      .click();
-    await page.keyboard.press("Escape");
+    await selectMultiOptions(page, "分类", [{ name: "汇兑收益", exact: true }]);
     await page.getByRole("button", { name: /查\s*询/ }).click();
     await expect(page.getByText("共 1 笔")).toBeVisible();
     await expect(gainRow).toBeVisible();

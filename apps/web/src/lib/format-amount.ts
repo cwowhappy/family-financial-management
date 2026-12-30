@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { decimalsOf } from "@/features/currency/api";
 
-/** 解析不了的坏数据显示的占位符（照 format-time.ts 的做法，不让页面崩）。 */
+/** 解析不了的坏数据显示的占位符（照 format-time.tsx 的做法，不让页面崩）。 */
 const PLACEHOLDER = "—";
 
 /**

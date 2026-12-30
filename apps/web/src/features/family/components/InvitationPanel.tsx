@@ -4,6 +4,7 @@ import { App, Button, Flex, Popconfirm, Typography } from "antd";
 import { QRCodeSVG } from "qrcode.react";
 import { useSyncExternalStore } from "react";
 import type { FamilyResponse, InvitationResponse } from "@/lib/api/types.gen";
+import { FormattedDateTime } from "@/features/account-settings/format-time";
 import { useItemAction } from "@/lib/use-item-action";
 import { issueInvitation } from "../api";
 
@@ -136,7 +137,11 @@ export function InvitationPanel({
         </Flex>
       )}
       <Typography.Text>
-        {`有效期至：${formatInvitationExpiry(invitation.expiresAt)}`}
+        {`有效期至：`}
+        <FormattedDateTime
+          iso={invitation.expiresAt}
+          format={formatInvitationExpiry}
+        />
       </Typography.Text>
       <Flex align="center" gap={12}>
         {actionError?.id === INVITATION_ACTION_ID && (

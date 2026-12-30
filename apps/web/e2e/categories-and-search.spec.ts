@@ -1,24 +1,28 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   createAccountThroughApi,
+  listRow,
   loginThroughApi,
   loginThroughUi,
   logoutThroughApi,
   randomPassword,
+  radioOption,
   registerThroughApi,
+  selectMultiOptions,
+  selectOption,
   uniqueUsername,
 } from "./support";
 
 /**
  * 分类管理、流水查找和流水筛选的端到端用例（E2E-15 到 E2E-17）。
  *
- * 注册缺省每分钟 5 次的限流（跑端到端的环境调到 40，失败的也计数）。这个
+ * 注册缺省每分钟 5 次的限流（跑端到端的环境调到 45，失败的也计数）。这个
  * 文件的三条用例共用一次注册：标成串行（test.describe.configure）之后，
  * 一个 worker 里按次序跑，beforeAll 只注册一次；失败后整组一起重试，
  * beforeAll 在新的 worker 里再跑一遍，三条用例先后各失败一次时分组最多跑
  * 四遍，这一组最坏是 1 + 3 × 1 = 4 次（PR 里只跑 E2E-15 一条，重试加 1）。
  * 注册次数的预算：本机这个文件 1 次、带重试最坏 4 次；整套环境的总账
- * （PR 冒烟 12 次、最坏 21；合并后的全量 15 次、最坏 37）见
+ * （PR 冒烟 12 次、最坏 21；合并后的全量 16 次、最坏 39）见
  * .github/workflows/ci.yml 的注释和 auth.spec.ts、accounts.spec.ts 的
  * 文件头。
  *
@@ -34,16 +38,12 @@ import {
 const apiBaseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 
 /**
- * 分类管理页里按名称精确定位的一行（Listy 的行容器类是 ant-listy-item，
- * 名称在一行的 span 里）。行里还有“预置”的标记和按钮的文字，按名称的
- * 精确匹配只命中一行。下级的名称前面带缩进（一级一个全角空格），文本
- * 匹配会把空白归一化，所以这里写裸的名称就够定位用；缩进本身另用原始
- * 的文本内容断言（E2E-15）。
+ * 分类管理页里按名称定位的一行（support 的 listRow：行的可访问名是
+ * 分类名，精确匹配只命中一行）。下级的名称前面带缩进（一级一个全角
+ * 空格）；缩进本身另用行内文本的原始内容断言（E2E-15）。
  */
 function categoryRow(page: Page, name: string): Locator {
-  return page.locator(".ant-listy-item").filter({
-    has: page.locator(`span:text-is("${name}")`),
-  });
+  return listRow(page, name);
 }
 
 // 串行的含义和注册预算的算法见文件头：一条失败，整组在新 worker 里重跑。
@@ -91,11 +91,7 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     // 新增分类：名称早茶，父分类选餐饮（类型用页面的默认值支出），保存
     await page.getByRole("link", { name: "新增分类" }).click();
     await page.getByLabel("名称").fill("早茶");
-    await page.getByLabel("父分类").click();
-    await page
-      .locator("#parentId_list")
-      .getByRole("option", { name: "餐饮", exact: true })
-      .click();
+    await selectOption(page, "父分类", "餐饮", { exact: true });
     await page.getByRole("button", { name: "保存" }).click();
 
     // 回到管理页：早茶缩进一级、排在餐饮的下面（缩进是名称前面的全角空格）
@@ -148,11 +144,7 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     // 记一笔支出 30（分类餐饮，备注“记错了”），账户用默认的现金
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
     await page.getByLabel("金额").fill("30");
-    await page.getByLabel("分类").click();
-    await page
-      .locator("#categoryId_list")
-      .getByRole("option", { name: "餐饮", exact: true })
-      .click();
+    await selectOption(page, "分类", "餐饮", { exact: true });
     await page.getByLabel("备注").fill("记错了");
     await page.getByRole("button", { name: "保存" }).click();
     await expect(page).toHaveURL((url) => url.pathname === "/");
@@ -203,12 +195,7 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     await expect(page).toHaveURL(
       (url) => url.pathname === "/transactions" && url.search === "",
     );
-    await page.getByLabel("分类").click();
-    await page
-      .locator("#categoryIds_list")
-      .getByRole("option", { name: "餐饮", exact: true })
-      .click();
-    await page.keyboard.press("Escape");
+    await selectMultiOptions(page, "分类", [{ name: "餐饮", exact: true }]);
     await page.getByRole("button", { name: "查询" }).click();
     await expect(page).toHaveURL((url) =>
       Boolean(
@@ -242,53 +229,27 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     await page.goto("/login");
     await loginThroughUi(page, credentials.username, credentials.password);
 
-    // 记收入 500（工资收入，现金）：类型的切换点包着单选按钮的 label
+    // 记收入 500（工资收入，现金）：类型按可访问名点单选按钮
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
-    await page
-      .locator("label.ant-radio-button-wrapper", { hasText: "收入" })
-      .click();
+    await radioOption(page, "收入").click();
     await page.getByLabel("金额").fill("500");
-    await page.getByLabel("分类").click();
-    await page
-      .locator("#categoryId_list")
-      .getByRole("option", { name: "工资收入", exact: true })
-      .click();
-    await page.getByLabel("资金账户").click();
-    await page
-      .locator("#accountId_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
+    await selectOption(page, "分类", "工资收入", { exact: true });
+    await selectOption(page, "资金账户", "现金", { exact: true });
     await page.getByRole("button", { name: "保存" }).click();
     await expect(page).toHaveURL((url) => url.pathname === "/");
 
     // 记支出 200（餐饮，现金）：类型用页面的默认值支出
     await page.getByRole("link", { name: "记一笔", exact: true }).click();
     await page.getByLabel("金额").fill("200");
-    await page.getByLabel("分类").click();
-    await page
-      .locator("#categoryId_list")
-      .getByRole("option", { name: "餐饮", exact: true })
-      .click();
-    await page.getByLabel("资金账户").click();
-    await page
-      .locator("#accountId_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
+    await selectOption(page, "分类", "餐饮", { exact: true });
+    await selectOption(page, "资金账户", "现金", { exact: true });
     await page.getByRole("button", { name: "保存" }).click();
     await expect(page).toHaveURL((url) => url.pathname === "/");
 
-    // 转账 现金 → 储蓄卡 300（照 E2E-13 的写法：两个下拉的选项按字段限定）
+    // 转账 现金 → 储蓄卡 300（下拉的选项按可访问名选）
     await page.getByRole("link", { name: "转账", exact: true }).click();
-    await page.getByLabel("转出账户").click();
-    await page
-      .locator("#fromAccountId_list")
-      .getByRole("option", { name: "现金", exact: true })
-      .click();
-    await page.getByLabel("转入账户").click();
-    await page
-      .locator("#toAccountId_list")
-      .getByRole("option", { name: "储蓄卡", exact: true })
-      .click();
+    await selectOption(page, "转出账户", "现金", { exact: true });
+    await selectOption(page, "转入账户", "储蓄卡", { exact: true });
     await page.getByLabel("金额").fill("300");
     await page.getByRole("button", { name: "保存" }).click();
     await expect(page).toHaveURL((url) => url.pathname === "/");
@@ -306,12 +267,9 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     await expect(transferRow).toContainText("-300.00");
 
     // 账户选“储蓄卡”查询：只有转账这一笔，转入方是正数（不带加号）
-    await page.getByLabel("资金账户").click();
-    await page
-      .locator("#accountIds_list")
-      .getByRole("option", { name: "储蓄卡", exact: true })
-      .click();
-    await page.keyboard.press("Escape");
+    await selectMultiOptions(page, "资金账户", [
+      { name: "储蓄卡", exact: true },
+    ]);
     await page.getByRole("button", { name: "查询" }).click();
     await expect(page).toHaveURL((url) =>
       Boolean(
@@ -331,12 +289,7 @@ test.describe("分类管理与流水查找（E2E-15 到 E2E-17）", () => {
     await expect(page).toHaveURL(
       (url) => url.pathname === "/transactions" && url.search === "",
     );
-    await page.getByLabel("交易类型").click();
-    await page
-      .locator("#types_list")
-      .getByRole("option", { name: "收入", exact: true })
-      .click();
-    await page.keyboard.press("Escape");
+    await selectMultiOptions(page, "交易类型", [{ name: "收入", exact: true }]);
     await page.getByRole("button", { name: "查询" }).click();
     await expect(page).toHaveURL((url) =>
       Boolean(

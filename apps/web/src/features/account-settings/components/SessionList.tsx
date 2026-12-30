@@ -17,7 +17,7 @@ import { useState } from "react";
 import { ApiError } from "@/lib/api-client";
 import type { SessionResponse } from "@/lib/api/types.gen";
 import { fetchSessions, revokeSession } from "../api";
-import { formatDateTime } from "../format-time";
+import { FormattedDateTime, formatDateTime } from "../format-time";
 import styles from "./SessionList.module.css";
 
 /** 会话列表的缓存键：结束会话成功后用它让列表失效重取（设计 4.4）。 */
@@ -106,10 +106,18 @@ export function SessionList() {
                       </Typography.Text>
                     </Flex>
                     <Typography.Text type="secondary">
-                      登录时间：{formatDateTime(session.createdAt)}
+                      登录时间：
+                      <FormattedDateTime
+                        iso={session.createdAt}
+                        format={formatDateTime}
+                      />
                     </Typography.Text>
                     <Typography.Text type="secondary">
-                      最近使用：{formatDateTime(session.lastUsedAt)}
+                      最近使用：
+                      <FormattedDateTime
+                        iso={session.lastUsedAt}
+                        format={formatDateTime}
+                      />
                     </Typography.Text>
                     <Typography.Text type="secondary">
                       地址：{session.ipAddress ?? "—"}

@@ -8,7 +8,11 @@ import io.github.cwowhappy.familyfinance.account.application.dto.RegisterRequest
 import io.github.cwowhappy.familyfinance.account.application.dto.UserResponse;
 import io.github.cwowhappy.familyfinance.shared.api.ClientRequests;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
+import io.github.cwowhappy.familyfinance.shared.api.ErrorResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -50,8 +54,28 @@ public class AuthController {
    * @param request 注册的内容（邀请码、用户名、口令、可选的昵称）
    * @return 新注册的用户
    */
-  // springdoc 从 ResponseEntity.status(CREATED) 推断不出状态码，默认写成 200，这里显式声明（API-C01）
-  @ApiResponse(responseCode = "201", description = "注册成功，返回新建的用户")
+  // springdoc 从 ResponseEntity.status(CREATED) 推断不出状态码，默认写成 200，这里显式声明（API-C01）。
+  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 异常第 1 到 3 条。
+  // 成功响应的 schema 也显式写：加了 @ApiResponses 之后 springdoc 不再推断 200，只把返回类型的 schema 挂到最后一个没写 content 的声明上——
+  // 201 不写 content 时现在恰好对，但后面再加一条没写 content 的声明就会被挪走（Task 6 修复轮的复审指出）
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "201",
+        description = "注册成功，返回新建的用户",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（各字段的必填、格式与宽松上限）、ACC_INVITE_CODE_INVALID、ACC_USERNAME_TAKEN、"
+                + "ACC_PASSWORD_WEAK、ACC_PASSWORD_EQUALS_USERNAME",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   @PostMapping(value = PATH_REGISTER, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<UserResponse> register(
       @Valid @RequestBody RegisterRequest request,
@@ -68,6 +92,25 @@ public class AuthController {
    * @param request 登录的内容（用户名、口令）
    * @return 登录的用户
    */
+  // 错误响应的声明补高频几条（F-003 遗留 6 的另一半），错误列照 FS-ACC-01 异常第 4、5 条。
+  // 成功的 200 也要显式声明：springdoc 一旦见到 @ApiResponses 就不再输出推断的 200，不写它成功响应就从契约里消失
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "OK",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = UserResponse.class))),
+    @ApiResponse(
+        responseCode = "422",
+        description =
+            "VALIDATION_FAILED（username、password 的 NOT_BLANK）、ACC_INVALID_CREDENTIALS、ACC_ACCOUNT_LOCKED",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   @PostMapping(value = PATH_LOGIN, consumes = MediaType.APPLICATION_JSON_VALUE)
   public UserResponse login(
       @Valid @RequestBody LoginRequest request,

@@ -62,6 +62,19 @@ class UserRepositoryImpl implements UserRepository {
   }
 
   @Override
+  public Optional<User> findByPhoneBlindIndex(String phoneBlindIndex) {
+    // 盲索引是 HMAC 的十六进制串，不是敏感明文，可以进调试日志
+    log.debug("按手机号盲索引查询 User");
+    return jpa.findByPhoneBlindIndex(phoneBlindIndex);
+  }
+
+  @Override
+  public Optional<User> findByWechatOpenid(String openid) {
+    log.debug("按微信标识查询 User");
+    return jpa.findByWechatOpenid(openid);
+  }
+
+  @Override
   public List<User> findByIds(Collection<UUID> ids) {
     log.debug("按标识批量查询 User：{} 个", ids.size());
     return jpa.findAllById(ids);

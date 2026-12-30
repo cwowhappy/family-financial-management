@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Collapse, Listy, Typography } from "antd";
-import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import type { AccountResponse } from "@/lib/api/types.gen";
 import { useItemAction } from "@/lib/use-item-action";
@@ -28,7 +28,10 @@ export function ArchivedAccounts({ items }: { items: AccountResponse[] }) {
           key: "archived",
           label: `已归档（${items.length}）`,
           children: (
+            // 行的根带 listitem（见 AccountListItem），容器带 list 的语义
+            // （同 AccountManageList）
             <Listy
+              role="list"
               items={items}
               rowKey="id"
               virtual={false}
@@ -49,9 +52,11 @@ export function ArchivedAccounts({ items }: { items: AccountResponse[] }) {
                       >
                         取消归档
                       </Button>
-                      <Link href={`/transactions?accountId=${account.id}`}>
-                        <Button>看流水</Button>
-                      </Link>
+                      <AppLinkButton
+                        href={`/transactions?accountId=${account.id}`}
+                      >
+                        看流水
+                      </AppLinkButton>
                     </>
                   }
                 />

@@ -11,17 +11,24 @@ import { aLedger, aUser } from "@/features/app-shell/test-fixtures";
 import { aCurrencyList } from "@/features/currency/test-fixtures";
 import { aMemberProfile } from "@/features/family/test-fixtures";
 import { aCategory, aTransaction } from "@/features/transactions/test-fixtures";
-import { apiClient } from "@/lib/api-client";
+import { ApiError, apiClient } from "@/lib/api-client";
 import type { LedgerListResponse } from "@/lib/api/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TransactionDetailPage from "./page";
 
-// redirect() 在 Next.js 里靠抛出特殊的错误终止渲染，替身也要抛出，否则调用方
-// 会在“重定向”之后继续往下执行；useRouter 供表单和删除按钮用（去了哪里看替身）
+// redirect()、notFound() 在 Next.js 里靠抛出特殊的错误终止渲染，替身也要抛出，
+// 否则调用方会在“跳转”之后继续往下执行；notFound 的哨兵错误对应 Next 的
+// 404 页（WEB-U79）。useRouter 供表单和删除按钮用（去了哪里看替身）
 const push = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
+const notFound = vi.hoisted(() =>
+  vi.fn((): never => {
+    throw new Error("NEXT_HTTP_ERROR_FALLBACK;404");
+  }),
+);
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh }),
+  notFound: () => notFound(),
 }));
 
 // 接口的调用一律用替身：保存成功后的跳转要看 push 收到的地址（评审 H）
@@ -137,6 +144,7 @@ describe("流水详情页", () => {
     vi.mocked(apiClient.get).mockResolvedValue(aCurrencyList());
     push.mockClear();
     refresh.mockClear();
+    notFound.mockClear();
     vi.mocked(updateTransaction).mockReset();
   });
 
@@ -203,5 +211,93 @@ describe("流水详情页", () => {
       expect(push).toHaveBeenCalledWith("/transactions?q=午饭"),
     );
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * WEB-U79 的替身：取这一笔的请求按给定的错误失败，其余请求照常成功。
+   * `failTransaction: false` 让取这一笔成功（“并行的账户请求失败”那条用），
+   * `failAccounts` 把账户那一路换成失败，钉住“并行的请求不进 404 分支”。
+   */
+  function stubDetailFetchFails(
+    error: ApiError,
+    options: { failTransaction?: boolean; failAccounts?: boolean } = {},
+  ): void {
+    const { failTransaction = true, failAccounts = false } = options;
+    serverRequest.mockImplementation(async (path: string) => {
+      if (path === "/ledgers") {
+        const ledgers: LedgerListResponse = {
+          currentLedgerId: LEDGER_ID,
+          fellBackToPersonal: false,
+          items: [aLedger()],
+        };
+        return ledgers;
+      }
+      if (path === `/ledgers/${LEDGER_ID}/transactions/${TXN_ID}`) {
+        if (failTransaction) {
+          throw error;
+        }
+        return aTransaction({ note: "午饭" });
+      }
+      if (failAccounts && path === `/ledgers/${LEDGER_ID}/accounts`) {
+        throw error;
+      }
+      if (path === `/ledgers/${LEDGER_ID}/accounts`) {
+        return anAccountListResponse([anAccount()]);
+      }
+      if (path === `/ledgers/${LEDGER_ID}/categories`) {
+        return { items: [aCategory()] };
+      }
+      throw new Error(`流水详情页不该请求：${path}`);
+    });
+  }
+
+  /**
+   * WEB-U79 的页面调用（渲染前就抛错，走不了 renderPage）：返回页面的
+   * Promise 和 notFound 替身的断言由调用处做。
+   */
+  function callPage(): Promise<unknown> {
+    return TransactionDetailPage({
+      params: Promise.resolve({ transactionId: TXN_ID }),
+      searchParams: Promise.resolve({}),
+    });
+  }
+
+  it("取这一笔“不存在”（接口 404、code NOT_FOUND）时调 notFound() 显示 404 页（WEB-U79）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    stubDetailFetchFails(new ApiError("NOT_FOUND", `交易不存在：${TXN_ID}`));
+
+    await expect(callPage()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(notFound).toHaveBeenCalledTimes(1);
+  });
+
+  // “不在当前账本”和“不存在”是接口同一份响应（都抛 GlobalErrorCode 的
+  // NOT_FOUND：HTTP 404、message“交易不存在：<id>”——对着接口侧的
+  // TransactionService 核过），替身只能按响应的形状给；用例分开是钉住
+  // “这一种情形也落 404”
+  it("取这一笔“不在当前账本”（同一份 404 响应）时也是 404（WEB-U79）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    stubDetailFetchFails(new ApiError("NOT_FOUND", `交易不存在：${TXN_ID}`));
+
+    await expect(callPage()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(notFound).toHaveBeenCalledTimes(1);
+  });
+
+  it("网络错误（NETWORK_ERROR）不调 notFound()，照旧抛给错误边界（WEB-U79）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    stubDetailFetchFails(new ApiError("NETWORK_ERROR", "网络连接失败"));
+
+    await expect(callPage()).rejects.toThrow("网络连接失败");
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it("并行的账户请求失败（NOT_FOUND）不进 404 分支，照旧抛给错误边界（WEB-U79）", async () => {
+    requireUser.mockResolvedValue(aUser());
+    stubDetailFetchFails(new ApiError("NOT_FOUND", "账户不存在"), {
+      failTransaction: false,
+      failAccounts: true,
+    });
+
+    await expect(callPage()).rejects.toThrow("账户不存在");
+    expect(notFound).not.toHaveBeenCalled();
   });
 });

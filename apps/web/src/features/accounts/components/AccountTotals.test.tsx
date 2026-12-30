@@ -35,6 +35,14 @@ describe("首页的两项合计（WEB-U02）", () => {
     expect(screen.queryByText(/未折算/)).not.toBeInTheDocument();
   });
 
+  it("合计旁注明两项合计含已归档的账户（F-003 遗留第 16 条）", () => {
+    render(
+      <AccountTotals totals={someTotals()} hasNegativeCashBalance={false} />,
+    );
+
+    expect(screen.getByText("两项合计含已归档的账户")).toBeInTheDocument();
+  });
+
   it("有余额为负的现金账户时，在合计下方提示", () => {
     render(
       <AccountTotals totals={someTotals()} hasNegativeCashBalance={true} />,

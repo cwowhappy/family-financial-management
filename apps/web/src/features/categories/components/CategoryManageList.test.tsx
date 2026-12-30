@@ -70,11 +70,9 @@ function renderList(ui: ReactElement) {
   );
 }
 
-/** 取一个分类所在的行：列表每行有 `ant-listy-item` 的类名。 */
+/** 取一个分类所在的行：行根带 listitem 的语义、以分类名为可访问名。 */
 function rowOf(name: string): HTMLElement {
-  const row = screen.getByText(name).closest(".ant-listy-item");
-  expect(row).not.toBeNull();
-  return row as HTMLElement;
+  return screen.getByRole("listitem", { name });
 }
 
 describe("分类管理列表", () => {
@@ -83,6 +81,27 @@ describe("分类管理列表", () => {
     vi.mocked(unhideCategory).mockReset();
     vi.mocked(deleteCategory).mockReset();
     refresh.mockClear();
+  });
+
+  it("行根带 listitem 的语义、以分类名为可访问名（端到端按角色找行，F-004 遗留第 17 条）", async () => {
+    const user = userEvent.setup();
+    renderList(<CategoryManageList categories={theCategories()} />);
+
+    // 正常的四行（工资收入、餐饮、早餐、咖啡）是 listitem；已隐藏的一栏
+    // 折着，那里的行（宠物）还没渲染
+    // 行的可访问名是分类名（缩进不算——可访问名会去掉首尾的空白）
+    expect(screen.getByRole("listitem", { name: "早餐" })).toBeInTheDocument();
+
+    const items = () => screen.getAllByRole("listitem");
+    expect(items()).toHaveLength(4);
+
+    // 展开已隐藏的一栏：那里的行（宠物）也是 listitem（HiddenCategories）
+    await user.click(screen.getByText(/已隐藏（1）/));
+    await waitFor(() => expect(items()).toHaveLength(5));
+    expect(screen.getByRole("listitem", { name: "宠物" })).toBeInTheDocument();
+
+    // 容器的语义是 list：收入、支出两组各一个，展开已隐藏后是第三个
+    expect(screen.getAllByRole("list")).toHaveLength(3);
   });
 
   it("WEB-U01：收入组在前、支出组在后，早餐缩进在餐饮下面并带图标，预置的标着预置，每项有该有的动作，已隐藏的折成一栏", async () => {
@@ -104,9 +123,8 @@ describe("分类管理列表", () => {
 
     // 早餐缩进显示在 餐饮 下面并带 coffee 的图标
     const breakfastName = screen.getByText("早餐");
-    const breakfastRow = breakfastName.closest(
-      ".ant-listy-item",
-    ) as HTMLElement;
+    // 行按角色找：可访问名是分类名本身，缩进的全角空格不算
+    const breakfastRow = screen.getByRole("listitem", { name: "早餐" });
     expect(breakfastName.textContent).toBe("\u3000早餐");
     expect(
       rowOf("餐饮").compareDocumentPosition(breakfastRow) &

@@ -1,5 +1,7 @@
 package io.github.cwowhappy.familyfinance.config;
 
+import io.github.cwowhappy.familyfinance.account.api.AccountSecurityController;
+import io.github.cwowhappy.familyfinance.account.api.PasswordResetController;
 import io.github.cwowhappy.familyfinance.shared.api.HealthController;
 import io.github.cwowhappy.familyfinance.shared.api.RestAccessDeniedHandler;
 import io.github.cwowhappy.familyfinance.shared.api.RestAuthenticationEntryPoint;
@@ -38,6 +40,8 @@ public class SecurityConfig {
       @Qualifier("sessionAuthenticationFilter") OncePerRequestFilter sessionAuthenticationFilter,
       @Qualifier("passwordChangeRequiredFilter") OncePerRequestFilter passwordChangeRequiredFilter,
       @Qualifier("rateLimitFilter") OncePerRequestFilter rateLimitFilter,
+      // F-006 决策 10 的按用户限流（设计 5.6 节）：键是用户标识，必须排在会话认证之后
+      @Qualifier("accountActionRateLimitFilter") OncePerRequestFilter accountActionRateLimitFilter,
       // 接口的 OpenAPI 文档（/v3/api-docs）默认不公开，local 配置下公开（安全设计 4.2 节）
       @Value("${app.api-docs.public:false}") boolean apiDocsPublic)
       throws Exception {
@@ -50,6 +54,9 @@ public class SecurityConfig {
         .addFilterBefore(rateLimitFilter, AbstractPreAuthenticatedProcessingFilter.class)
         .addFilterBefore(sameOriginRequestFilter, UsernamePasswordAuthenticationFilter.class)
         .addFilterBefore(sessionAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+        // 账号操作的按用户限流（F-006 决策 10）：排在会话认证之后、必须先改密码之前——认证之后先限流，
+        // 处在“必须先改密码”状态的用户刷账号安全的接口也照常计数，超限先见 429、再看 403（设计 5.6 节）
+        .addFilterBefore(accountActionRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
         .addFilterBefore(passwordChangeRequiredFilter, UsernamePasswordAuthenticationFilter.class)
         .httpBasic(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)
@@ -61,8 +68,16 @@ public class SecurityConfig {
           auth.requestMatchers(HealthController.PATH).permitAll();
           // /actuator 只在容器网络里能访问，反向代理不转发它
           auth.requestMatchers("/actuator/health/**").permitAll();
-          // 注册、登录和退出登录是公开的（设计 2.1 节）
-          auth.requestMatchers("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/logout")
+          // 注册、登录和退出登录是公开的（设计 2.1 节）；微信授权的回调也是——绑定动作在 state 行上、不靠会话
+          // （设计 2.6 节），浏览器从微信跳回来的 GET；找回密码的两条也是（F-006 设计 2.1 节，防枚举的次序在
+          // PasswordResetService）——放行清单的常量挂在控制器上
+          auth.requestMatchers(
+                  "/api/v1/auth/register",
+                  "/api/v1/auth/login",
+                  "/api/v1/auth/logout",
+                  AccountSecurityController.PATH_WECHAT_CALLBACK,
+                  PasswordResetController.PATH_CODE,
+                  PasswordResetController.PATH_RESET)
               .permitAll();
           if (apiDocsPublic) {
             auth.requestMatchers("/v3/api-docs/**").permitAll();

@@ -32,6 +32,10 @@
 | `SPRING_PROFILES_ACTIVE` | `local` | 配置的名字：`local`、`test` |
 | `REGISTRATION_INVITE_CODE` | `local-dev-invite-code` | 注册的邀请码。`local` 有默认值；`test` 配置下必须由环境变量提供，没有它服务起不来 |
 | `APP_EXCHANGE_PROVIDER` | `frankfurter` | 汇率数据源（F-005）：`frankfurter` 是真实的 Frankfurter 服务（免密钥），`fixed` 是代码内置固定表的替身，集成测试和持续集成的整套环境用它 |
+| `FIELD_ENCRYPTION_KEY` | （`local` 配置里有公开的假值） | 字段加密的密钥（F-006）：Base64 编码的 32 字节。`local` 的假值写在 `application-local.yml`、只用于本机；`test` 配置下必须由环境变量提供，没有它服务起不来 |
+| `FIELD_ENCRYPTION_KEY_VERSION` | `1` | 字段加密密钥的版本号（F-006），轮换时递增 |
+| `APP_SMS_PROVIDER` | `fixed` | 短信网关的来源（F-006）：`aliyun` 是真实的阿里云短信，`fixed` 是代码内置的替身（同时向测试取码接口供码），集成测试用它 |
+| `APP_WECHAT_PROVIDER` | `fixed` | 微信网关的来源（F-006）：`wechat` 是真实的微信开放平台，`fixed` 是替身，集成测试用它 |
 
 配置文件在 `src/main/resources/`：`application.yml` 是三个环境共用的，`application-local.yml` 和 `application-test.yml` 是各自差异的部分。接口文档只在 `local` 和 `test` 下开启；`local` 下公开，`test` 下要登录。
 
@@ -64,7 +68,7 @@ services/api/
     │   │   ├── FamilyFinanceApplication.java   启动类
     │   │   ├── config/          Spring 的配置类：安全、领域服务的装配、定时任务、接口文档、运维命令的入口
     │   │   ├── shared/          共享内核，所有模块都可以用（见下）
-    │   │   ├── account/         用户、会话、审计日志：注册、登录、退出、修改密码、运维命令重置密码
+    │   │   ├── account/         用户、会话、审计日志：注册、登录、退出、修改密码、运维命令重置密码、手机号和微信的绑定与解绑、短信找回密码
     │   │   ├── ledger/          账本、启用的币种、当前选中的账本；账本访问权限的判定（家庭账本的角色经端口问 `family`）
     │   │   ├── family/          家庭、成员关系、邀请、成员档案：家庭的创建和管理（成员、转让、解散）、邀请的生成和接受、成员档案的管理
     │   │   ├── bookkeeping/     资金账户、交易、分类、标签：账户和记账的接口、分类的管理（新增、编辑、隐藏、合并、删除）、标签的管理、流水的条件查找、余额的计算、记账的默认值、预置分类的种子表和复制、幂等键、清除已删除交易和过期幂等键的定时任务
@@ -87,15 +91,16 @@ services/api/
 
 业务模块是限界上下文，每个模块四个包，依赖的方向是 `api` → `application` → `domain` ← `infrastructure`（[总体架构](../../docs/technical/总体架构.md)第 3 章、[代码规范](../../standards/代码规范.md)第 3 章）。模块之间只通过对方 `application` 层公开的服务协作。
 
-`shared` 是共享内核，不是业务模块，目前有三部分：
+`shared` 是共享内核，不是业务模块，目前有四部分：
 
 | 包 | 放什么 |
 |---|---|
-| `shared/domain` | 领域层的公共部分：金额的值对象 `Money`，领域异常的基类和错误码，UUIDv7 标识的生成器 `UuidV7Generator`，业务日期的时区和“今天” `BusinessDates`（F-004 起） |
+| `shared/domain` | 领域层的公共部分：金额的值对象 `Money`，领域异常的基类和错误码，UUIDv7 标识的生成器 `UuidV7Generator`，业务日期的时区和“今天” `BusinessDates`（F-004 起），字段加密的端口 `FieldCipher`（F-006 起） |
 | `shared/api` | 接口层的公共部分：健康检查的接口、统一的错误处理、请求标识和请求日志、登录失败和没有权限时的响应、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser` 和它的参数解析器、从请求里读客户端信息的 `ClientRequests`（F-004 起从 `account` 挪过来） |
-| `shared/application` | `ClientRequests.of` 返回的 `ClientInfo`（和 `ClientRequests` 一起挪的） |
+| `shared/application` | `ClientRequests.of` 返回的 `ClientInfo`（和 `ClientRequests` 一起挪的）、字段加密的配置 `FieldEncryptionProperties`（F-006 起） |
+| `shared/infrastructure` | 各模块共用的技术实现（F-006 起）：字段加密的实现 `AesGcmFieldCipher`、日志里手机号掩码的转换规则 `MaskingMessageConverter` |
 
-所以它没有 `infrastructure`：共享内核里没有直接碰数据库和外部接口的东西，也没有需要编排的用例（`shared/application` 里只有上面那一个类型）。
+`shared/infrastructure` 只放各模块共用的技术实现，不碰数据库和业务的外部接口（共享内核里也没有需要编排的用例，`shared/application` 里只有上面那两个类型）。
 
 `config` 放 Spring 的配置类，负责把各处的组件装配起来，不写业务。
 
@@ -104,7 +109,7 @@ services/api/
 - **健康检查**：`GET /api/v1/health` 是公开的；`/actuator/health/**` 只在容器网络里能访问。
 - **统一的错误处理**：异常在 `GlobalExceptionHandler` 里转换成统一的格式，接口不自己拼错误的响应（[接口设计](../../standards/接口设计.md)第 5 章）。
 - **请求标识和请求日志**：每个请求带一个 `X-Request-Id`，写进这条请求的每一条日志。
-- **默认拒绝**：除了公开的路径（健康检查、注册、登录、退出登录），都要认证。登录已由 F-001 在 `account` 模块实现：会话由 Cookie `ffm_session` 携带，没有登录的请求返回 401；处在“必须先改密码”状态的用户只放行查看自己、修改密码和退出登录。
+- **默认拒绝**：除了公开的路径（健康检查、注册、登录、退出登录、找回密码的两条、微信授权的回调），都要认证。登录已由 F-001 在 `account` 模块实现：会话由 Cookie `ffm_session` 携带，没有登录的请求返回 401；处在“必须先改密码”状态的用户只放行查看自己、修改密码和退出登录。
 - **跨站请求伪造的防护**：`shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源的校验，写接口只接受 JSON，不用 Spring 的 CSRF 令牌。
 - **金额的值对象** `Money`：一律用 `BigDecimal`；折算只有 `multiply` 一条路，小数位由调用方按目标币种传入（本位币金额按本位币的小数位），一律四舍五入（`HALF_UP`）。
 - **JSON 的约定**：小数（`BigDecimal`）在响应里一律是十进制的字符串，例如 `"1234.56"`，不用 JSON 的数字（接口设计 2.2 节）。配置在 `config/JsonConfig`，DTO 里不用逐个字段加注解。
@@ -148,7 +153,7 @@ services/api/
 
 | 模块 | 服务端的职责 | 规格文档 |
 |---|---|---|
-| 01 账号、家庭与账本 | 账号、家庭、成员和账本的接口；账本的权限校验 | [01-账号家庭与账本](../../docs/product/specs/01-账号家庭与账本.md) |
+| 01 账号、家庭与账本 | 账号、家庭、成员和账本的接口；账本的权限校验；手机号和微信的绑定、找回密码 | [01-账号家庭与账本](../../docs/product/specs/01-账号家庭与账本.md) |
 | 02 收支管理 | 交易的保存、修改和删除；余额的同步更新；分类和标签 | [02-收支管理](../../docs/product/specs/02-收支管理.md) |
 | 03 资金账户 | 账户和余额的计算 | [03-资金账户](../../docs/product/specs/03-资金账户.md) |
 | 04 多币种 | 汇率的获取、折算、汇兑损益 | [04-多币种](../../docs/product/specs/04-多币种.md) |

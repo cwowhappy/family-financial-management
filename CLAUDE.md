@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 框架和工具的版本以两个代码库自己的构建文件为准（`package.json`、`build.gradle.kts`）。
 
-**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾；第一个 F-001 已合并进 `main`，状态是测试中（等手工验收）；第二个 F-002 资金账户与记账已合并进 `main`，状态是测试中（等手工验收）；第三个 F-003 分类标签与流水查找已合并进 `main`，状态是测试中（等手工验收）；第四个 F-004 家庭与成员已合并进 `main`，状态是测试中（等手工验收）；第五个 F-005 多币种与账本设置已合并进 `main`，状态是测试中（等手工验收）。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
+**当前进度**：M0（工程准备）已完成。M1 基础记账进行中（2026-12-26 开工，计划完成日 2027-01-02），拆成 6 个 feature，依次是注册登录与个人账本、资金账户与记账、分类标签与流水查找、家庭与成员、多币种与账本设置、账号安全与收尾；第一个 F-001 已合并进 `main`，状态是测试中（等手工验收）；第二个 F-002 资金账户与记账已合并进 `main`，状态是测试中（等手工验收）；第三个 F-003 分类标签与流水查找已合并进 `main`，状态是测试中（等手工验收）；第四个 F-004 家庭与成员已合并进 `main`，状态是测试中（等手工验收）；第五个 F-005 多币种与账本设置已合并进 `main`，状态是测试中（等手工验收）；第六个 F-006 账号安全与收尾在开发中（分支 `feature/f-006-account-security`）。业务模块、登录和业务表随各 feature 增加，做哪个 feature 先读它自己的目录。最新的进度看 [README](README.md) 的“当前进度”、[里程碑](docs/product/里程碑.md)和 [feature 开发](features/README.md)的索引。
 
 **语言**：文档、注释、提交信息、测试的名称（Java 的 `@DisplayName`、前端的 `it('…')`）都用中文；标识符、目录名、Git 的分支名用英文。
 
@@ -41,7 +41,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | 命令 | 作用 |
 |---|---|
 | `./gradlew bootRun` | 启动，监听 8080。默认激活 `local` 配置：日志是 DEBUG，接口文档公开在 `/swagger-ui.html` |
-| `./gradlew check` | **提交之前要跑通**。依次是格式（Spotless）、静态检查（Checkstyle）、全部测试、架构规则、覆盖率的底线（领域层里计算类的分支覆盖率不低于 90%）。持续集成跑的就是它 |
+| `./gradlew check` | **提交之前要跑通**。依次是格式（Spotless）、静态检查（Checkstyle）、全部测试、架构规则、两条覆盖率底线（整体行 90%、分支 80%；领域层里计算类的分支覆盖率不低于 90%）。持续集成跑的就是它 |
 | `./gradlew check jacocoTestReport` | 同上，加上覆盖率的报告，在 `build/reports/jacoco` |
 | `./gradlew test` | 全部测试。需要 Docker：连接数据库的测试用 Testcontainers 起临时的 PostgreSQL |
 | `./gradlew test --tests '*MoneyTest'` | 只跑一个测试类 |
@@ -98,7 +98,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 模块怎么分、每个模块负责哪些实体、聚合怎么划分，在[总体架构](docs/technical/总体架构.md)第 3 章。根包下第一层的子包，除了 `shared` 和 `config`，都算业务模块。
 
-- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在有三部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码、UUIDv7 标识的生成器 `UuidV7Generator`、业务日期的时区和“今天” `BusinessDates`）、`shared/api`（健康检查、统一的错误处理、请求标识和请求日志、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser`、从请求里读客户端信息的 `ClientRequests`）和 `shared/application`（`ClientRequests.of` 返回的 `ClientInfo`；共享内核只有这一个应用层的类，没有需要编排的用例）。
+- `shared` 是**共享内核**，不是业务模块，也不依赖任何模块。现在有四部分：`shared/domain`（金额的值对象 `Money`、领域异常的基类、错误码、UUIDv7 标识的生成器 `UuidV7Generator`、业务日期的时区和“今天” `BusinessDates`、字段加密的端口 `FieldCipher`）、`shared/api`（健康检查、统一的错误处理、请求标识和请求日志、跨站请求伪造的过滤器 `SameOriginRequestFilter`、取当前用户的 `CurrentUser`、从请求里读客户端信息的 `ClientRequests`）、`shared/application`（`ClientRequests.of` 返回的 `ClientInfo`、字段加密的配置 `FieldEncryptionProperties`——F-006 起；没有需要编排的用例）和 `shared/infrastructure`（各模块共用的技术实现，F-006 起：字段加密的实现 `AesGcmFieldCipher`、日志里手机号掩码的转换规则 `MaskingMessageConverter`）。
 - `config` 放 Spring 的配置类，负责装配。
 
 **这些规则由 ArchUnit 强制执行。** 规则写在测试代码的 [ArchitectureRules](services/api/src/test/java/io/github/cwowhappy/familyfinance/architecture/ArchitectureRules.java) 里：`ArchitectureTest` 用它检查主代码，`ArchitectureRulesTest` 再用一组故意违规的类验证每条规则都确实拦得住。按模块生成的那两条（模块只公开它的应用层、共享内核不依赖模块）随着代码里出现的模块自动生效。
@@ -119,7 +119,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 业务模块接上来就会经过它们，不用各写一套：
 
 - **请求标识**：`RequestIdFilter` 给每个请求一个 `X-Request-Id`，写进这条请求的每一条日志，也写进错误响应。请求日志只记方法、路径、状态码和耗时。
-- **默认拒绝**：`SecurityConfig` 里除了公开的路径（健康检查、注册、登录、退出登录，以及 `local` 配置下公开的接口文档），所有接口都要认证，没有登录返回 401。
+- **默认拒绝**：`SecurityConfig` 里除了公开的路径（健康检查、注册、登录、退出登录、找回密码的两条、微信授权的回调，以及 `local` 配置下公开的接口文档），所有接口都要认证，没有登录返回 401。
 - **统一的错误响应**：领域的规则不满足时抛出 `DomainException` 的子类（定义在模块的 `domain/exception` 下，带错误码），由 `GlobalExceptionHandler` 转换成 `{ code, message, details, requestId }`。业务规则的错误码一律是 422。参数校验失败是 `VALIDATION_FAILED`，`details` 里每一项的 `code` 由 Bean Validation 的约束名转来，例如 `NotBlank` 变成 `NOT_BLANK`。`message` 是给人看的中文，可以直接展示给用户。
 - **JSON**：`JsonConfig` 把所有 `BigDecimal` 在响应里输出成十进制的字符串，例如 `"1234.56"`，DTO 里不用逐个字段加注解。请求里字符串和数字都接受。
 - **表结构**：只由 Flyway 的迁移创建（`src/main/resources/db/migration`，文件名 `V<四位序号>__<英文描述>.sql`），Hibernate 只做核对（`ddl-auto: validate`）。只在测试里用的迁移放在 `db/migration/test`。已经合并进 `main` 的迁移只追加、不修改，并且要向前兼容，因为应用回滚之后还要能运行。
@@ -137,7 +137,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 3. 数据访问层：属于账本的表都带 `ledger_id`，仓储的每个查询方法都带账本的标识，引用账本内对象的列用复合外键。
 4. 测试：每个接口至少四个用例，分别是未登录 401、没有权限 403、访问别人的账本 403 并且响应里没有任何数据、有权限时结果正确。
 
-**登录已由 F-001 实现**（用户名和密码，注册凭邀请码）：会话存在服务端，浏览器用 HttpOnly 的 Cookie `ffm_session` 携带；跨站请求伪造的防护不用 Spring 的令牌，由 `shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源校验；注册、登录和查看、接受邀请按客户端地址限流（环境变量 `APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE`）；登录、退出、修改密码、重置密码和家庭的五个动作记审计日志。四道防线里第一道和第二道已就位，越权的用例跟接口一起写。手机号和微信的绑定、找回密码随 F-006，见[安全设计](docs/technical/安全设计.md)。
+**登录已由 F-001 实现**（用户名和密码，注册凭邀请码）：会话存在服务端，浏览器用 HttpOnly 的 Cookie `ffm_session` 携带；跨站请求伪造的防护不用 Spring 的令牌，由 `shared/api` 的 `SameOriginRequestFilter` 在认证之前做同源校验；注册、登录和查看、接受邀请按客户端地址限流（环境变量 `APP_SECURITY_RATE_LIMIT_REGISTER_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_LOGIN_PER_MINUTE`、`APP_SECURITY_RATE_LIMIT_JOIN_PER_MINUTE`）；登录、退出、修改密码、重置密码和家庭的五个动作记审计日志。四道防线里第一道和第二道已就位，越权的用例跟接口一起写。手机号和微信的绑定、找回密码已由 F-006 实现：手机号在库里是 AES-256-GCM 的密文加盲索引，明文只对本人返回；找回密码按用户名开始（没绑定手机号的走运维命令重置），解绑要输当前密码，找回密码的两条公开接口和账号安全的五条登录态接口按地址或按用户限流——接口与错误码见[接口契约](docs/technical/接口契约.md)、[安全设计](docs/technical/安全设计.md)。
 
 ### 金额
 

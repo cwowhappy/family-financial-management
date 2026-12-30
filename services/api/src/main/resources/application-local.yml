@@ -7,6 +7,10 @@ springdoc:
 app:
   api-docs:
     public: true
+  security:
+    field-encryption:
+      # 本机开发的假密钥（32 字节的 Base64，设计 5.2 节写明的那串，性质同 local-dev-invite-code）：只用于本机
+      key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 
 logging:
   level:

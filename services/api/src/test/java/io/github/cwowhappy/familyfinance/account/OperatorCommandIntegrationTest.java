@@ -368,6 +368,8 @@ class OperatorCommandIntegrationTest extends AbstractIntegrationTest {
         "--spring.datasource.password=" + environment.getProperty("spring.datasource.password"));
     args.add("--spring.flyway.locations=classpath:db/migration,classpath:db/migration/test");
     args.add("--app.registration.invite-code=test-invite");
+    // 字段加密的主密钥（app.security.field-encryption.key 在 test 配置下没有默认值，设计 5.2 节；值照 IntegrationTest 的公开假值）
+    args.add("--app.security.field-encryption.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
     args.addAll(List.of(extraProperties));
     if (command != null) {
       args.add("--app.command=" + command);

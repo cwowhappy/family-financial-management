@@ -84,6 +84,13 @@ public final class TestRequests {
     return post(fromAddress, path, jsonBody, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
   }
 
+  /** 发一个带会话 Cookie 的 JSON POST（绑定、解绑这一类登录态写接口用）；token 为空时不带 Cookie。 */
+  public HttpResponse<String> postJsonWithSession(String path, String token, String jsonBody)
+      throws IOException, InterruptedException {
+    return http.postRaw(
+        path, token, jsonBody, Map.of(HttpHeaders.CONTENT_TYPE, "application/json"));
+  }
+
   /** 从给定的客户端地址发一个 POST，请求头由用例指定。 */
   public HttpResponse<String> post(
       String fromAddress, String path, String body, Map<String, String> headers)
@@ -133,5 +140,13 @@ public final class TestRequests {
   public HttpResponse<String> getWithCookie(String path, String token)
       throws IOException, InterruptedException {
     return http.get(path, token);
+  }
+
+  /**
+   * 发一个不带会话 Cookie 的 GET：微信回调是公开路径（绑定动作在 state 行上、不靠会话，设计 2.6 节）， BND-I14 起的回调用例一律不带 Cookie
+   * 发，钉住公开放行。
+   */
+  public HttpResponse<String> getNoCookie(String path) throws IOException, InterruptedException {
+    return http.get(path, null);
   }
 }

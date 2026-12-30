@@ -29,6 +29,10 @@ RUN groupadd --system app && useradd --system --gid app --home-dir /app --shell 
 
 COPY --from=build --chown=app:app /workspace/build/libs/family-finance-api.jar app.jar
 
+# 镜像缺省按 test 配置启动：裸跑镜像时 REGISTRATION_INVITE_CODE、FIELD_ENCRYPTION_KEY 这类必填的键没有默认值，
+# 服务起不来并给出明确原因（决策 12，F-006 设计 5.7 节）；编排显式设置 SPRING_PROFILES_ACTIVE，不受这一行影响。
+ENV SPRING_PROFILES_ACTIVE=test
+
 USER app
 EXPOSE 8080
 

@@ -3,10 +3,15 @@ package io.github.cwowhappy.familyfinance.config;
 import io.github.cwowhappy.familyfinance.shared.api.CurrentUser;
 import io.github.cwowhappy.familyfinance.shared.api.NullableRefSchemas;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.servers.Server;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.utils.SpringDocUtils;
@@ -44,5 +49,56 @@ public class OpenApiConfig {
     // 可空的对象引用 springdoc 生成的是 $ref 旁边挂 type: null（3.1 下那是交集语义，生成前端类型的工具也不认），
     // 交给 NullableRefSchemas 统一改写成 anyOf 两支（Task 12a）
     return NullableRefSchemas::rewrite;
+  }
+
+  @Bean
+  OpenApiCustomizer jsonResponseMediaTypesCustomizer() {
+    // 接口全收发 JSON，springdoc 对没标 content 的响应生成的媒体类型是 */*：
+    // 统一声明成 application/json，生成的文档和类型不出现没人会发的媒体类型（F-002 遗留 12）
+    return OpenApiConfig::rewriteResponseMediaTypes;
+  }
+
+  @Bean
+  OpenApiCustomizer errorDetailRequiredPropertiesCustomizer() {
+    // ErrorDetail 是领域层的 record，不挂接口文档的注解（领域层不依赖接口文档的库，架构规则）：
+    // 它随 ErrorResponse 进了契约，三个属性在真实响应里都出现（DomainException 构造时三个都给），
+    // 在这里统一写进 required，前端按契约生成的明细字段才不是全可选
+    return OpenApiConfig::requireErrorDetailProperties;
+  }
+
+  /** 把 components 里 {@code ErrorDetail} 的全部属性名写进 {@code required}。 */
+  static void requireErrorDetailProperties(OpenAPI openApi) {
+    if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) {
+      return;
+    }
+    Schema<?> errorDetail = openApi.getComponents().getSchemas().get("ErrorDetail");
+    if (errorDetail == null || errorDetail.getProperties() == null) {
+      return;
+    }
+    errorDetail.setRequired(new ArrayList<>(errorDetail.getProperties().keySet()));
+  }
+
+  /** 把整份文档的响应内容里的通配媒体类型（{@code &#42;/&#42;}）换成 application/json，内容对象原样保留。 */
+  static void rewriteResponseMediaTypes(OpenAPI openApi) {
+    if (openApi.getPaths() == null) {
+      return;
+    }
+    for (PathItem pathItem : openApi.getPaths().values()) {
+      for (Operation operation : pathItem.readOperations()) {
+        if (operation.getResponses() == null) {
+          continue;
+        }
+        for (io.swagger.v3.oas.models.responses.ApiResponse response :
+            operation.getResponses().values()) {
+          if (response.getContent() == null) {
+            continue;
+          }
+          MediaType wildcard = response.getContent().remove("*/*");
+          if (wildcard != null) {
+            response.getContent().put("application/json", wildcard);
+          }
+        }
+      }
+    }
   }
 }

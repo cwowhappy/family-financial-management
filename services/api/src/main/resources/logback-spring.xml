@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- 日志写到标准输出，由容器引擎收集（部署架构第 6 章）。 -->
 <configuration>
+  <!-- 消息里形如手机号的片段先掩一遍（安全设计第 7 章第 3 条；设计 5.4 节）：PhoneNumber.toString 之外的兜底 -->
+  <conversionRule
+      conversionWord="maskMsg"
+      converterClass="io.github.cwowhappy.familyfinance.shared.infrastructure.logging.MaskingMessageConverter"/>
+
   <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
     <encoder>
-      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{40} [%X{requestId:-}] - %msg%n</pattern>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{40} [%X{requestId:-}] - %maskMsg%n</pattern>
       <charset>UTF-8</charset>
     </encoder>
   </appender>

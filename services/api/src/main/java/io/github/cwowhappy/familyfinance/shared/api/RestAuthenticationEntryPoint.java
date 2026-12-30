@@ -30,7 +30,8 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
       HttpServletResponse response,
       AuthenticationException authException)
       throws IOException {
-    log.warn("未登录或会话已失效：{} {}", request.getMethod(), request.getRequestURI(), authException);
+    // 未登录的探活是常态路径（页面的会话检查、过期后的静默请求），DEBUG 不带异常对象、不带堆栈（F-002 遗留 15）
+    log.debug("未登录或会话已失效：{} {}", request.getMethod(), request.getRequestURI());
     errorWriter.write(
         response, HttpStatus.UNAUTHORIZED, GlobalErrorCode.UNAUTHORIZED.code(), "请先登录", List.of());
   }
