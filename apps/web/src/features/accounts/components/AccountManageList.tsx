@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Card, Empty, Flex, Listy, Popconfirm, Typography } from "antd";
-import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import type { AccountListResponse, AccountResponse } from "@/lib/api/types.gen";
 import { useItemAction } from "@/lib/use-item-action";
@@ -38,9 +38,9 @@ export function AccountManageList({
     <Card
       title="账户管理"
       extra={
-        <Link href="/accounts/new">
-          <Button type="primary">添加账户</Button>
-        </Link>
+        <AppLinkButton href="/accounts/new" type="primary">
+          添加账户
+        </AppLinkButton>
       }
     >
       <Flex vertical gap={16}>
@@ -67,9 +67,9 @@ export function AccountManageList({
                         {actionError.message}
                       </Typography.Text>
                     )}
-                    <Link href={`/accounts/${account.id}/edit`}>
-                      <Button>编辑</Button>
-                    </Link>
+                    <AppLinkButton href={`/accounts/${account.id}/edit`}>
+                      编辑
+                    </AppLinkButton>
                     <Popconfirm
                       title="确定归档这个账户吗？"
                       okText="确认归档"

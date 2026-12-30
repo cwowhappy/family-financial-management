@@ -1,12 +1,12 @@
 "use client";
 
-import { Button, Flex } from "antd";
-import Link from "next/link";
+import { Flex } from "antd";
+import { AppLinkButton } from "@/components/AppLinkButton";
 
 /**
- * 首页的四个记账入口（设计 4.2）：入口用 antd 的 `Button`，导航用 `next/link`
- * 的 `Link`（客户端导航和预取）包住它——antd 6.7.5 的 `Button` 也支持 `href`
- * 属性，但那渲染的是原生的 `<a>`，不走 `next/link`。
+ * 首页的四个记账入口（设计 4.2）：用共享的 `AppLinkButton`（样式是 antd 的
+ * `Button`，普通的点击走客户端导航——antd 6.7.5 的 `Button` 带 `href` 渲染的
+ * 是原生的 `<a>`，客户端导航和预取由 `AppLinkButton` 补上）。
  */
 const ENTRIES = [
   { href: "/transactions/new", label: "记一笔" },
@@ -20,9 +20,9 @@ export function HomeActions() {
   return (
     <Flex wrap="wrap" gap={8}>
       {ENTRIES.map((entry) => (
-        <Link key={entry.href} href={entry.href}>
-          <Button>{entry.label}</Button>
-        </Link>
+        <AppLinkButton key={entry.href} href={entry.href}>
+          {entry.label}
+        </AppLinkButton>
       ))}
     </Flex>
   );

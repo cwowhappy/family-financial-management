@@ -10,7 +10,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import type {
   CategoryListResponse,
@@ -67,12 +67,12 @@ export function CategoryManageList({
               {actionError.message}
             </Typography.Text>
           )}
-          <Link href={`/settings/categories/${category.id}/edit`}>
-            <Button>编辑</Button>
-          </Link>
-          <Link href={`/settings/categories/${category.id}/merge`}>
-            <Button>合并</Button>
-          </Link>
+          <AppLinkButton href={`/settings/categories/${category.id}/edit`}>
+            编辑
+          </AppLinkButton>
+          <AppLinkButton href={`/settings/categories/${category.id}/merge`}>
+            合并
+          </AppLinkButton>
           <Popconfirm
             title="确定隐藏这个分类吗？"
             okText="确认隐藏"
@@ -106,9 +106,9 @@ export function CategoryManageList({
     <Card
       title="分类管理"
       extra={
-        <Link href="/settings/categories/new">
-          <Button type="primary">新增分类</Button>
-        </Link>
+        <AppLinkButton href="/settings/categories/new" type="primary">
+          新增分类
+        </AppLinkButton>
       }
     >
       <Flex vertical gap={16}>

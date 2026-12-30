@@ -9,7 +9,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import type { CategoryResponse } from "@/lib/api/types.gen";
 import { useItemAction } from "@/lib/use-item-action";
@@ -63,12 +63,12 @@ export function HiddenCategories({ items }: { items: CategoryResponse[] }) {
                         取消隐藏
                       </Button>
                     </Popconfirm>
-                    <Link href={`/settings/categories/${category.id}/edit`}>
-                      <Button>编辑</Button>
-                    </Link>
-                    <Link href={`/settings/categories/${category.id}/merge`}>
-                      <Button>合并</Button>
-                    </Link>
+                    <AppLinkButton href={`/settings/categories/${category.id}/edit`}>
+                      编辑
+                    </AppLinkButton>
+                    <AppLinkButton href={`/settings/categories/${category.id}/merge`}>
+                      合并
+                    </AppLinkButton>
                   </Flex>
                 </Flex>
               )}

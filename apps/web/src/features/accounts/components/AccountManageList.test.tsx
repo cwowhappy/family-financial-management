@@ -206,12 +206,12 @@ describe("账户管理（WEB-U17）", () => {
 
     const message =
       await screen.findByText("这张信用卡还有欠款，结清之后才能归档");
-    // 接口的说明显示在这一项的动作旁边：它和这一项的动作按钮（编辑）
-    // 在同一个动作区里
+    // 接口的说明显示在这一项的动作旁边：它和这一项的动作（编辑——现在是
+    // AppLinkButton，渲染成链接）在同一个动作区里
     const actionsArea = message.closest(".ant-flex");
     expect(actionsArea).toBeInTheDocument();
     expect(
-      within(actionsArea as HTMLElement).getByRole("button", {
+      within(actionsArea as HTMLElement).getByRole("link", {
         name: "编辑",
       }),
     ).toBeInTheDocument();

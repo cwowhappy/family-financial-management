@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Collapse, Listy, Typography } from "antd";
-import Link from "next/link";
+import { AppLinkButton } from "@/components/AppLinkButton";
 import { useCurrentLedger } from "@/features/app-shell/components/current-ledger";
 import type { AccountResponse } from "@/lib/api/types.gen";
 import { useItemAction } from "@/lib/use-item-action";
@@ -49,9 +49,9 @@ export function ArchivedAccounts({ items }: { items: AccountResponse[] }) {
                       >
                         取消归档
                       </Button>
-                      <Link href={`/transactions?accountId=${account.id}`}>
-                        <Button>看流水</Button>
-                      </Link>
+                      <AppLinkButton href={`/transactions?accountId=${account.id}`}>
+                        看流水
+                      </AppLinkButton>
                     </>
                   }
                 />
