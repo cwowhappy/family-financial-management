@@ -192,6 +192,12 @@ describe("家庭页", () => {
     expect(
       within(infoCard()).queryByRole("button", { name: "编辑" }),
     ).not.toBeInTheDocument();
+    // “成员”和“成员档案”两张卡片带可访问名（端到端按角色选卡片，
+    // F-004 遗留第 17 条：不再靠 antd 内部的标题类名区分）
+    expect(screen.getByRole("group", { name: "成员" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "成员档案" }),
+    ).toBeInTheDocument();
     // 成员：两行（张三 和档案同名，断言圈在成员卡里），没有“移除”
     expect(within(memberCard()).getByText("张三")).toBeInTheDocument();
     expect(within(memberCard()).getByText("李四")).toBeInTheDocument();

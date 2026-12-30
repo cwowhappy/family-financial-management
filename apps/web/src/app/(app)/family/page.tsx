@@ -68,7 +68,10 @@ export default async function FamilyPage() {
       <Card title="家庭信息">
         <FamilyInfo family={family} />
       </Card>
-      <Card title="成员">
+      {/* “成员”和“成员档案”两张卡片带可访问名（F-004 遗留第 17 条：两份
+          列表的行文本会撞，端到端和读屏按角色选卡片，不贴 antd 内部的标题
+          类名；antd 的 Card 把多余的属性传到根节点上） */}
+      <Card title="成员" role="group" aria-label="成员">
         <MemberList
           memberships={memberships}
           canRemove={family.myRole === "ADMIN"}
@@ -79,7 +82,7 @@ export default async function FamilyPage() {
           <InvitationPanel family={family} invitation={invitation} />
         </Card>
       )}
-      <Card title="成员档案">
+      <Card title="成员档案" role="group" aria-label="成员档案">
         <MemberProfileList profiles={profiles} />
       </Card>
       <Card title="退出与解散">
