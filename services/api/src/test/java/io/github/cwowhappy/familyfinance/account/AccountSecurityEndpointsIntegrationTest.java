@@ -376,6 +376,37 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("绑定手机号时验证码过期、从没发过码都是 INVALID，不是作废的 REVOKED（BND-I21）")
+  void expiredOrNeverIssuedCodeIsInvalidNotRevoked() throws Exception {
+    // BND-I21（需求第 6 条；设计 1.6 节）：没有可用的行时照找回密码的提交区分——过期、从没发过统一 INVALID，
+    // 只有输错 5 次作废才是 REVOKED（BND-I11）。产品负责人 2026-12-31 确认改成和找回一致
+    TestAccounts.TestAccount jia = testAccounts.create("jia" + TestNames.randomSuffix());
+    sendCode(jia, "13900000002");
+    String code = boundAccounts.latestCode(jia, "13900000002");
+    TestClock.advance(Duration.ofMinutes(6));
+
+    HttpResponse<String> expired =
+        requests.postJsonWithSession(
+            AccountSecurityController.PATH_PHONE,
+            jia.token(),
+            body("phone", "13900000002", "code", code));
+    assertThat(expired.statusCode()).as("过期的码").isEqualTo(422);
+    assertThat(ErrorResponseAssert.codeOf(expired, objectMapper))
+        .as("过期的码")
+        .isEqualTo("ACC_VERIFICATION_CODE_INVALID");
+
+    HttpResponse<String> neverIssued =
+        requests.postJsonWithSession(
+            AccountSecurityController.PATH_PHONE,
+            jia.token(),
+            body("phone", "13900000009", "code", "123456"));
+    assertThat(neverIssued.statusCode()).as("从没发过码的号码").isEqualTo(422);
+    assertThat(ErrorResponseAssert.codeOf(neverIssued, objectMapper))
+        .as("从没发过码的号码")
+        .isEqualTo("ACC_VERIFICATION_CODE_INVALID");
+  }
+
+  @Test
   @DisplayName("发码和取码：200 带空对象，取到 6 位数字，11 位查询串规范化成 E.164，重发的码不同（VC-I01）")
   void sendAndFetchCodeShape() throws Exception {
     TestAccounts.TestAccount jia = testAccounts.create("jia" + TestNames.randomSuffix());

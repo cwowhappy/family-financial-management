@@ -211,7 +211,17 @@ public class AccountSecurityService {
     VerificationCode issued =
         verificationCodes
             .findLatestUsable(blindIndex, VerificationCodePurpose.BIND_PHONE, now)
-            .orElseThrow(VerificationCodeRevokedException::new);
+            .orElse(null);
+    if (issued == null) {
+      // 没有可用的行：次数到上限的是“输错作废”（BND-I11 的第 6 次），过期、重放、从没发过统一报无效（BND-I21）——
+      // 和找回密码的提交同一个口径（设计 1.5 节第 3 步、1.6 节），产品负责人 2026-12-31 确认
+      VerificationCode latest =
+          verificationCodes.findLatest(blindIndex, VerificationCodePurpose.BIND_PHONE).orElse(null);
+      if (latest != null && latest.getAttemptCount() >= VerificationCode.MAX_ATTEMPTS) {
+        throw new VerificationCodeRevokedException();
+      }
+      throw new VerificationCodeInvalidException();
+    }
     if (!issued.matches(VerificationCodeRules.hmac(issued.getCodeSalt(), request.code()))) {
       // 失败计数独立提交（设计 1.6 节）：输错的计数不随落库事务回滚；第 5 次也是 INVALID——作废发生在这次计数里
       verificationCodes.recordFailedAttempt(issued.getId(), now);

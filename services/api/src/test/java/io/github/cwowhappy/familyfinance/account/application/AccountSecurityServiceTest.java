@@ -24,6 +24,8 @@ import io.github.cwowhappy.familyfinance.account.domain.WechatGateway;
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsSendFailedException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeInvalidException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeRevokedException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatTakenException;
@@ -167,6 +169,28 @@ class AccountSecurityServiceTest {
     assertThat(userService.removePhoneBindingCalls).isEqualTo(1);
     assertThat(sequence)
         .containsExactly("audit:PHONE_UNBOUND:FAILURE:139****0001", "removePhoneBinding");
+  }
+
+  @Test
+  @DisplayName("绑定手机号没有可用的验证码：输错 5 次作废的报 REVOKED，从没发过码的号码报 INVALID（BND-I21）")
+  void bindPhoneDistinguishesRevokedFromNeverIssued() {
+    // BND-I21（需求第 6 条；设计 1.6 节）：没有可用的行时照找回密码的提交查最近一条——次数到上限是输错作废，
+    // 过期、重放、从没发过统一报无效。过期和重放由集成用例钉（这里时钟是固定的），钉这两种
+    service.sendPhoneCode(jia.getId(), new SendPhoneCodeRequest("13900000002"), CLIENT);
+    VerificationCode issued = codes.rows.get(0);
+    for (int attempt = 1; attempt <= VerificationCode.MAX_ATTEMPTS; attempt++) {
+      issued.recordFailedAttempt(T0);
+    }
+
+    assertThatThrownBy(() ->
+            service.bindPhone(jia.getId(), new BindPhoneRequest("13900000002", "000000"), CLIENT))
+        .isInstanceOf(VerificationCodeRevokedException.class);
+
+    // 从没发过码的号码：没有行可查，报无效而不是作废；两种情形落库都没有被调
+    assertThatThrownBy(() ->
+            service.bindPhone(jia.getId(), new BindPhoneRequest("13900000009", "000000"), CLIENT))
+        .isInstanceOf(VerificationCodeInvalidException.class);
+    assertThat(userService.sequence).doesNotContain("applyPhoneBinding");
   }
 
   @Test
