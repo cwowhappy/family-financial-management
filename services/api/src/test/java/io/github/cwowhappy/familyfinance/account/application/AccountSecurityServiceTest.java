@@ -53,8 +53,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 /**
  * 账号安全的编排（发码、绑定、解绑的口令校验，微信的发起授权与回调）：验证码的散列、发送失败的补偿删行和解绑的口令校验都在落库事务之外 （设计 1.5、1.6 节）。用例是
- * VC-U05、BND-U04、BND-U08，见 test-cases/手机号与验证码.md、绑定与解绑.md； 另有四条只靠替身造得出时序的分支用例（state 消费拿
- * 0、目标用户已绑、落库守卫的竞争、未绑定解绑——修复轮，控制者点名）。
+ * VC-U05、BND-U04、BND-U08、BND-I21（单元半条），见 test-cases/手机号与验证码.md、绑定与解绑.md； 另有四条只靠替身造得出时序的分支用例（state
+ * 消费拿 0、目标用户已绑、落库守卫的竞争、未绑定解绑——修复轮，控制者点名）。
  *
  * <p>协作者全部用替身，不连数据库（照 {@code PasswordServiceTest} 的写法）：验证码仓储的替身按真实实现的语义做计数和删行，
  * 事务边界的替身只记录收到了什么。审计失败的次序（先记审计、再抛）用编排与替身共用的一张调用次序表钉住。
@@ -390,7 +390,7 @@ class AccountSecurityServiceTest {
     @Override
     public Optional<VerificationCode> findLatest(
         String phoneBlindIndex, VerificationCodePurpose purpose) {
-      // 绑定的编排用不到它（找回的提交区分“输错作废”和“过期/重放”用）；替身照真实的口径取最近一条
+      // 绑定和找回的提交都靠它区分“输错作废”和“过期/重放/没发过”（BND-I21、RST-I08）；替身照真实的口径取最近一条
       return rows.stream()
           .filter(code ->
               code.getPhoneBlindIndex().equals(phoneBlindIndex) && code.getPurpose() == purpose)

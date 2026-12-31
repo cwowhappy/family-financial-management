@@ -184,8 +184,9 @@ public class AccountSecurityService {
    * 绑定手机号（FS-ACC-01 处理逻辑第 7 步；设计 1.5、1.6、2.2 节）。
    *
    * <p>次序：已绑定先拦（绑定入口也要在消费之前拦，设计 1.7 节的“聚合拦”指规则归属，次序上应用服务先于消费）→ 按盲索引查重（在消费验证码之前，BND-I06）→
-   * 取这个号码、这个用途最近一条可用的验证码行（没有就是作废或过期， BND-I11 的第 6 次）→ 校验（散列用恒定时间的比较；不对则 {@code recordFailedAttempt}
-   * 独立提交——它自己包事务模板， 不随落库事务回滚——“错 5 次作废”成立的前提）→ 落库事务 {@code UserService.applyPhoneBinding}。
+   * 取这个号码、这个用途最近一条可用的验证码行（没有可用的行时再查最近一条区分：次数到上限是输错作废、报 REVOKED——BND-I11 的第 6 次；过期、重放、从没发过报
+   * INVALID——BND-I21）→ 校验（散列用恒定时间的比较；不对则 {@code recordFailedAttempt} 独立提交——它自己包事务模板， 不随落库事务回滚——“错 5
+   * 次作废”成立的前提）→ 落库事务 {@code UserService.applyPhoneBinding}。
    *
    * <p>落库撞 {@code ux_users_phone_blind_index} 唯一约束的违例从 {@code UserService.applyPhoneBinding}
    * 的提交冒出来，在这里翻译成 {@link PhoneTakenException}（BND-U08 钉住）。

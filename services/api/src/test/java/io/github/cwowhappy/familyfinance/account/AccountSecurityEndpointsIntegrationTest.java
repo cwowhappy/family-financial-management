@@ -404,6 +404,15 @@ class AccountSecurityEndpointsIntegrationTest extends AbstractIntegrationTest {
     assertThat(ErrorResponseAssert.codeOf(neverIssued, objectMapper))
         .as("从没发过码的号码")
         .isEqualTo("ACC_VERIFICATION_CODE_INVALID");
+
+    // 用户仍未绑定；绑定失败不写审计（设计 5.5 节的口径，用例的预期）
+    assertThat(getMe(jia).phone()).isNull();
+    Integer boundAudits =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM audit_logs WHERE user_id = ?::uuid AND action = 'PHONE_BOUND'",
+            Integer.class,
+            jia.userId().toString());
+    assertThat(boundAudits).as("绑定成功的审计没有新行").isZero();
   }
 
   @Test
