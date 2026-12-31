@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.3 |
+| 版本 | v0.4 |
 | 日期 | 2026-12-30 |
 | 状态 | 已通过（2026-12-29；执行期更正随文档同步和整条分支评审的修复记入修订记录） |
 
@@ -186,7 +186,7 @@ public interface WechatGateway {
 - **两个账号同时绑同一个微信**：同理，`wechat_openid` 的唯一约束兜底，翻译成 `WechatTakenException`（需求第 22 条）。
 - **验证码的并发校验**：同一个验证码行被两个请求同时校验（比如重复提交），`findLatestUsable` 都查得到，但消费是单条 `UPDATE … SET consumed_at = :now WHERE id = :id AND consumed_at IS NULL AND expires_at > :now`——受影响行数只有先到的那个请求是 1，后到的拿 0 行、整体回滚并提示验证码无效。计数加一同理是单条 `UPDATE`，并发下不会把次数丢掉。两次状态变更都不靠“读出来改回去”，照 `JpaSessions` 的 `@Modifying` 批量语句先例（SessionRepository.java:34-42 的注释写明了这条纪律）。
 - **绑定的写路径**：`bindPhone` 的落库是 `User` 聚合的保存，单行更新，没有跨聚合的锁需求（账户、账本、家庭都不参与），不加锁。`wechat_auth_states` 的消费是单语句原子操作（1.2.4 节），回调重复到达（用户刷新）时第二次消费拿 0 行，按“没有完成绑定”重定向。
-- **事务的边界**：绑定与解绑的验证在编排层事务边界之外完成并独立提交——绑定验验证码（`matches`，错则 `recordFailedAttempt`），解绑验当前口令（`matches`，错则先记审计失败再抛，照 `PasswordService.change` 的写法，PasswordService.java:73-77）。仓库的既有做法是 `@Transactional` 只写在 application 层（UserService.java:65 起）、仓储实现用 `TransactionTemplate` 包自己的写操作（UserRepositoryImpl.java:33、42-50），没有 `REQUIRES_NEW` 的先例——验证调用不进落库事务，各自提交。落库事务（`UserService.applyPhoneBinding` 等，`@Transactional`）只装“消费验证码 + 改聚合 + 审计”。这条次序是“错 5 次作废”在绑定路径成立的前提：计数若和落库同事务，输错的 `recordFailedAttempt` 会随异常一起回滚，次数永远是 0，作废就永不生效。集成测试加一条：绑定路径对同一个验证码连错 5 次，第 6 次提示验证码已作废（`ACC_VERIFICATION_CODE_REVOKED`）。短信的发送、微信的换 openid 在一切事务之外；找回密码的次序见 1.5 节（校验和散列在外、消费和落库在内）。
+- **事务的边界**：绑定与解绑的验证在编排层事务边界之外完成并独立提交——绑定验验证码（`matches`，错则 `recordFailedAttempt`），解绑验当前口令（`matches`，错则先记审计失败再抛，照 `PasswordService.change` 的写法，PasswordService.java:73-77）。仓库的既有做法是 `@Transactional` 只写在 application 层（UserService.java:65 起）、仓储实现用 `TransactionTemplate` 包自己的写操作（UserRepositoryImpl.java:33、42-50），没有 `REQUIRES_NEW` 的先例——验证调用不进落库事务，各自提交。落库事务（`UserService.applyPhoneBinding` 等，`@Transactional`）只装“消费验证码 + 改聚合 + 审计”。这条次序是“错 5 次作废”在绑定路径成立的前提：计数若和落库同事务，输错的 `recordFailedAttempt` 会随异常一起回滚，次数永远是 0，作废就永不生效。集成测试加一条：绑定路径对同一个验证码连错 5 次，第 6 次提示验证码已作废（`ACC_VERIFICATION_CODE_REVOKED`）。短信的发送、微信的换 openid 在一切事务之外；找回密码的次序见 1.5 节（校验和散列在外、消费和落库在内）。绑定路径没有可用的行时照 1.5 节第 3 步查 `findLatest` 区分：次数到上限是输错作废（`ACC_VERIFICATION_CODE_REVOKED`），过期、重放、从没发过统一 `ACC_VERIFICATION_CODE_INVALID`（BND-I21；合并后的更正，产品负责人 2026-12-31 确认——之前一律报作废）。
 
 ### 1.7 业务规则落在哪里
 
@@ -632,3 +632,4 @@ M1 的收尾在本 feature 里完成（需求第 45-49 条），设计上只定�
 | v0.1 | 2026-12-29 | 首次写成，评审通过；过程和问题清单见[设计评审](评审.md) |
 | v0.2 | 2026-12-30 | 执行期更正随文档同步（F-006 的 Task 12；提案清单 A 组、B 组产品负责人 2026-12-30 答复“全部按建议改”）：迁移编号对调——审计放宽是 `V0023`（Task 3 落地）、微信建表是 `V0024`（Task 4 落地），3.1、3.2、5.5 节跟着改（A10）；1.2.3 节 `recordFailedAttempt` 的签名加时刻、到阈值同一语句作废，仓储补 `findLatest`，1.5 节第 3 步写明 REVOKED 与 INVALID 的区分（A12、B1）；1.3 节转换器改 `@Converter(autoApply = true)`、`BeanContainer` 试通（Spring Boot 4.1.4 自动注册 `SpringBeanContainer`），静态持有者没有落（A13、B9）；1.4、1.8 节补 `AliyunSmsSender`/`AliyunSdkSmsSender`、`SmsSendFailedException`，`WechatProperties` 挪到 `account/application`（B2、B3、B4）；1.6 节撞约束的翻译在编排层围着落库事务捕获、由 `UserService` 的替身钉，“先发码的账号在校验就失败”的口气放宽为多数分支（B5）；5.2 节 compose 的裸透传口径只对 application.yml 缺省是空的键成立、`APP_WECHAT_PUBLIC_BASE_URL` 带缺省（B6）；5.5 节写清找回失败审计的口径（B7）；5.7 节镜像裸跑的预期改成核实过的次序、`REGISTRATION_INVITE_CODE` 单独一句（A15）；5.8 节清理任务改名 `purgeExpiredVerificationCodesAndAuthStates`（B8）；5.9 节预算注释八个文件、E2E-24 的登录 5 次、③ 的超时口径（先 `test.slow()` 再 `test.setTimeout(150_000)`）、`beforeAll` 的说法按实现更正（B14、B15）；4.6 节详情 404 按接口实际（“不在当前账本”与“不存在”是同一份 404 + `NOT_FOUND`，前端按 `code` 判，B13）；第 6 章第二张表 IPv6 的“一行改动”改成小工具加测试（A14）；第 6 章代码规范那一行的目标文本补上字段加密的配置 `FieldEncryptionProperties`（A23，文档同步的评审查出原句与代码不符） |
 | v0.3 | 2026-12-30 | 整条分支评审后的修复轮（执行记录的整体评审）：1.8 节 `account/application` 加包内类 `VerificationCodeRules`——评审 A 路的重要一条，`checkQuotas` 和 `hmac` 在 `AccountSecurityService`、`PasswordResetService` 里逐字重复两份，抽成一个类（两个服务在构造器里各建一个，构造器签名不变，不是 bean）；其余章节不动 |
+| v0.4 | 2026-12-31 | 合并后的更正（PR #34；整条分支评审 A 路的轻微一条，产品负责人 2026-12-31 确认）：1.6 节写明绑定路径没有可用的行时照 1.5 节第 3 步区分输错作废与无效（之前一律报作废）；新增 BND-I21，BND-C03 的允许码改成三个；其余章节不动 |

@@ -14,7 +14,8 @@ overrides:
   "ansi-regex@<5.0.1": 5.0.1
   # 上游 @hey-api/shared、@hey-api/json-schema-ref-parser 把版本写死，pnpm update 解决不了：
   # cross-spawn 7.0.6（GHSA-ghv9-86vm-4v8m、GHSA-m6qr-m48x-3xhh、GHSA-w3gc-668g-rf8f）、
-  # js-yaml 4.2.0（GHSA-52cp-r559-cp3m、GHSA-5p4m-2wfm-xmqj、GHSA-2883-xcg3-v3hh）。
+  # js-yaml 4.2.0（GHSA-52cp-r559-cp3m、GHSA-5p4m-2wfm-xmqj、GHSA-2883-xcg3-v3hh）；
+  # 4.3.2 之后又出了高危的 GHSA-2xrw-5p2q-h55j（不受控的资源消耗，4.3.3 修），区间抬到 4.3.3。
   # 选择器只覆盖有漏洞的区间，上游升到修复版之后这条自动不起作用。
   "cross-spawn@>=7.0.0 <7.1.1": 7.1.2
-  "js-yaml@>=4.0.0 <4.3.2": 4.3.2
+  "js-yaml@>=4.0.0 <4.3.3": 4.3.3

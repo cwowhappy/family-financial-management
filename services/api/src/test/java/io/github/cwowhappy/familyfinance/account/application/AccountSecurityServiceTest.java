@@ -24,6 +24,8 @@ import io.github.cwowhappy.familyfinance.account.domain.WechatGateway;
 import io.github.cwowhappy.familyfinance.account.domain.exception.PhoneTakenException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsDeliveryException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.SmsSendFailedException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeInvalidException;
+import io.github.cwowhappy.familyfinance.account.domain.exception.VerificationCodeRevokedException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatAlreadyBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatNotBoundException;
 import io.github.cwowhappy.familyfinance.account.domain.exception.WechatTakenException;
@@ -51,8 +53,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 /**
  * 账号安全的编排（发码、绑定、解绑的口令校验，微信的发起授权与回调）：验证码的散列、发送失败的补偿删行和解绑的口令校验都在落库事务之外 （设计 1.5、1.6 节）。用例是
- * VC-U05、BND-U04、BND-U08，见 test-cases/手机号与验证码.md、绑定与解绑.md； 另有四条只靠替身造得出时序的分支用例（state 消费拿
- * 0、目标用户已绑、落库守卫的竞争、未绑定解绑——修复轮，控制者点名）。
+ * VC-U05、BND-U04、BND-U08、BND-I21（单元半条），见 test-cases/手机号与验证码.md、绑定与解绑.md； 另有四条只靠替身造得出时序的分支用例（state
+ * 消费拿 0、目标用户已绑、落库守卫的竞争、未绑定解绑——修复轮，控制者点名）。
  *
  * <p>协作者全部用替身，不连数据库（照 {@code PasswordServiceTest} 的写法）：验证码仓储的替身按真实实现的语义做计数和删行，
  * 事务边界的替身只记录收到了什么。审计失败的次序（先记审计、再抛）用编排与替身共用的一张调用次序表钉住。
@@ -167,6 +169,28 @@ class AccountSecurityServiceTest {
     assertThat(userService.removePhoneBindingCalls).isEqualTo(1);
     assertThat(sequence)
         .containsExactly("audit:PHONE_UNBOUND:FAILURE:139****0001", "removePhoneBinding");
+  }
+
+  @Test
+  @DisplayName("绑定手机号没有可用的验证码：输错 5 次作废的报 REVOKED，从没发过码的号码报 INVALID（BND-I21）")
+  void bindPhoneDistinguishesRevokedFromNeverIssued() {
+    // BND-I21（需求第 6 条；设计 1.6 节）：没有可用的行时照找回密码的提交查最近一条——次数到上限是输错作废，
+    // 过期、重放、从没发过统一报无效。过期和重放由集成用例钉（这里时钟是固定的），钉这两种
+    service.sendPhoneCode(jia.getId(), new SendPhoneCodeRequest("13900000002"), CLIENT);
+    VerificationCode issued = codes.rows.get(0);
+    for (int attempt = 1; attempt <= VerificationCode.MAX_ATTEMPTS; attempt++) {
+      issued.recordFailedAttempt(T0);
+    }
+
+    assertThatThrownBy(() ->
+            service.bindPhone(jia.getId(), new BindPhoneRequest("13900000002", "000000"), CLIENT))
+        .isInstanceOf(VerificationCodeRevokedException.class);
+
+    // 从没发过码的号码：没有行可查，报无效而不是作废；两种情形落库都没有被调
+    assertThatThrownBy(() ->
+            service.bindPhone(jia.getId(), new BindPhoneRequest("13900000009", "000000"), CLIENT))
+        .isInstanceOf(VerificationCodeInvalidException.class);
+    assertThat(userService.sequence).doesNotContain("applyPhoneBinding");
   }
 
   @Test
@@ -366,7 +390,7 @@ class AccountSecurityServiceTest {
     @Override
     public Optional<VerificationCode> findLatest(
         String phoneBlindIndex, VerificationCodePurpose purpose) {
-      // 绑定的编排用不到它（找回的提交区分“输错作废”和“过期/重放”用）；替身照真实的口径取最近一条
+      // 绑定和找回的提交都靠它区分“输错作废”和“过期/重放/没发过”（BND-I21、RST-I08）；替身照真实的口径取最近一条
       return rows.stream()
           .filter(code ->
               code.getPhoneBlindIndex().equals(phoneBlindIndex) && code.getPurpose() == purpose)

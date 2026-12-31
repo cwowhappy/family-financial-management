@@ -147,15 +147,12 @@ class AccountSecurityPhoneConcurrencyIntegrationTest extends AbstractIntegration
       // 后到者的错误码取决于它相对先到者提交的四个时刻（一次一用，设计 1.6 节）：
       // findById 在提交之后 → 入口“已绑定”命中 ACC_PHONE_ALREADY_BOUND；
       // findById 在提交之前、查重在提交之后（READ COMMITTED 下两条独立查询）→ 查重看到自己刚绑上的行
-      // ACC_PHONE_TAKEN；findLatestUsable 在提交之后 → 没有可用的行 ACC_VERIFICATION_CODE_REVOKED；
+      // ACC_PHONE_TAKEN；findLatestUsable 在提交之后 → 没有可用的行，最新的一条已被先到者消费、次数没到上限
+      // ACC_VERIFICATION_CODE_INVALID（BND-I21 之后 REVOKED 在这条路径上只有输错 5 次才可达，这里到不了）；
       // 走到 consumeIfUsable → 等到先到者提交后拿到 0 行 ACC_VERIFICATION_CODE_INVALID。
       // 用例钉住的是一次一用：恰好一个 200、另一个被拦，库里只有一行绑着这个号码
       assertThat(new ErrorResponseAssert(rejected, objectMapper).code())
-          .isIn(
-              "ACC_VERIFICATION_CODE_INVALID",
-              "ACC_VERIFICATION_CODE_REVOKED",
-              "ACC_PHONE_TAKEN",
-              "ACC_PHONE_ALREADY_BOUND");
+          .isIn("ACC_VERIFICATION_CODE_INVALID", "ACC_PHONE_TAKEN", "ACC_PHONE_ALREADY_BOUND");
       assertThat(rowsBoundToPhone()).isEqualTo(1);
     } finally {
       executor.shutdownNow();
